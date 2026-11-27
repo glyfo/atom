@@ -12,7 +12,7 @@ import time
 import urllib.error
 import urllib.request
 from pathlib import Path
-from typing import Any
+from typing import Any, Optional, Tuple
 
 
 class AtomClientError(Exception):
@@ -64,7 +64,7 @@ class AtomClient:
     def __init__(self, base_url: str, token: str):
         self.base_url, self.token = base_url.rstrip("/"), token
 
-    def request(self, method: str, path: str, payload: dict[str, Any] | None = None) -> tuple[int, dict[str, Any]]:
+    def request(self, method: str, path: str, payload: Optional[dict[str, Any]] = None) -> Tuple[int, dict[str, Any]]:
         data = json.dumps(payload).encode("utf-8") if payload is not None else None
         request = urllib.request.Request(self.base_url + path, data=data, method=method, headers={"Authorization": "Bearer " + self.token, "Content-Type": "application/json"})
         try:
@@ -78,7 +78,7 @@ class AtomClient:
         except (urllib.error.URLError, OSError) as error:
             raise AtomClientError(f"Cannot connect to Atom: {error}") from error
 
-    def require(self, method: str, path: str, payload: dict[str, Any] | None = None) -> dict[str, Any]:
+    def require(self, method: str, path: str, payload: Optional[dict[str, Any]] = None) -> dict[str, Any]:
         status, body = self.request(method, path, payload)
         if not 200 <= status < 300:
             message = body.get("error", {}).get("message", f"HTTP {status}")
@@ -127,7 +127,7 @@ def check(client: AtomClient, model: str) -> dict[str, Any]:
     return {"result": "passed", "model": model, "latency_ms": round((time.monotonic() - started) * 1000), "text_length": len(text)}
 
 
-def main(argv: list[str] | None = None) -> int:
+def main(argv: Optional[list[str]] = None) -> int:
     parser = argparse.ArgumentParser(prog="atom")
     sub = parser.add_subparsers(dest="command", required=True)
     connect = sub.add_parser("connect"); connect.add_argument("name"); connect.add_argument("--url", required=True); connect.add_argument("--token")

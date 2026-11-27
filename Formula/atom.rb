@@ -6,11 +6,10 @@ class Atom < Formula
   version "0.1.0"
   license "MIT"
 
-  depends_on "python@3.13"
-
   def install
     libexec.install "atom_client.py"
-    (bin/"atom").write_env_script libexec/"atom_client.py", PATH: "#{Formula["python@3.13"].opt_bin}:$PATH"
+    chmod 0755, libexec/"atom_client.py"
+    (bin/"atom").write_exec_script libexec/"atom_client.py"
   end
 
   test do
