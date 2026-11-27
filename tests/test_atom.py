@@ -1,6 +1,7 @@
 import http.client
 import importlib.util
 import json
+import socket
 import tempfile
 import threading
 import unittest
@@ -63,6 +64,7 @@ class AtomTestCase(unittest.TestCase):
     def test_initializes_config_and_credentials_without_overwriting(self):
         config = atom.load_config(self.workspace)
         self.assertEqual(config["id"], "atom-01")
+        self.assertEqual(atom.bundled_config()["host"], "0.0.0.0")
         credentials = self.workspace / "credentials.json"
         before = credentials.read_text()
         atom.initialize_workspace(self.workspace)
@@ -84,8 +86,20 @@ class AtomTestCase(unittest.TestCase):
 
     def test_invalid_json_and_request_size(self):
         self.assertEqual(self.request("POST", "/run", b"{")[0], 400)
-        huge = b"x" * (atom.MAX_BODY + 1)
-        self.assertEqual(self.request("POST", "/run", huge)[0], 413)
+        self.start_server()
+        with socket.create_connection(("127.0.0.1", self.server.server_port), timeout=3) as connection:
+            request = (
+                "POST /run HTTP/1.1\r\n"
+                f"Host: 127.0.0.1:{self.server.server_port}\r\n"
+                f"Authorization: Bearer {self.token}\r\n"
+                "Content-Type: application/json\r\n"
+                f"Content-Length: {atom.MAX_BODY + 1}\r\n\r\n"
+            )
+            connection.sendall(request.encode("ascii"))
+            response = http.client.HTTPResponse(connection)
+            response.begin()
+            self.assertEqual(response.status, 413)
+            self.assertEqual(json.loads(response.read())["error"]["code"], "request_too_large")
 
     def test_models_uses_mocked_runtime(self):
         state = atom.load_state(self.workspace)
@@ -147,6 +161,8 @@ class AtomTestCase(unittest.TestCase):
         installer = (Path(__file__).resolve().parents[1] / "install.ps1").read_text()
         readme = (Path(__file__).resolve().parents[1] / "README.md").read_text()
         self.assertIn('"User"', installer)
+        self.assertIn("https://raw.githubusercontent.com/glyfo/atom", installer)
+        self.assertIn("if (-not (Test-Path $config))", installer)
         self.assertNotIn("ExecutionPolicy Bypass", installer)
         self.assertIn("python -m unittest discover -s tests", readme)
 

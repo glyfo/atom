@@ -29,7 +29,7 @@ VERSION = "0.1.0"
 MAX_BODY = 1024 * 1024
 RUNTIME_TIMEOUT = 30
 DEFAULT_CONFIG = {
-    "id": "atom-01", "host": "127.0.0.1", "port": 8090,
+    "id": "atom-01", "host": "0.0.0.0", "port": 8090,
     "runtime": {"type": "llama.cpp", "executable": "auto", "endpoint": "http://127.0.0.1:8080", "managed": False},
     "gpu": {"enabled": True, "max_active_runtimes": 1},
     "deployments": {"runtimes": {}, "models": {}},
@@ -463,7 +463,8 @@ class AtomHandler(BaseHTTPRequestHandler):
 
 def server_running(config: dict) -> bool:
     try:
-        request = urllib.request.Request(f"http://{config['host']}:{config['port']}/health", headers={"Authorization": "Bearer invalid"})
+        health_host = "127.0.0.1" if config["host"] in ("0.0.0.0", "::") else config["host"]
+        request = urllib.request.Request(f"http://{health_host}:{config['port']}/health", headers={"Authorization": "Bearer invalid"})
         urllib.request.urlopen(request, timeout=1)
     except urllib.error.HTTPError as error: return error.code == 401
     except OSError: return False

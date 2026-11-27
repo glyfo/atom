@@ -1,6 +1,6 @@
 # Atom 0.1
 
-Atom is a remote Windows inference node controlled from a Mac. Atom installs and operates `llama-server` and approved models on the Windows node. Factory on the Mac sends the requests and validates the result.
+Atom is a remote Windows inference node controlled from a Mac. Atom installs and operates `llama-server` and approved models on the Windows node. The Atom CLI on the Mac sends the requests and validates the result.
 
 Windows does not need `llama-server` or a model before Atom is installed.
 
@@ -20,17 +20,17 @@ Windows node
   atom serve
     |
     +-- Atom server starts without a model or llama-server.
-    +-- Atom listens on 127.0.0.1:8090.
-    +-- Atom receives authenticated requests from Factory.
+    +-- Atom listens on 0.0.0.0:8090.
+    +-- Atom receives authenticated requests from the Mac.
     +-- Atom downloads verified artifacts, starts llama-server, and runs inference.
                                       |
-                                      | private connection managed by Factory
+                                      | network connection from the Mac
                                       v
 Mac
-  Factory calls the Atom CLI. The CLI sends setup, status, and check requests to Atom.
+  atom CLI connects to the Windows address and sends setup, status, and check requests.
 ```
 
-Atom does not open a firewall port or create a tunnel. Factory provides the approved private connection to Atom's loopback address.
+Atom listens on every Windows network interface. The Windows firewall must allow TCP port 8090 only from the Mac addresses that need access. Atom requires a bearer token on every request.
 
 ## Start an empty Windows node
 
@@ -47,14 +47,28 @@ Start the Atom server:
 atom serve
 ```
 
-Keep this PowerShell window open. At this point Atom is available for Factory, but no runtime and no model are installed. Factory reads the Atom token from the Atom workspace through the approved secret path.
+Keep this PowerShell window open. At this point Atom accepts connections at `http://<windows-address>:8090`, but no runtime and no model are installed. Read the Atom token from the Atom workspace and enter it in the Mac CLI when you connect.
 
 ## Prepare the node from the Mac
 
-Factory uses the Atom CLI on the Mac. Factory does not send artifact URLs, checksums, or Windows paths. It selects approved target IDs only.
+The release publishes the Atom CLI formula from `Formula/atom.rb` in the `glyfo/homebrew-atom` tap. Install the Mac client with:
+
+```bash
+brew install glyfo/atom/atom
+```
+
+This command installs only the Mac client. It does not install a Windows server, `llama-server`, or a model.
+
+Connect the CLI to one Atom server. The command prompts for the bearer token and stores it in the macOS Keychain. It stores the server URL under the chosen node name.
+
+```bash
+atom connect windows-gpu --url http://<windows-address>:8090
+```
+
+Use the node name for later commands:
 
 ```text
-atom setup --url <private-url> --token-env ATOM_TOKEN --runtime llama.cpp --model lfm3-1.7b
+atom setup windows-gpu --runtime llama.cpp --model lfm3-1.7b
 ```
 
 `atom setup` sends the authenticated API requests and waits for every deployment job. It performs these operations in order:
@@ -67,28 +81,29 @@ atom setup --url <private-url> --token-env ATOM_TOKEN --runtime llama.cpp --mode
 6. Start the runtime with that model.
 7. Read `/models` and send a small inference request.
 
-The Windows node performs the downloads locally. Factory does not need a Windows file path for `llama-server.exe` or a GGUF file.
+The Windows node performs the downloads locally. The Mac does not need a Windows file path for `llama-server.exe` or a GGUF file.
 
 After setup succeeds, Factory checks the node:
 
 ```text
-atom status --url <private-url> --token-env ATOM_TOKEN
-atom check --url <private-url> --token-env ATOM_TOKEN --model lfm3-1.7b
+atom status windows-gpu
+atom check windows-gpu --model lfm3-1.7b
 ```
 
 `atom status` reads health and system state. `atom check` reads health and models, sends a short prompt, and fails if Atom returns no text.
 
 ## Atom CLI on the Mac
 
-The Atom CLI is a small authenticated client. It has three commands in Atom 0.1:
+The Atom CLI is a Homebrew package for macOS. It has four commands in Atom 0.1:
 
 | Command | Effect |
 | --- | --- |
+| `atom connect` | Save a Windows address and bearer token in the macOS Keychain. |
 | `atom setup` | Deploy the approved runtime and model, then start the runtime. |
 | `atom status` | Report Atom, Windows, GPU, and runtime state. |
 | `atom check` | Run a short inference test and report text length and latency. |
 
-The CLI sends only the runtime and model IDs. Atom reads the approved URLs and SHA-256 values from its local registry. This prevents a Mac client from making Atom download an arbitrary executable or model.
+The CLI sends only the runtime and model IDs. Atom reads the approved URLs and SHA-256 values from its local registry. This prevents the Mac client from making Atom download an arbitrary executable or model.
 
 ## Atom server API
 
@@ -142,16 +157,17 @@ The current model registry includes `lfm3-1.7b`. The current runtime registry is
 
 ## What Factory owns
 
-Factory owns node selection, private connectivity, and when to run `atom setup`, `atom status`, or `atom check`. Atom executes the requested work on its own Windows node.
+Factory can choose the node and invoke the Atom CLI. The Atom CLI holds each user's saved node connections. Atom executes the requested work on its own Windows node.
 
 ## Validation
 
 Atom 0.1 is complete when a Windows machine with only PowerShell, Python, and Atom installed can complete this sequence:
 
 1. `atom serve` starts Atom with no runtime or model present.
-2. Factory runs `atom setup` from the Mac.
-3. Atom deploys the runtime and model, then starts the runtime.
-4. Factory runs `atom check` and receives nonempty inference text through Atom.
+2. The Mac user runs `atom connect` once for the Windows node.
+3. The Mac user runs `atom setup`.
+4. Atom deploys the runtime and model, then starts the runtime.
+5. The Mac user runs `atom check` and receives nonempty inference text through Atom.
 
 Run the standard-library suite from the repository root:
 
@@ -159,4 +175,4 @@ Run the standard-library suite from the repository root:
 python -m unittest discover -s tests
 ```
 
-The current suite has a failing oversized-request test, the runtime registry is empty, and the installer still uses an outdated internal source URL. The installer must also preserve `atom.json` on a second run. The Mac CLI does not exist yet. Implement these five items before release.
+The current suite has a failing oversized-request test. Run the full suite and the Mac-to-Windows setup flow before release.

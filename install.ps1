@@ -2,7 +2,7 @@
 [CmdletBinding()]
 param(
     [string]$Version = "main",
-    [string]$Repository = "https://raw.githubusercontent.com/glyfolabs/atom"
+    [string]$Repository = "https://raw.githubusercontent.com/glyfo/atom"
 )
 
 $ErrorActionPreference = "Stop"
@@ -35,11 +35,15 @@ if ($drive.Free -lt 2GB) {
 }
 
 $base = "$Repository/$Version"
-foreach ($file in @("atom.py", "atom.json")) {
+foreach ($file in @("atom.py")) {
     $destination = Join-Path $workspace $file
     $temporary = "$destination.download"
     Invoke-WebRequest -UseBasicParsing -Uri "$base/$file" -OutFile $temporary
     Move-Item -Force $temporary $destination
+}
+$config = Join-Path $workspace "atom.json"
+if (-not (Test-Path $config)) {
+    Invoke-WebRequest -UseBasicParsing -Uri "$base/atom.json" -OutFile $config
 }
 
 # Keep user data. atom.py initializes only absent configuration, credentials, and state.

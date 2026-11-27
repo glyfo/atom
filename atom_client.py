@@ -1,0 +1,154 @@
+#!/usr/bin/env python3
+"""Mac client for an Atom server."""
+from __future__ import annotations
+
+import argparse
+import getpass
+import json
+import os
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+from typing import Any
+
+
+class AtomClientError(Exception):
+    pass
+
+
+def client_home() -> Path:
+    return Path(os.environ.get("ATOM_CLIENT_HOME", Path.home() / "Library" / "Application Support" / "Atom"))
+
+
+def config_path() -> Path:
+    return client_home() / "connections.json"
+
+
+def load_connections() -> dict[str, dict[str, str]]:
+    path = config_path()
+    if not path.exists():
+        return {}
+    value = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(value, dict):
+        raise AtomClientError("Connection configuration is invalid")
+    return value
+
+
+def save_connections(value: dict[str, dict[str, str]]) -> None:
+    path = config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_suffix(".tmp")
+    temporary.write_text(json.dumps(value, indent=2) + "\n", encoding="utf-8")
+    temporary.replace(path)
+
+
+def keychain_store(name: str, token: str) -> None:
+    try:
+        subprocess.run(["security", "add-generic-password", "-U", "-s", "atom-cli", "-a", name, "-w", token], check=True, capture_output=True, text=True)
+    except (OSError, subprocess.CalledProcessError) as error:
+        raise AtomClientError("Cannot save the Atom token in the macOS Keychain") from error
+
+
+def keychain_read(name: str) -> str:
+    try:
+        result = subprocess.run(["security", "find-generic-password", "-s", "atom-cli", "-a", name, "-w"], check=True, capture_output=True, text=True)
+    except (OSError, subprocess.CalledProcessError) as error:
+        raise AtomClientError(f"No token is saved for node: {name}") from error
+    return result.stdout.strip()
+
+
+class AtomClient:
+    def __init__(self, base_url: str, token: str):
+        self.base_url, self.token = base_url.rstrip("/"), token
+
+    def request(self, method: str, path: str, payload: dict[str, Any] | None = None) -> tuple[int, dict[str, Any]]:
+        data = json.dumps(payload).encode("utf-8") if payload is not None else None
+        request = urllib.request.Request(self.base_url + path, data=data, method=method, headers={"Authorization": "Bearer " + self.token, "Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(request, timeout=30) as response:
+                return response.status, json.loads(response.read() or b"{}")
+        except urllib.error.HTTPError as error:
+            try:
+                return error.code, json.loads(error.read() or b"{}")
+            except json.JSONDecodeError as decode_error:
+                raise AtomClientError(f"Atom returned HTTP {error.code} without JSON") from decode_error
+        except (urllib.error.URLError, OSError) as error:
+            raise AtomClientError(f"Cannot connect to Atom: {error}") from error
+
+    def require(self, method: str, path: str, payload: dict[str, Any] | None = None) -> dict[str, Any]:
+        status, body = self.request(method, path, payload)
+        if not 200 <= status < 300:
+            message = body.get("error", {}).get("message", f"HTTP {status}")
+            raise AtomClientError(str(message))
+        return body
+
+
+def client_for(name: str) -> AtomClient:
+    connection = load_connections().get(name)
+    if not connection or not isinstance(connection.get("url"), str):
+        raise AtomClientError(f"Unknown Atom node: {name}")
+    return AtomClient(connection["url"], keychain_read(name))
+
+
+def wait_for_job(client: AtomClient, job_id: str) -> dict[str, Any]:
+    while True:
+        job = client.require("GET", "/jobs/" + job_id)
+        if job.get("status") == "completed":
+            return job
+        if job.get("status") == "failed":
+            raise AtomClientError(str(job.get("error", "Atom deployment failed")))
+        time.sleep(1)
+
+
+def setup(client: AtomClient, runtime: str, model: str) -> dict[str, Any]:
+    client.require("GET", "/health")
+    for kind, target in (("runtime", runtime), ("model", model)):
+        job = client.require("POST", "/deploy", {"type": kind, "target": target})
+        wait_for_job(client, str(job["job_id"]))
+    client.require("POST", "/runtime", {"action": "start", "model": model})
+    return check(client, model)
+
+
+def check(client: AtomClient, model: str) -> dict[str, Any]:
+    started = time.monotonic()
+    client.require("GET", "/health")
+    models = client.require("GET", "/models")
+    available = {item.get("id") for item in models.get("available", []) if isinstance(item, dict)}
+    installed = {item.get("id") for item in models.get("installed", []) if isinstance(item, dict)}
+    if model not in available | installed:
+        raise AtomClientError(f"Model is unavailable: {model}")
+    response = client.require("POST", "/run", {"model": model, "input": {"prompt": "Reply with pong", "max_tokens": 16}})
+    text = response.get("output", {}).get("text")
+    if not isinstance(text, str) or not text:
+        raise AtomClientError("Atom returned no output text")
+    return {"result": "passed", "model": model, "latency_ms": round((time.monotonic() - started) * 1000), "text_length": len(text)}
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="atom")
+    sub = parser.add_subparsers(dest="command", required=True)
+    connect = sub.add_parser("connect"); connect.add_argument("name"); connect.add_argument("--url", required=True); connect.add_argument("--token")
+    setup_parser = sub.add_parser("setup"); setup_parser.add_argument("name"); setup_parser.add_argument("--runtime", default="llama.cpp"); setup_parser.add_argument("--model", default="lfm3-1.7b")
+    status = sub.add_parser("status"); status.add_argument("name")
+    check_parser = sub.add_parser("check"); check_parser.add_argument("name"); check_parser.add_argument("--model", default="lfm3-1.7b")
+    args = parser.parse_args(argv)
+    try:
+        if args.command == "connect":
+            token = args.token or getpass.getpass("Atom bearer token: ")
+            if len(token) < 24: raise AtomClientError("Atom bearer token is invalid")
+            client = AtomClient(args.url, token); client.require("GET", "/health")
+            keychain_store(args.name, token); connections = load_connections(); connections[args.name] = {"url": args.url.rstrip("/")}; save_connections(connections)
+            output: dict[str, Any] = {"connected": args.name, "url": args.url.rstrip("/")}
+        else:
+            client = client_for(args.name)
+            output = setup(client, args.runtime, args.model) if args.command == "setup" else (client.require("GET", "/system") if args.command == "status" else check(client, args.model))
+        print(json.dumps(output, indent=2)); return 0
+    except AtomClientError as error:
+        print(f"atom: {error}", file=sys.stderr); return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

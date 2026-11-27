@@ -1,6 +1,6 @@
 {
   "id": "atom-01",
-  "host": "127.0.0.1",
+  "host": "0.0.0.0",
   "port": 8090,
   "runtime": {
     "type": "llama.cpp",
@@ -10,7 +10,15 @@
   },
   "gpu": {"enabled": true, "max_active_runtimes": 1},
   "deployments": {
-    "runtimes": {},
+    "runtimes": {
+      "llama.cpp": {
+        "artifact_type": "runtime",
+        "version": "b12496",
+        "url": "https://github.com/ggml-org/llama.cpp/releases/download/b12496/llama-b12496-bin-win-cuda-12.4-x64.zip",
+        "sha256": "c2b67744c1dfff626c94f847563faa31b81dad05c5436c68aa79cb6c8c35f396",
+        "destination": "runtimes/llama-b12496.zip"
+      }
+    },
     "models": {
       "lfm3-1.7b": {
         "artifact_type": "model",
