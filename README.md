@@ -36,9 +36,10 @@ Atom listens on every Windows network interface. The Windows firewall must allow
 
 Install Atom in the current Windows user profile:
 
+Paste this single line into PowerShell:
+
 ```powershell
-irm https://raw.githubusercontent.com/glyfo/atom/main/install.ps1 -OutFile "$env:TEMP\atom-install.ps1"
-& "$env:TEMP\atom-install.ps1"
+irm https://raw.githubusercontent.com/glyfo/atom/main/install.ps1 -OutFile "$env:TEMP\atom-install.ps1"; & "$env:TEMP\atom-install.ps1"
 ```
 
 Start the Atom server:
@@ -54,8 +55,7 @@ Atom prints the Windows IPv4 address that the Mac can use, for example `http://1
 Run the installer again to update Atom:
 
 ```powershell
-irm https://raw.githubusercontent.com/glyfo/atom/main/install.ps1 -OutFile "$env:TEMP\atom-install.ps1"
-& "$env:TEMP\atom-install.ps1"
+irm https://raw.githubusercontent.com/glyfo/atom/main/install.ps1 -OutFile "$env:TEMP\atom-install.ps1"; & "$env:TEMP\atom-install.ps1"
 ```
 
 You do not need to delete Atom, its runtime, its models, or its credentials. The installer updates `atom.py`, changes the former default port `8090` to `9077`, and changes the former loopback host to `0.0.0.0`. It adds missing approved runtime and model entries. It keeps a port, host, or registry entry that you changed yourself.
