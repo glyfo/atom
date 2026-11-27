@@ -1,0 +1,25 @@
+{
+  "id": "atom-01",
+  "host": "127.0.0.1",
+  "port": 8090,
+  "runtime": {
+    "type": "llama.cpp",
+    "executable": "auto",
+    "endpoint": "http://127.0.0.1:8080",
+    "managed": false
+  },
+  "gpu": {"enabled": true, "max_active_runtimes": 1},
+  "deployments": {
+    "runtimes": {},
+    "models": {
+      "lfm3-1.7b": {
+        "artifact_type": "model",
+        "version": "b3f2ae5",
+        "url": "https://huggingface.co/LiquidAI/LFM3-1.7B-GGUF/resolve/main/LFM3-1.7B-QAD-Q4_0.gguf",
+        "sha256": "43a7d09a0e9cba91b63eb7052488b9564569bddfd65754d2e426465e572a7452",
+        "destination": "models/LFM3-1.7B-QAD-Q4_0.gguf",
+        "validation": "gguf"
+      }
+    }
+  }
+}

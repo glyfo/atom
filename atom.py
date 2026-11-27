@@ -1,0 +1,528 @@
+#!/usr/bin/env python3
+"""Atom v0.1.0, a user-scope llama.cpp management and inference server."""
+from __future__ import annotations
+
+import argparse
+import ctypes
+import hashlib
+import hmac
+import json
+import os
+import platform
+import secrets
+import shutil
+import signal
+import subprocess
+import sys
+import threading
+import time
+import urllib.error
+import urllib.request
+import uuid
+import zipfile
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any
+
+VERSION = "0.1.0"
+MAX_BODY = 1024 * 1024
+RUNTIME_TIMEOUT = 30
+DEFAULT_CONFIG = {
+    "id": "atom-01", "host": "127.0.0.1", "port": 8090,
+    "runtime": {"type": "llama.cpp", "executable": "auto", "endpoint": "http://127.0.0.1:8080", "managed": False},
+    "gpu": {"enabled": True, "max_active_runtimes": 1},
+    "deployments": {"runtimes": {}, "models": {}},
+}
+
+
+class AtomError(Exception):
+    def __init__(self, message: str, status: int = 400, code: str = "invalid_request"):
+        super().__init__(message)
+        self.status, self.code = status, code
+
+
+def default_workspace() -> Path:
+    if os.name == "nt":
+        return Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local")) / "GlyfoLabs" / "Atom"
+    return Path(os.environ.get("ATOM_HOME", Path.home() / ".atom"))
+
+
+def atomic_write(path: Path, value: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_suffix(path.suffix + ".tmp")
+    temporary.write_text(json.dumps(value, indent=2) + "\n", encoding="utf-8")
+    os.replace(temporary, path)
+
+
+def merge_defaults(value: dict, defaults: dict) -> dict:
+    output = defaults.copy()
+    for key, item in value.items():
+        output[key] = merge_defaults(item, output[key]) if isinstance(item, dict) and isinstance(output.get(key), dict) else item
+    return output
+
+
+def bundled_config() -> dict:
+    path = Path(__file__).with_name("atom.json")
+    if path.exists():
+        return json.loads(path.read_text(encoding="utf-8"))
+    return DEFAULT_CONFIG.copy()
+
+
+def initialize_workspace(workspace: Path) -> None:
+    for name in ("runtimes", "models", "logs"):
+        (workspace / name).mkdir(parents=True, exist_ok=True)
+    config = workspace / "atom.json"
+    if not config.exists():
+        atomic_write(config, bundled_config())
+    credentials = workspace / "credentials.json"
+    if not credentials.exists():
+        atomic_write(credentials, {"token": secrets.token_urlsafe(32), "created_at": int(time.time())})
+        if os.name == "nt":
+            subprocess.run(["icacls", str(credentials), "/inheritance:r", "/grant:r", f"{os.environ.get('USERNAME', '')}:R"], capture_output=True)
+    if not (workspace / "state.json").exists():
+        atomic_write(workspace / "state.json", {"server": None, "runtime": None, "models": {}, "jobs": {}})
+
+
+def load_config(workspace: Path) -> dict:
+    initialize_workspace(workspace)
+    try:
+        return merge_defaults(json.loads((workspace / "atom.json").read_text(encoding="utf-8")), DEFAULT_CONFIG)
+    except (OSError, json.JSONDecodeError) as error:
+        raise AtomError(f"Cannot read atom.json: {error}", 500, "configuration_error") from error
+
+
+def load_credentials(workspace: Path) -> dict:
+    initialize_workspace(workspace)
+    try:
+        value = json.loads((workspace / "credentials.json").read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as error:
+        raise AtomError(f"Cannot read credentials: {error}", 500, "credentials_error") from error
+    if not isinstance(value.get("token"), str) or len(value["token"]) < 24:
+        raise AtomError("Credentials contain no valid token", 500, "credentials_error")
+    return value
+
+
+def load_state(workspace: Path) -> dict:
+    initialize_workspace(workspace)
+    try:
+        return json.loads((workspace / "state.json").read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {"server": None, "runtime": None, "models": {}, "jobs": {}}
+
+
+def save_state(workspace: Path, state: dict) -> None:
+    atomic_write(workspace / "state.json", state)
+
+
+def run_command(command: list[str], timeout: int = 5) -> tuple[int, str]:
+    try:
+        result = subprocess.run(command, capture_output=True, text=True, timeout=timeout, check=False)
+        return result.returncode, (result.stdout or result.stderr).strip()
+    except (OSError, subprocess.SubprocessError):
+        return 1, ""
+
+
+def nvidia_info() -> dict:
+    code, output = run_command(["nvidia-smi", "--query-gpu=name,memory.total,memory.free,driver_version", "--format=csv,noheader,nounits"])
+    if code or not output:
+        return {"available": False, "name": None, "memory_total_mb": None, "memory_free_mb": None, "driver_version": None}
+    fields = [item.strip() for item in output.splitlines()[0].split(",")]
+    try:
+        return {"available": True, "name": fields[0], "memory_total_mb": int(fields[1]), "memory_free_mb": int(fields[2]), "driver_version": fields[3]}
+    except (IndexError, ValueError):
+        return {"available": False, "name": None, "memory_total_mb": None, "memory_free_mb": None, "driver_version": None}
+
+
+def find_llama_server(config: dict, workspace: Path) -> str | None:
+    candidate = config["runtime"].get("executable", "auto")
+    if candidate != "auto" and Path(candidate).is_file():
+        return str(Path(candidate))
+    registered = load_state(workspace).get("runtime", {}) or {}
+    path = registered.get("executable")
+    if path and Path(path).is_file():
+        return path
+    for name in ("llama-server.exe", "llama-server"):
+        located = shutil.which(name)
+        if located:
+            return located
+    return None
+
+
+def runtime_request(config: dict, method: str, path: str, payload: dict | None = None) -> tuple[int, dict]:
+    endpoint = config["runtime"]["endpoint"].rstrip("/") + path
+    data = json.dumps(payload).encode("utf-8") if payload is not None else None
+    request = urllib.request.Request(endpoint, data=data, method=method, headers={"Content-Type": "application/json"} if data else {})
+    try:
+        with urllib.request.urlopen(request, timeout=RUNTIME_TIMEOUT) as response:
+            body = response.read(MAX_BODY + 1)
+            if len(body) > MAX_BODY:
+                raise AtomError("Runtime response exceeds limit", 502, "runtime_response_too_large")
+            return response.status, json.loads(body or b"{}")
+    except urllib.error.HTTPError as error:
+        try:
+            details = json.loads(error.read(MAX_BODY))
+        except (json.JSONDecodeError, OSError):
+            details = {"error": {"message": str(error)}}
+        return error.code, details
+    except (urllib.error.URLError, TimeoutError, OSError) as error:
+        raise AtomError(f"llama-server is unavailable: {error}", 503, "runtime_unavailable") from error
+
+
+def runtime_connected(config: dict) -> bool:
+    try:
+        code, _ = runtime_request(config, "GET", "/v1/models")
+        return 200 <= code < 500
+    except AtomError:
+        return False
+
+
+def discover_system(config: dict, workspace: Path) -> dict:
+    usage = shutil.disk_usage(workspace)
+    gpu = nvidia_info()
+    llama = find_llama_server(config, workspace)
+    return {
+        "id": config["id"], "version": VERSION, "platform": "windows" if os.name == "nt" else sys.platform,
+        "windows_version": platform.version() if os.name == "nt" else None,
+        "python_version": platform.python_version(), "cpu": platform.processor() or platform.machine(),
+        "ram_mb": _ram_mb(), "disk_free_mb": usage.free // 1024 // 1024, "gpu": gpu,
+        "software": {"python": {"available": sys.version_info >= (3, 10)}, "llama-server": {"available": bool(llama), "path": llama}, "runtime": {"connected": runtime_connected(config)}},
+    }
+
+
+def _ram_mb() -> int | None:
+    if os.name == "nt":
+        class MemoryStatus(ctypes.Structure):
+            _fields_ = [("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong), ("ullTotalPhys", ctypes.c_ulonglong), ("ullAvailPhys", ctypes.c_ulonglong), ("ullTotalPageFile", ctypes.c_ulonglong), ("ullAvailPageFile", ctypes.c_ulonglong), ("ullTotalVirtual", ctypes.c_ulonglong), ("ullAvailVirtual", ctypes.c_ulonglong), ("ullAvailExtendedVirtual", ctypes.c_ulonglong)]
+        status = MemoryStatus(); status.dwLength = ctypes.sizeof(status)
+        if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
+            return status.ullTotalPhys // 1024 // 1024
+    return None
+
+
+def verify_checksum(path: Path, expected: str) -> bool:
+    if len(expected) != 64 or any(char not in "0123456789abcdef" for char in expected.lower()):
+        return False
+    digest = hashlib.sha256()
+    with path.open("rb") as source:
+        for block in iter(lambda: source.read(1024 * 1024), b""):
+            digest.update(block)
+    return hmac.compare_digest(digest.hexdigest(), expected.lower())
+
+
+def safe_extract_zip(archive: Path, destination: Path) -> bool:
+    destination = destination.resolve()
+    try:
+        with zipfile.ZipFile(archive) as bundle:
+            for member in bundle.infolist():
+                target = (destination / member.filename).resolve()
+                if target != destination and destination not in target.parents:
+                    return False
+            bundle.extractall(destination)
+    except (OSError, zipfile.BadZipFile):
+        return False
+    return True
+
+
+def valid_model_file(path: Path) -> bool:
+    try:
+        return path.is_file() and path.stat().st_size > 4 and path.open("rb").read(4) == b"GGUF"
+    except OSError:
+        return False
+
+
+class DeploymentManager:
+    def __init__(self, workspace: Path, config: dict):
+        self.workspace, self.config, self.lock = workspace, config, threading.Lock()
+
+    def start(self, kind: str, target: str) -> dict:
+        if kind not in ("runtime", "model"):
+            raise AtomError("type must be runtime or model")
+        group = "runtimes" if kind == "runtime" else "models"
+        definition = self.config.get("deployments", {}).get(group, {}).get(target)
+        if kind == "runtime" and target == "llama.cpp" and find_llama_server(self.config, self.workspace):
+            definition = {}
+        if not isinstance(definition, dict):
+            raise AtomError("Deployment target is not approved", 400, "unknown_deployment")
+        with self.lock:
+            state = load_state(self.workspace)
+            if any(job.get("status") in ("pending", "running") for job in state.get("jobs", {}).values()):
+                raise AtomError("Another deployment is active", 409, "deployment_busy")
+            job_id = "deploy-" + uuid.uuid4().hex[:12]
+            state.setdefault("jobs", {})[job_id] = {"id": job_id, "type": kind, "target": target, "status": "pending", "created_at": int(time.time())}
+            save_state(self.workspace, state)
+            threading.Thread(target=self._run, args=(job_id, kind, target, definition), daemon=True).start()
+            return state["jobs"][job_id]
+
+    def _update(self, job_id: str, **changes: Any) -> None:
+        state = load_state(self.workspace); state["jobs"][job_id].update(changes); save_state(self.workspace, state)
+
+    def _run(self, job_id: str, kind: str, target: str, definition: dict) -> None:
+        self._update(job_id, status="running", started_at=int(time.time()))
+        try:
+            if kind == "runtime":
+                found = find_llama_server(self.config, self.workspace)
+                if found:
+                    state = load_state(self.workspace); state["runtime"] = {"executable": found, "managed": False}; save_state(self.workspace, state)
+                else:
+                    self._download_runtime(definition)
+            else:
+                self._download_model(target, definition)
+            self._update(job_id, status="completed", completed_at=int(time.time()))
+        except Exception as error:
+            self._update(job_id, status="failed", completed_at=int(time.time()), error=str(error))
+
+    def _download(self, definition: dict, target: Path) -> Path:
+        url, expected = definition.get("url"), definition.get("sha256")
+        if not isinstance(url, str) or not url.startswith("https://") or not isinstance(expected, str):
+            raise AtomError("Deployment lacks a verified HTTPS artifact", 500, "deployment_registry_error")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        temporary = target.with_suffix(target.suffix + ".part")
+        try:
+            with urllib.request.urlopen(url, timeout=RUNTIME_TIMEOUT) as source, temporary.open("wb") as output:
+                while True:
+                    chunk = source.read(1024 * 1024)
+                    if not chunk: break
+                    output.write(chunk)
+            if not verify_checksum(temporary, expected):
+                raise AtomError("Artifact checksum does not match", 502, "checksum_mismatch")
+            os.replace(temporary, target)
+        finally:
+            temporary.unlink(missing_ok=True)
+        return target
+
+    def _download_model(self, target: str, definition: dict) -> None:
+        destination = (self.workspace / definition["destination"]).resolve()
+        models = (self.workspace / "models").resolve()
+        if models not in destination.parents:
+            raise AtomError("Model destination is outside workspace", 500, "deployment_registry_error")
+        if destination.exists() and verify_checksum(destination, definition["sha256"]):
+            pass
+        else:
+            if shutil.disk_usage(models).free < 2 * 1024 * 1024 * 1024:
+                raise AtomError("Less than 2 GB of free storage", 507, "insufficient_storage")
+            self._download(definition, destination)
+        if definition.get("validation") == "gguf" and not valid_model_file(destination):
+            raise AtomError("Downloaded model failed GGUF validation", 502, "artifact_invalid")
+        state = load_state(self.workspace); state.setdefault("models", {})[target] = {"path": str(destination), "version": definition["version"], "managed": True}; save_state(self.workspace, state)
+
+    def _download_runtime(self, definition: dict) -> None:
+        destination = self.workspace / definition.get("destination", "runtimes/runtime.zip")
+        archive = self._download(definition, destination)
+        runtime_dir = self.workspace / "runtimes" / definition.get("version", "runtime")
+        if not safe_extract_zip(archive, runtime_dir):
+            raise AtomError("Runtime archive contains an unsafe path", 502, "unsafe_archive")
+        executable = next(runtime_dir.rglob("llama-server.exe"), None)
+        if executable is None:
+            raise AtomError("Runtime archive contains no llama-server.exe", 502, "artifact_invalid")
+        state = load_state(self.workspace); state["runtime"] = {"executable": str(executable), "managed": True}; save_state(self.workspace, state)
+
+
+def pid_alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+        return True
+    except OSError:
+        return False
+
+
+def command_line(pid: int) -> str | None:
+    if os.name != "nt": return None
+    code, output = run_command(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", f"(Get-CimInstance Win32_Process -Filter 'ProcessId = {pid}').CommandLine"])
+    if code == 0 and output:
+        return output.strip()
+    code, output = run_command(["wmic", "process", "where", f"processid={pid}", "get", "CommandLine", "/value"])
+    if code == 0 and "CommandLine=" in output: return output.split("CommandLine=", 1)[1].strip()
+    return None
+
+
+def is_owned_process(record: dict | None, pid: int) -> bool:
+    if not record or record.get("pid") != pid or not record.get("marker") or not pid_alive(pid): return False
+    line = command_line(pid)
+    return bool(line and record["marker"] in line)
+
+
+def start_managed_runtime(workspace: Path, config: dict, model: str) -> dict:
+    state = load_state(workspace)
+    if state.get("runtime_process") and pid_alive(state["runtime_process"].get("pid", -1)):
+        raise AtomError("A managed runtime is already running", 409, "runtime_busy")
+    registered = state.get("models", {}).get(model)
+    executable = find_llama_server(config, workspace)
+    if not registered or not Path(registered.get("path", "")).is_file(): raise AtomError("Model is not installed", 404, "model_not_found")
+    if not executable: raise AtomError("llama-server is not installed", 503, "runtime_unavailable")
+    command = [executable, "-m", registered["path"], "--host", "127.0.0.1", "--port", "8080", "--no-webui", "--name", model]
+    if config.get("gpu", {}).get("enabled"):
+        command.extend(["--n-gpu-layers", "99"])
+    logs = workspace / "logs"; logs.mkdir(exist_ok=True)
+    log = (logs / "llama-server.log").open("ab")
+    creation = subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0
+    process = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT, creationflags=creation, cwd=str(workspace))
+    state["runtime_process"] = {"pid": process.pid, "marker": Path(executable).name, "managed": True, "model": model, "started_at": int(time.time())}; save_state(workspace, state)
+    deadline = time.monotonic() + 20
+    while time.monotonic() < deadline:
+        if runtime_connected(config): return state["runtime_process"]
+        if process.poll() is not None: break
+        time.sleep(.25)
+    stop_managed_runtime(workspace)
+    raise AtomError("Managed llama-server did not become ready", 503, "runtime_unavailable")
+
+
+def stop_managed_runtime(workspace: Path) -> bool:
+    state = load_state(workspace); record = state.get("runtime_process")
+    if not record: return False
+    pid = record.get("pid")
+    # The executable filename marker is verified on Windows. Never stop a process if it cannot be verified.
+    if not is_owned_process(record, pid): raise AtomError("Cannot verify runtime process ownership", 409, "process_not_owned")
+    if os.name == "nt": subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True)
+    else: os.kill(pid, signal.SIGTERM)
+    state["runtime_process"] = None; save_state(workspace, state); return True
+
+
+class AtomHTTPServer(ThreadingHTTPServer):
+    daemon_threads = True
+    def __init__(self, address: tuple[str, int], workspace: Path):
+        self.workspace = workspace; self.config = load_config(workspace); self.credentials = load_credentials(workspace)
+        self.deployments = DeploymentManager(workspace, self.config)
+        super().__init__(address, AtomHandler)
+
+
+class AtomHandler(BaseHTTPRequestHandler):
+    server: AtomHTTPServer
+    protocol_version = "HTTP/1.1"
+    def log_message(self, format: str, *args: Any) -> None: return
+    def _json(self, status: int, value: dict) -> None:
+        body = json.dumps(value).encode("utf-8"); self.send_response(status); self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
+    def _error(self, error: AtomError) -> None: self._json(error.status, {"error": {"code": error.code, "message": str(error)}})
+    def _authorized(self) -> bool:
+        header = self.headers.get("Authorization", ""); prefix = "Bearer "
+        return header.startswith(prefix) and hmac.compare_digest(header[len(prefix):], self.server.credentials["token"])
+    def _body(self) -> dict:
+        raw_length = self.headers.get("Content-Length")
+        try: length = int(raw_length or "-1")
+        except ValueError: raise AtomError("Content-Length is invalid", 400)
+        if length < 0: raise AtomError("Content-Length is required", 411)
+        if length > MAX_BODY: raise AtomError("Request body exceeds limit", 413, "request_too_large")
+        try: value = json.loads(self.rfile.read(length))
+        except (UnicodeDecodeError, json.JSONDecodeError): raise AtomError("Request body must be JSON", 400, "invalid_json")
+        if not isinstance(value, dict): raise AtomError("Request body must be a JSON object")
+        return value
+    def _guard(self) -> bool:
+        if not self._authorized(): self._json(401, {"error": {"code": "unauthorized", "message": "Bearer token required"}}); return False
+        return True
+    def do_GET(self) -> None:
+        if not self._guard(): return
+        try:
+            if self.path == "/health": self._json(200, {"status": "ok", "id": self.server.config["id"], "version": VERSION})
+            elif self.path == "/system": self._json(200, discover_system(self.server.config, self.server.workspace))
+            elif self.path == "/models": self._models()
+            elif self.path.startswith("/jobs/"):
+                job = load_state(self.server.workspace).get("jobs", {}).get(self.path[6:])
+                if not job: raise AtomError("Job not found", 404, "job_not_found")
+                self._json(200, job)
+            else: raise AtomError("Endpoint not found", 404, "not_found")
+        except AtomError as error: self._error(error)
+    def _models(self) -> None:
+        state = load_state(self.server.workspace); external: list[Any] = []
+        try:
+            status, response = runtime_request(self.server.config, "GET", "/v1/models")
+            if status < 300: external = response.get("data", [])
+        except AtomError: pass
+        self._json(200, {"installed": [{"id": key, **value} for key, value in state.get("models", {}).items()], "available": external, "external": bool(external)})
+    def do_POST(self) -> None:
+        if not self._guard(): return
+        try:
+            body = self._body()
+            if self.path == "/deploy":
+                job = self.server.deployments.start(body.get("type"), body.get("target")); self._json(202, {"job_id": job["id"], "status": job["status"]})
+            elif self.path == "/runtime": self._runtime(body)
+            elif self.path == "/run": self._run(body)
+            else: raise AtomError("Endpoint not found", 404, "not_found")
+        except AtomError as error: self._error(error)
+    def _runtime(self, body: dict) -> None:
+        action = body.get("action")
+        if action == "start": self._json(200, {"status": "running", "runtime": start_managed_runtime(self.server.workspace, self.server.config, body.get("model"))})
+        elif action == "stop": self._json(200, {"status": "stopped", "stopped": stop_managed_runtime(self.server.workspace)})
+        else: raise AtomError("action must be start or stop")
+    def _run(self, body: dict) -> None:
+        model, input_value = body.get("model"), body.get("input")
+        if not isinstance(model, str) or not isinstance(input_value, dict) or not isinstance(input_value.get("prompt"), str): raise AtomError("model and input.prompt are required")
+        if not runtime_connected(self.server.config): raise AtomError("llama-server is unavailable", 503, "runtime_unavailable")
+        installed = load_state(self.server.workspace).get("models", {})
+        status, models = runtime_request(self.server.config, "GET", "/v1/models")
+        external_ids = {item.get("id") for item in models.get("data", []) if isinstance(item, dict)} if status < 400 else set()
+        if model not in installed and model not in external_ids:
+            raise AtomError("Model is not installed or available from llama-server", 404, "model_not_found")
+        payload = {"model": model, "messages": [{"role": "user", "content": input_value["prompt"]}], "stream": False}
+        if isinstance(input_value.get("max_tokens"), int) and 1 <= input_value["max_tokens"] <= 8192: payload["max_tokens"] = input_value["max_tokens"]
+        status, response = runtime_request(self.server.config, "POST", "/v1/chat/completions", payload)
+        if status >= 400: self._json(status, response); return
+        try: text = response["choices"][0]["message"]["content"]
+        except (KeyError, IndexError, TypeError): raise AtomError("Runtime returned an invalid completion", 502, "runtime_response_invalid")
+        self._json(200, {"model": model, "output": {"text": text}, "status": "completed", "metadata": {"runtime": response}})
+
+
+def server_running(config: dict) -> bool:
+    try:
+        request = urllib.request.Request(f"http://{config['host']}:{config['port']}/health", headers={"Authorization": "Bearer invalid"})
+        urllib.request.urlopen(request, timeout=1)
+    except urllib.error.HTTPError as error: return error.code == 401
+    except OSError: return False
+    return True
+
+
+def serve(workspace: Path) -> None:
+    config = load_config(workspace); server = AtomHTTPServer((config["host"], int(config["port"])), workspace)
+    print(f"ATOM 01 — by Glyfo Labs\n\nStatus: Running\nAPI:    http://{config['host']}:{config['port']}")
+    server.serve_forever()
+
+
+def cli_start(workspace: Path) -> int:
+    config = load_config(workspace)
+    if server_running(config): print("Atom is already running."); return 0
+    marker = "atom-server-" + uuid.uuid4().hex; logs = workspace / "logs"; logs.mkdir(exist_ok=True)
+    log = (logs / "atom.log").open("ab")
+    creation = subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0
+    process = subprocess.Popen([sys.executable, str(Path(__file__).resolve()), "--workspace", str(workspace), "--marker", marker, "serve"], stdout=log, stderr=subprocess.STDOUT, creationflags=creation)
+    state = load_state(workspace); state["server"] = {"pid": process.pid, "marker": marker, "started_at": int(time.time())}; save_state(workspace, state)
+    for _ in range(40):
+        if server_running(config): print(f"ATOM 01 — by Glyfo Labs\n\nStatus: Running\nAPI:    http://{config['host']}:{config['port']}"); return 0
+        if process.poll() is not None: break
+        time.sleep(.25)
+    print("Atom did not become ready. See logs/atom.log.", file=sys.stderr); return 1
+
+
+def cli_stop(workspace: Path) -> int:
+    state = load_state(workspace); record = state.get("server")
+    if not record: print("Atom is not running."); return 0
+    pid = record.get("pid")
+    if not is_owned_process(record, pid): print("Cannot verify Atom process ownership. No process was stopped.", file=sys.stderr); return 1
+    try: stop_managed_runtime(workspace)
+    except AtomError: pass
+    if os.name == "nt": subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True)
+    else: os.kill(pid, signal.SIGTERM)
+    state["server"] = None; save_state(workspace, state); print("Atom stopped."); return 0
+
+
+def cli_status(workspace: Path) -> int:
+    config = load_config(workspace); state = load_state(workspace)
+    print(json.dumps({"status": "running" if server_running(config) else "stopped", "api": f"http://{config['host']}:{config['port']}", "server": state.get("server"), "runtime": state.get("runtime_process")}, indent=2)); return 0
+
+
+def cli_doctor(workspace: Path) -> int:
+    config = load_config(workspace); system = discover_system(config, workspace); gpu = system["gpu"]; software = system["software"]
+    rows = [("Windows", os.name == "nt"), ("Python 3.10+", software["python"]["available"]), ("NVIDIA GPU", gpu["available"]), ("GPU memory", gpu["memory_total_mb"] is not None), ("llama-server", software["llama-server"]["available"]), ("Workspace", workspace.is_dir()), ("Configuration", True)]
+    print("ATOM 0.1.0 — by Glyfo Labs\n")
+    for label, available in rows: print(f"[{'OK' if available else 'INFO'}] {label}")
+    print("\nAtom is ready." if software["python"]["available"] and workspace.is_dir() else "\nAtom needs Python 3.10 or later.")
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="atom"); parser.add_argument("--workspace", type=Path, default=default_workspace()); parser.add_argument("--marker", help=argparse.SUPPRESS)
+    parser.add_argument("command", choices=["doctor", "start", "stop", "status", "serve"]); args = parser.parse_args(argv)
+    initialize_workspace(args.workspace)
+    return {"doctor": cli_doctor, "start": cli_start, "stop": cli_stop, "status": cli_status, "serve": serve}[args.command](args.workspace)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

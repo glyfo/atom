@@ -1,0 +1,155 @@
+import http.client
+import importlib.util
+import json
+import tempfile
+import threading
+import unittest
+import zipfile
+from pathlib import Path
+from unittest.mock import patch
+
+MODULE = Path(__file__).resolve().parents[1] / "atom.py"
+SPEC = importlib.util.spec_from_file_location("atom", MODULE)
+atom = importlib.util.module_from_spec(SPEC)
+assert SPEC.loader is not None
+SPEC.loader.exec_module(atom)
+
+
+class AtomTestCase(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.workspace = Path(self.temp.name)
+        atom.initialize_workspace(self.workspace)
+        config = atom.load_config(self.workspace)
+        config["host"] = "127.0.0.1"
+        config["port"] = 0
+        config["runtime"]["endpoint"] = "http://127.0.0.1:8080"
+        atom.atomic_write(self.workspace / "atom.json", config)
+        self.token = atom.load_credentials(self.workspace)["token"]
+        self.server = None
+        self.thread = None
+
+    def start_server(self):
+        if self.server:
+            return
+        try:
+            self.server = atom.AtomHTTPServer(("127.0.0.1", 0), self.workspace)
+        except PermissionError:
+            self.skipTest("The execution sandbox does not allow localhost socket binding")
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+
+    def tearDown(self):
+        if self.server:
+            self.server.shutdown()
+            self.server.server_close()
+            self.thread.join()
+        self.temp.cleanup()
+
+    def request(self, method, path, body=None, token=True):
+        self.start_server()
+        headers = {}
+        if token:
+            headers["Authorization"] = "Bearer " + self.token
+        if body is not None:
+            headers["Content-Type"] = "application/json"
+        connection = http.client.HTTPConnection("127.0.0.1", self.server.server_port, timeout=3)
+        connection.request(method, path, body=body, headers=headers)
+        response = connection.getresponse()
+        data = response.read()
+        connection.close()
+        return response.status, json.loads(data)
+
+    def test_initializes_config_and_credentials_without_overwriting(self):
+        config = atom.load_config(self.workspace)
+        self.assertEqual(config["id"], "atom-01")
+        credentials = self.workspace / "credentials.json"
+        before = credentials.read_text()
+        atom.initialize_workspace(self.workspace)
+        self.assertEqual(before, credentials.read_text())
+
+    def test_health_authentication(self):
+        self.assertEqual(self.request("GET", "/health", token=False)[0], 401)
+        status, body = self.request("GET", "/health")
+        self.assertEqual(status, 200)
+        self.assertEqual(body["status"], "ok")
+
+    def test_system_and_unknown_endpoint(self):
+        with patch.object(atom, "runtime_connected", return_value=False):
+            status, body = self.request("GET", "/system")
+        self.assertEqual(status, 200)
+        self.assertIn("gpu", body)
+        self.assertIn("software", body)
+        self.assertEqual(self.request("GET", "/missing")[0], 404)
+
+    def test_invalid_json_and_request_size(self):
+        self.assertEqual(self.request("POST", "/run", b"{")[0], 400)
+        huge = b"x" * (atom.MAX_BODY + 1)
+        self.assertEqual(self.request("POST", "/run", huge)[0], 413)
+
+    def test_models_uses_mocked_runtime(self):
+        state = atom.load_state(self.workspace)
+        state["models"] = {"local": {"path": "C:/model.gguf", "managed": True}}
+        atom.save_state(self.workspace, state)
+        with patch.object(atom, "runtime_request", return_value=(200, {"data": [{"id": "external"}]})):
+            status, body = self.request("GET", "/models")
+        self.assertEqual(status, 200)
+        self.assertEqual(body["installed"][0]["id"], "local")
+        self.assertEqual(body["available"][0]["id"], "external")
+
+    def test_run_forwards_prompt_and_translates_response(self):
+        state = atom.load_state(self.workspace)
+        state["models"]["lfm3-1.7b"] = {"path": "C:/model.gguf", "managed": True}
+        atom.save_state(self.workspace, state)
+        response = {"choices": [{"message": {"content": "Hello from llama"}}]}
+        with patch.object(atom, "runtime_connected", return_value=True), patch.object(atom, "runtime_request", return_value=(200, response)) as request:
+            status, body = self.request("POST", "/run", b'{"model":"lfm3-1.7b","input":{"prompt":"Hello","max_tokens":12}}')
+        self.assertEqual(status, 200)
+        self.assertEqual(body["output"]["text"], "Hello from llama")
+        self.assertEqual(request.call_args.args[2], "/v1/chat/completions")
+
+    def test_run_reports_runtime_failure(self):
+        with patch.object(atom, "runtime_connected", return_value=False):
+            status, body = self.request("POST", "/run", b'{"model":"x","input":{"prompt":"Hello"}}')
+        self.assertEqual(status, 503)
+        self.assertEqual(body["error"]["code"], "runtime_unavailable")
+
+    def test_deployment_target_validation_and_job_transition(self):
+        self.assertEqual(self.request("POST", "/deploy", b'{"type":"model","target":"unknown"}')[0], 400)
+        manager = atom.DeploymentManager(self.workspace, atom.load_config(self.workspace))
+        state = atom.load_state(self.workspace)
+        state["jobs"]["deploy-test"] = {"id": "deploy-test", "status": "pending"}
+        atom.save_state(self.workspace, state)
+        manager._update("deploy-test", status="running")
+        self.assertEqual(atom.load_state(self.workspace)["jobs"]["deploy-test"]["status"], "running")
+        manager._update("deploy-test", status="completed")
+        self.assertEqual(atom.load_state(self.workspace)["jobs"]["deploy-test"]["status"], "completed")
+
+    def test_checksum_and_unsafe_archive(self):
+        file_path = self.workspace / "file"
+        file_path.write_bytes(b"atom")
+        good = atom.hashlib.sha256(b"atom").hexdigest()
+        self.assertTrue(atom.verify_checksum(file_path, good))
+        self.assertFalse(atom.verify_checksum(file_path, "0" * 64))
+        archive = self.workspace / "unsafe.zip"
+        with zipfile.ZipFile(archive, "w") as bundle:
+            bundle.writestr("../outside.txt", "bad")
+        self.assertFalse(atom.safe_extract_zip(archive, self.workspace / "out"))
+
+    def test_process_ownership_requires_matching_command(self):
+        record = {"pid": 77, "marker": "atom.py serve"}
+        with patch.object(atom, "pid_alive", return_value=True), patch.object(atom, "command_line", return_value="python atom.py serve"):
+            self.assertTrue(atom.is_owned_process(record, 77))
+        with patch.object(atom, "pid_alive", return_value=True), patch.object(atom, "command_line", return_value="unrelated.exe"):
+            self.assertFalse(atom.is_owned_process(record, 77))
+
+    def test_installer_safety_and_documented_test_command(self):
+        installer = (Path(__file__).resolve().parents[1] / "install.ps1").read_text()
+        readme = (Path(__file__).resolve().parents[1] / "README.md").read_text()
+        self.assertIn('"User"', installer)
+        self.assertNotIn("ExecutionPolicy Bypass", installer)
+        self.assertIn("python -m unittest discover -s tests", readme)
+
+
+if __name__ == "__main__":
+    unittest.main()
