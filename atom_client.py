@@ -17,6 +17,7 @@ from typing import Any, Optional, Tuple
 DEFAULT_PORT = 9077
 DEFAULT_RUNTIME = "llama.cpp"
 DEFAULT_MODEL = "lfm3-1.7b"
+CLIENT_VERSION = "0.1.2"
 
 
 class AtomClientError(Exception):
@@ -139,11 +140,13 @@ def check(client: AtomClient, model: str) -> dict[str, Any]:
 
 def main(argv: Optional[list[str]] = None) -> int:
     parser = argparse.ArgumentParser(prog="atom")
+    parser.add_argument("--version", action="version", version=f"%(prog)s {CLIENT_VERSION}")
     sub = parser.add_subparsers(dest="command", required=True)
     connect = sub.add_parser("connect"); connect.add_argument("name", nargs="?"); connect.add_argument("--url"); connect.add_argument("--host"); connect.add_argument("--port", type=int, default=DEFAULT_PORT); connect.add_argument("--token")
     setup_parser = sub.add_parser("setup"); setup_parser.add_argument("name", nargs="?"); setup_parser.add_argument("--runtime", default=DEFAULT_RUNTIME); setup_parser.add_argument("--model", default=DEFAULT_MODEL)
     status = sub.add_parser("status"); status.add_argument("name", nargs="?")
     check_parser = sub.add_parser("check"); check_parser.add_argument("name", nargs="?"); check_parser.add_argument("--model", default=DEFAULT_MODEL)
+    sub.add_parser("version")
     args = parser.parse_args(argv)
     try:
         if args.command == "connect":
@@ -164,6 +167,8 @@ def main(argv: Optional[list[str]] = None) -> int:
             client = AtomClient(url, token); client.require("GET", "/health")
             keychain_store(name, token); connections = load_connections(); connections["nodes"][name] = {"url": url.rstrip("/")}; connections["default"] = name; save_connections(connections)
             output: dict[str, Any] = {"connected": name, "url": url.rstrip("/"), "default": name}
+        elif args.command == "version":
+            print(f"atom {CLIENT_VERSION}"); return 0
         else:
             client = client_for(args.name)
             output = setup(client, args.runtime, args.model) if args.command == "setup" else (client.require("GET", "/system") if args.command == "status" else check(client, args.model))
