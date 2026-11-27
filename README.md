@@ -47,7 +47,7 @@ Start the Atom server:
 atom serve
 ```
 
-Keep this PowerShell window open. At this point Atom accepts connections at `http://<windows-address>:9077`, but no runtime and no model are installed. Read the Atom token from the Atom workspace and enter it in the Mac CLI when you connect.
+Atom prints the Windows IPv4 address that the Mac can use, for example `http://192.168.1.50:9077`. Keep this PowerShell window open. At this point Atom has no runtime or model. Read the Atom token from the token file that Atom prints, then enter it in the Mac CLI when you connect.
 
 ## Update an existing Windows node
 
@@ -58,7 +58,16 @@ irm https://raw.githubusercontent.com/glyfo/atom/main/install.ps1 -OutFile "$env
 & "$env:TEMP\atom-install.ps1"
 ```
 
-The installer updates `atom.py`, changes the former default port `8090` to `9077`, and changes the former loopback host to `0.0.0.0`. It adds missing approved runtime and model entries. It keeps a port, host, or registry entry that you changed yourself.
+You do not need to delete Atom, its runtime, its models, or its credentials. The installer updates `atom.py`, changes the former default port `8090` to `9077`, and changes the former loopback host to `0.0.0.0`. It adds missing approved runtime and model entries. It keeps a port, host, or registry entry that you changed yourself.
+
+Restart Atom after the installer finishes. If you started the server with `atom start`, run:
+
+```powershell
+atom stop
+atom start
+```
+
+If you started the server with `atom serve`, press `Ctrl+C`, then run `atom serve` again. The new program cannot replace a Python process that is already running.
 
 ## Prepare the node from the Mac
 

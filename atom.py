@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Atom v0.1.0, a user-scope llama.cpp management and inference server."""
+"""Atom v0.1.2, a user-scope llama.cpp management and inference server."""
 from __future__ import annotations
 
 import argparse
@@ -12,6 +12,7 @@ import platform
 import secrets
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import threading
@@ -25,7 +26,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
-VERSION = "0.1.1"
+VERSION = "0.1.2"
 MAX_BODY = 1024 * 1024
 RUNTIME_TIMEOUT = 30
 DEFAULT_CONFIG = {
@@ -471,22 +472,69 @@ def server_running(config: dict) -> bool:
     return True
 
 
+def mac_connection_urls(config: dict) -> list[str]:
+    host, port = str(config["host"]), int(config["port"])
+    if host not in ("0.0.0.0", "::"):
+        return [f"http://{host}:{port}"]
+    addresses = set()
+    try:
+        for item in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET, socket.SOCK_STREAM):
+            address = item[4][0]
+            if not address.startswith("127."):
+                addresses.add(address)
+    except OSError:
+        pass
+    if not addresses:
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+                probe.connect(("8.8.8.8", 80))
+                address = probe.getsockname()[0]
+                if not address.startswith("127."):
+                    addresses.add(address)
+        except OSError:
+            pass
+    return [f"http://{address}:{port}" for address in sorted(addresses)]
+
+
+def server_message(config: dict, workspace: Path) -> str:
+    host, port = str(config["host"]), int(config["port"])
+    lines = [
+        f"Atom server {VERSION}",
+        "Status: ready",
+        f"Listening: http://{host}:{port}",
+        "",
+        "Connect from the Mac:",
+    ]
+    urls = mac_connection_urls(config)
+    if urls:
+        lines.extend(f"  {url}" for url in urls)
+    else:
+        lines.append(f"  Run ipconfig and use an IPv4 address with port {port}.")
+    lines.extend([
+        "",
+        "On the Mac: atom connect",
+        f"Token file: {workspace / 'credentials.json'}",
+        "Authentication: bearer token required",
+    ])
+    return "\n".join(lines)
+
+
 def serve(workspace: Path) -> None:
     config = load_config(workspace); server = AtomHTTPServer((config["host"], int(config["port"])), workspace)
-    print(f"ATOM 01 — by Glyfo Labs\n\nStatus: Running\nAPI:    http://{config['host']}:{config['port']}")
+    print(server_message(config, workspace))
     server.serve_forever()
 
 
 def cli_start(workspace: Path) -> int:
     config = load_config(workspace)
-    if server_running(config): print("Atom is already running."); return 0
+    if server_running(config): print("Atom is already running. Run atom status for its connection details."); return 0
     marker = "atom-server-" + uuid.uuid4().hex; logs = workspace / "logs"; logs.mkdir(exist_ok=True)
     log = (logs / "atom.log").open("ab")
     creation = subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0
     process = subprocess.Popen([sys.executable, str(Path(__file__).resolve()), "--workspace", str(workspace), "--marker", marker, "serve"], stdout=log, stderr=subprocess.STDOUT, creationflags=creation)
     state = load_state(workspace); state["server"] = {"pid": process.pid, "marker": marker, "started_at": int(time.time())}; save_state(workspace, state)
     for _ in range(40):
-        if server_running(config): print(f"ATOM 01 — by Glyfo Labs\n\nStatus: Running\nAPI:    http://{config['host']}:{config['port']}"); return 0
+        if server_running(config): print(server_message(config, workspace)); return 0
         if process.poll() is not None: break
         time.sleep(.25)
     print("Atom did not become ready. See logs/atom.log.", file=sys.stderr); return 1
@@ -506,13 +554,13 @@ def cli_stop(workspace: Path) -> int:
 
 def cli_status(workspace: Path) -> int:
     config = load_config(workspace); state = load_state(workspace)
-    print(json.dumps({"status": "running" if server_running(config) else "stopped", "api": f"http://{config['host']}:{config['port']}", "server": state.get("server"), "runtime": state.get("runtime_process")}, indent=2)); return 0
+    print(json.dumps({"status": "running" if server_running(config) else "stopped", "listening": f"http://{config['host']}:{config['port']}", "mac_connection_urls": mac_connection_urls(config), "server": state.get("server"), "runtime": state.get("runtime_process")}, indent=2)); return 0
 
 
 def cli_doctor(workspace: Path) -> int:
     config = load_config(workspace); system = discover_system(config, workspace); gpu = system["gpu"]; software = system["software"]
     rows = [("Windows", os.name == "nt"), ("Python 3.10+", software["python"]["available"]), ("NVIDIA GPU", gpu["available"]), ("GPU memory", gpu["memory_total_mb"] is not None), ("llama-server", software["llama-server"]["available"]), ("Workspace", workspace.is_dir()), ("Configuration", True)]
-    print("ATOM 0.1.0 — by Glyfo Labs\n")
+    print(f"Atom {VERSION}\n")
     for label, available in rows: print(f"[{'OK' if available else 'INFO'}] {label}")
     print("\nAtom is ready." if software["python"]["available"] and workspace.is_dir() else "\nAtom needs Python 3.10 or later.")
     return 0

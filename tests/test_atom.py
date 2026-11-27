@@ -72,6 +72,18 @@ class AtomTestCase(unittest.TestCase):
         atom.initialize_workspace(self.workspace)
         self.assertEqual(before, credentials.read_text())
 
+    def test_server_message_shows_mac_connection_url(self):
+        config = atom.load_config(self.workspace)
+        config["host"] = "0.0.0.0"
+        config["port"] = 9077
+        with patch.object(atom, "mac_connection_urls", return_value=["http://192.168.1.50:9077"]):
+            message = atom.server_message(config, self.workspace)
+        self.assertIn("Atom server 0.1.2", message)
+        self.assertIn("Listening: http://0.0.0.0:9077", message)
+        self.assertIn("http://192.168.1.50:9077", message)
+        self.assertIn("On the Mac: atom connect", message)
+        self.assertNotIn("Glyfo", message)
+
     def test_health_authentication(self):
         self.assertEqual(self.request("GET", "/health", token=False)[0], 401)
         status, body = self.request("GET", "/health")

@@ -102,3 +102,7 @@ if ($nvidia) { & $nvidia.Source --query-gpu=name,driver_version --format=csv,noh
 if (-not (Get-Command llama-server -ErrorAction SilentlyContinue)) { Write-Host "llama-server was not found. Atom can start its management API and can reuse a runtime after you install or register one." }
 
 & $launcher doctor
+Write-Host ""
+Write-Host "Atom files are up to date."
+Write-Host "If Atom is running in the background, run: atom stop; atom start"
+Write-Host "If Atom is running in this PowerShell window, press Ctrl+C, then run: atom serve"
