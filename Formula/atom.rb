@@ -9,7 +9,11 @@ class Atom < Formula
   def install
     libexec.install "atom_client.py"
     chmod 0755, libexec/"atom_client.py"
-    (bin/"atom").write_exec_script libexec/"atom_client.py"
+    (bin/"atom").write <<~SH
+      #!/bin/sh
+      exec /usr/bin/env python3 "#{libexec}/atom_client.py" "$@"
+    SH
+    chmod 0755, bin/"atom"
   end
 
   test do
