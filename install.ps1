@@ -42,11 +42,49 @@ foreach ($file in @("atom.py")) {
     Move-Item -Force $temporary $destination
 }
 $config = Join-Path $workspace "atom.json"
+$registryConfig = "$config.download"
+Invoke-WebRequest -UseBasicParsing -Uri "$base/atom.json" -OutFile $registryConfig
 if (-not (Test-Path $config)) {
-    Invoke-WebRequest -UseBasicParsing -Uri "$base/atom.json" -OutFile $config
+    Move-Item -Force $registryConfig $config
+} else {
+    $configValue = Get-Content -Raw -Path $config | ConvertFrom-Json
+    $registryValue = Get-Content -Raw -Path $registryConfig | ConvertFrom-Json
+    $changed = $false
+    if ($configValue.port -eq 8090) {
+        $configValue.port = 9077
+        $changed = $true
+    }
+    if ($configValue.host -eq "127.0.0.1") {
+        $configValue.host = "0.0.0.0"
+        $changed = $true
+    }
+    if (-not $configValue.PSObject.Properties.Match("default_model")) {
+        $configValue | Add-Member -NotePropertyName "default_model" -NotePropertyValue "lfm3-1.7b"
+        $changed = $true
+    }
+    if (-not $configValue.deployments) {
+        $configValue | Add-Member -NotePropertyName "deployments" -NotePropertyValue ([PSCustomObject]@{})
+        $changed = $true
+    }
+    foreach ($artifactType in @("runtimes", "models")) {
+        if (-not $configValue.deployments.$artifactType) {
+            $configValue.deployments | Add-Member -NotePropertyName $artifactType -NotePropertyValue ([PSCustomObject]@{})
+            $changed = $true
+        }
+        foreach ($artifact in $registryValue.deployments.$artifactType.PSObject.Properties) {
+            if ($configValue.deployments.$artifactType.PSObject.Properties.Name -notcontains $artifact.Name) {
+                $configValue.deployments.$artifactType | Add-Member -NotePropertyName $artifact.Name -NotePropertyValue $artifact.Value
+                $changed = $true
+            }
+        }
+    }
+    if ($changed) {
+        $configValue | ConvertTo-Json -Depth 10 | Set-Content -Path $config -Encoding utf8
+    }
+    Remove-Item -Force $registryConfig
 }
 
-# Keep user data. atom.py initializes only absent configuration, credentials, and state.
+# Keep user settings and data. The installer adds only missing registry entries.
 $launcher = Join-Path $workspace "atom.cmd"
 $launcherContent = "@echo off`r`n`"$($python.Source)`" `"$workspace\atom.py`" %*`r`n"
 Set-Content -Path $launcher -Value $launcherContent -Encoding Ascii

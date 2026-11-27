@@ -65,6 +65,8 @@ class AtomTestCase(unittest.TestCase):
         config = atom.load_config(self.workspace)
         self.assertEqual(config["id"], "atom-01")
         self.assertEqual(atom.bundled_config()["host"], "0.0.0.0")
+        self.assertEqual(atom.bundled_config()["port"], 9077)
+        self.assertEqual(atom.bundled_config()["default_model"], "lfm3-1.7b")
         credentials = self.workspace / "credentials.json"
         before = credentials.read_text()
         atom.initialize_workspace(self.workspace)
@@ -163,6 +165,10 @@ class AtomTestCase(unittest.TestCase):
         self.assertIn('"User"', installer)
         self.assertIn("https://raw.githubusercontent.com/glyfo/atom", installer)
         self.assertIn("if (-not (Test-Path $config))", installer)
+        self.assertIn("$configValue.port -eq 8090", installer)
+        self.assertIn("$configValue.port = 9077", installer)
+        self.assertIn("$registryValue", installer)
+        self.assertIn("The installer adds only missing registry entries", installer)
         self.assertNotIn("ExecutionPolicy Bypass", installer)
         self.assertIn("python -m unittest discover -s tests", readme)
 

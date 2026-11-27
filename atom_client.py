@@ -14,6 +14,10 @@ import urllib.request
 from pathlib import Path
 from typing import Any, Optional, Tuple
 
+DEFAULT_PORT = 9077
+DEFAULT_RUNTIME = "llama.cpp"
+DEFAULT_MODEL = "lfm3-1.7b"
+
 
 class AtomClientError(Exception):
     pass
@@ -136,10 +140,10 @@ def check(client: AtomClient, model: str) -> dict[str, Any]:
 def main(argv: Optional[list[str]] = None) -> int:
     parser = argparse.ArgumentParser(prog="atom")
     sub = parser.add_subparsers(dest="command", required=True)
-    connect = sub.add_parser("connect"); connect.add_argument("name", nargs="?"); connect.add_argument("--url"); connect.add_argument("--host"); connect.add_argument("--port", type=int, default=8090); connect.add_argument("--token")
-    setup_parser = sub.add_parser("setup"); setup_parser.add_argument("name", nargs="?"); setup_parser.add_argument("--runtime", default="llama.cpp"); setup_parser.add_argument("--model", default="lfm3-1.7b")
+    connect = sub.add_parser("connect"); connect.add_argument("name", nargs="?"); connect.add_argument("--url"); connect.add_argument("--host"); connect.add_argument("--port", type=int, default=DEFAULT_PORT); connect.add_argument("--token")
+    setup_parser = sub.add_parser("setup"); setup_parser.add_argument("name", nargs="?"); setup_parser.add_argument("--runtime", default=DEFAULT_RUNTIME); setup_parser.add_argument("--model", default=DEFAULT_MODEL)
     status = sub.add_parser("status"); status.add_argument("name", nargs="?")
-    check_parser = sub.add_parser("check"); check_parser.add_argument("name", nargs="?"); check_parser.add_argument("--model", default="lfm3-1.7b")
+    check_parser = sub.add_parser("check"); check_parser.add_argument("name", nargs="?"); check_parser.add_argument("--model", default=DEFAULT_MODEL)
     args = parser.parse_args(argv)
     try:
         if args.command == "connect":

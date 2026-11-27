@@ -1,7 +1,8 @@
 {
   "id": "atom-01",
   "host": "0.0.0.0",
-  "port": 8090,
+  "port": 9077,
+  "default_model": "lfm3-1.7b",
   "runtime": {
     "type": "llama.cpp",
     "executable": "auto",

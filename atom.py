@@ -25,11 +25,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
-VERSION = "0.1.0"
+VERSION = "0.1.1"
 MAX_BODY = 1024 * 1024
 RUNTIME_TIMEOUT = 30
 DEFAULT_CONFIG = {
-    "id": "atom-01", "host": "0.0.0.0", "port": 8090,
+    "id": "atom-01", "host": "0.0.0.0", "port": 9077, "default_model": "lfm3-1.7b",
     "runtime": {"type": "llama.cpp", "executable": "auto", "endpoint": "http://127.0.0.1:8080", "managed": False},
     "gpu": {"enabled": True, "max_active_runtimes": 1},
     "deployments": {"runtimes": {}, "models": {}},

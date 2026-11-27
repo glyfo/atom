@@ -20,7 +20,7 @@ Windows node
   atom serve
     |
     +-- Atom server starts without a model or llama-server.
-    +-- Atom listens on 0.0.0.0:8090.
+    +-- Atom listens on 0.0.0.0:9077.
     +-- Atom receives authenticated requests from the Mac.
     +-- Atom downloads verified artifacts, starts llama-server, and runs inference.
                                       |
@@ -30,7 +30,7 @@ Mac
   atom CLI connects to the Windows address and sends setup, status, and check requests.
 ```
 
-Atom listens on every Windows network interface. The Windows firewall must allow TCP port 8090 only from the Mac addresses that need access. Atom requires a bearer token on every request.
+Atom listens on every Windows network interface. The Windows firewall must allow TCP port 9077 only from the Mac addresses that need access. Atom requires a bearer token on every request.
 
 ## Start an empty Windows node
 
@@ -47,7 +47,18 @@ Start the Atom server:
 atom serve
 ```
 
-Keep this PowerShell window open. At this point Atom accepts connections at `http://<windows-address>:8090`, but no runtime and no model are installed. Read the Atom token from the Atom workspace and enter it in the Mac CLI when you connect.
+Keep this PowerShell window open. At this point Atom accepts connections at `http://<windows-address>:9077`, but no runtime and no model are installed. Read the Atom token from the Atom workspace and enter it in the Mac CLI when you connect.
+
+## Update an existing Windows node
+
+Run the installer again to update Atom:
+
+```powershell
+irm https://raw.githubusercontent.com/glyfo/atom/main/install.ps1 -OutFile "$env:TEMP\atom-install.ps1"
+& "$env:TEMP\atom-install.ps1"
+```
+
+The installer updates `atom.py`, changes the former default port `8090` to `9077`, and changes the former loopback host to `0.0.0.0`. It adds missing approved runtime and model entries. It keeps a port, host, or registry entry that you changed yourself.
 
 ## Prepare the node from the Mac
 
@@ -59,21 +70,28 @@ brew install glyfo/atom/atom
 
 This command installs only the Mac client. It does not install a Windows server, `llama-server`, or a model.
 
-Connect the CLI to one Atom server. Run the command with no arguments. It prompts for a node name, the Windows server IP, and a bearer token. Atom uses `http` and port `8090` by default. It stores the URL and default node in `~/Library/Application Support/Atom/connections.json`. It stores the token only in macOS Keychain.
+To update an installed CLI, run:
+
+```bash
+brew update
+brew upgrade glyfo/atom/atom
+```
+
+Connect the CLI to one Atom server. Run the command with no arguments. It prompts for a node name, the Windows server IP, and a bearer token. Atom uses `http` and port `9077` by default. It stores the URL and default node in `~/Library/Application Support/Atom/connections.json`. It stores the token only in macOS Keychain.
 
 ```bash
 atom connect
 ```
 
-For example, enter `192.168.1.50` when Atom asks for the Windows server IP. The CLI saves `http://192.168.1.50:8090`. If Atom uses a different port, use `atom connect --host 192.168.1.50 --port 9000`.
+For example, enter `192.168.1.50` when Atom asks for the Windows server IP. The CLI saves `http://192.168.1.50:9077`. If Atom uses a different port, use `atom connect --host 192.168.1.50 --port 9000`.
 
 After the first connection, use the default node without a name:
 
 ```text
-atom setup --runtime llama.cpp --model lfm3-1.7b
+atom setup
 ```
 
-`atom setup` sends the authenticated API requests and waits for every deployment job. It performs these operations in order:
+`atom setup` uses the registered `llama.cpp` runtime and the default `lfm3-1.7b` model. It sends the authenticated API requests and waits for every deployment job. It performs these operations in order:
 
 1. Read `/health` and `/system` to confirm that Atom and the Windows node are available.
 2. Deploy the approved `llama.cpp` runtime.
@@ -89,7 +107,7 @@ After setup succeeds, Factory checks the node:
 
 ```text
 atom status
-atom check --model lfm3-1.7b
+atom check
 ```
 
 `atom status` reads health and system state. `atom check` reads health and models, sends a short prompt, and fails if Atom returns no text.
@@ -155,7 +173,7 @@ To meet this 0.1 contract, `atom.json` must register both artifacts:
 - A `llama.cpp` runtime with an official HTTPS archive URL, version, SHA-256, destination, and extraction settings.
 - Each approved model with its HTTPS URL, SHA-256, destination, and GGUF validation.
 
-The current model registry includes `lfm3-1.7b`. The current runtime registry is empty. Atom cannot install `llama-server` until a pinned runtime entry is added and tested. This is a release blocker, not a Windows prerequisite.
+The current registry includes the `llama.cpp` runtime and the `lfm3-1.7b` model. The default model is `lfm3-1.7b`. Atom verifies each artifact before it installs it.
 
 ## What Factory owns
 
@@ -177,4 +195,4 @@ Run the standard-library suite from the repository root:
 python -m unittest discover -s tests
 ```
 
-The current suite has a failing oversized-request test. Run the full suite and the Mac-to-Windows setup flow before release.
+Run the full suite and the Mac-to-Windows setup flow before release.
