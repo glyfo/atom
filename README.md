@@ -1,89 +1,88 @@
-# Atom
+# Atom 0.1: first scope
 
-Atom is a Windows-first, user-scope management server for llama.cpp. It provides hardware discovery, approved model deployment, managed llama-server lifecycle commands, and an authenticated HTTP API.
+Atom 0.1 lets Factory on a Mac verify and use a `llama-server` that already runs on a Windows node.
 
-## Install on Windows
+This first release does not install models, select nodes, create a private connection, or start `llama-server`. Factory owns those jobs. The Windows operator starts `llama-server` with the selected model. Atom only provides an authenticated local HTTP API over that running runtime.
 
-Run this command in PowerShell. It does not change the execution policy or request elevation.
+## Boundaries
 
-```powershell
-irm https://raw.githubusercontent.com/glyfolabs/atom/main/install.ps1 -OutFile "$env:TEMP\atom-install.ps1"; & "$env:TEMP\atom-install.ps1"
+```text
+Mac                                      Windows node
+------------------------------------     --------------------------------
+Factory and Atom CLI                     llama-server, started manually
+- select the node and model              Atom server
+- provide the private connection         - listens on 127.0.0.1:8090
+- call status and check                  - reads local runtime state
+                                           - forwards inference requests
 ```
 
-For a release, pass a release tag to the downloaded script:
+Atom listens on `127.0.0.1` only. Factory provides the approved private connection. Atom does not open a firewall port or create a tunnel.
 
-```powershell
-& "$env:TEMP\atom-install.ps1" -Version v0.1.0
-```
-
-The installer uses `%LOCALAPPDATA%\GlyfoLabs\Atom`. It preserves existing `atom.json`, `credentials.json`, models, and state. It adds that directory to the user `PATH` and updates the current PowerShell session.
-
-## Operate Atom
-
-```powershell
-atom doctor
-atom start
-atom status
-atom stop
-```
-
-`atom serve` runs Atom in the foreground. Atom listens on `127.0.0.1:8090` by default. Configure any encrypted remote connection outside Atom, such as an existing SSH tunnel or approved private network. Atom does not open firewall ports.
-
-Read the token from `%LOCALAPPDATA%\GlyfoLabs\Atom\credentials.json`. Do not put it in a source repository.
-
-```powershell
-$credentials = Get-Content "$env:LOCALAPPDATA\GlyfoLabs\Atom\credentials.json" | ConvertFrom-Json
-$env:ATOM_TOKEN = $credentials.token
-curl.exe http://127.0.0.1:8090/system -H "Authorization: Bearer $env:ATOM_TOKEN"
-```
-
-## API reference
+## Atom server API
 
 Every endpoint requires `Authorization: Bearer <token>`.
 
-| Method | Endpoint | Result |
+| Method | Endpoint | Atom 0.1 behavior |
 | --- | --- | --- |
-| GET | `/health` | Atom server status |
-| GET | `/system` | Windows, GPU, disk, Python, and runtime discovery |
-| GET | `/models` | Installed and llama-server models |
-| POST | `/deploy` | Starts an approved deployment job |
-| GET | `/jobs/{id}` | Reads a deployment job |
-| POST | `/runtime` | Starts or stops Atom-managed llama-server |
-| POST | `/run` | Runs a non-streaming chat completion |
+| `GET` | `/health` | Reports that Atom server is available. |
+| `GET` | `/system` | Reports the Windows node, GPU, disk, and runtime connection. |
+| `GET` | `/models` | Lists models reported by the running `llama-server`. |
+| `POST` | `/run` | Sends one non-streaming prompt to the running `llama-server`. |
 
-Deploy the registered model:
+The `POST /run` request body is:
 
-```powershell
-curl.exe -X POST http://127.0.0.1:8090/deploy -H "Authorization: Bearer $env:ATOM_TOKEN" -H "Content-Type: application/json" -d '{"type":"model","target":"lfm3-1.7b"}'
+```json
+{
+  "model": "lfm3-1.7b",
+  "input": {"prompt": "Reply with pong", "max_tokens": 16}
+}
 ```
 
-Run inference through an existing compatible llama-server:
+Atom must return JSON for success and errors. It must reject unauthenticated, malformed, and oversized requests without breaking a valid client response.
 
-```powershell
-curl.exe -X POST http://127.0.0.1:8090/run -H "Authorization: Bearer $env:ATOM_TOKEN" -H "Content-Type: application/json" -d '{"model":"lfm3-1.7b","input":{"prompt":"Hello","max_tokens":128}}'
+## Out of scope for Atom 0.1
+
+Do not add these capabilities to the first release:
+
+- Model download, approval, or deployment.
+- Runtime download or lifecycle management.
+- Node registration, routing, or fleet state.
+- A Windows service, automatic startup, or WinGet packaging.
+- Tunnel, firewall, VPN, or other private-network configuration.
+- A saved connection profile in the Mac CLI.
+
+## Atom CLI on Mac
+
+The Mac CLI has no saved profile in 0.1. Pass the target URL and token environment variable on each command.
+
+```text
+atom status --url <private-url> --token-env ATOM_TOKEN
+atom check  --url <private-url> --token-env ATOM_TOKEN --model lfm3-1.7b
 ```
 
-## Deployment registry
+`atom status` calls `/health` and `/system`.
 
-`atom.json` registers LiquidAI's `LFM3-1.7B-QAD-Q4_0.gguf`, version `b3f2ae5`, with the SHA-256 published by the model host. Atom writes incomplete downloads to a `.part` file, checks the SHA-256, validates the GGUF header, then registers the model.
+`atom check` calls `/health`, `/models`, and `/run`. It succeeds only if Atom is available, the requested model is listed, and the response has nonempty output text. It prints the node ID, model, latency, output length, and any failing endpoint.
 
-Atom detects and reuses `llama-server.exe` before it attempts any runtime deployment. The checked-in runtime registry is deliberately empty. The upstream llama.cpp release page provides signed build attestations but no stable, published SHA-256 for a specific Windows ZIP that Atom can independently verify. Add a pinned official URL and SHA-256 only after Glyfo has recorded a trusted checksum. Atom rejects runtime downloads without both values.
+## Start the Windows node
 
-## Test
-
-Run the standard-library tests from the repository root:
+For 0.1, use the current user-scope installer and run the server manually. Do not treat the installer as a finished release mechanism until its repeat-install behavior is fixed.
 
 ```powershell
-python -m unittest discover -s tests
+irm https://raw.githubusercontent.com/glyfo/atom/main/install.ps1 -OutFile "$env:TEMP\atom-install.ps1"
+& "$env:TEMP\atom-install.ps1"
+atom serve
 ```
 
-## Windows validation still required
+Start `llama-server` separately with the model that Factory selected. Read the Atom token from `%LOCALAPPDATA%\GlyfoLabs\Atom\credentials.json`. Do not commit or copy that token into a repository file.
 
-Run this checklist on the reference Windows machine before calling the release complete.
+## Atom 0.1 release checks
 
-1. Run the installer twice and verify that `atom.json`, `credentials.json`, `models`, and `state.json` remain unchanged.
-2. Run `atom doctor` with `nvidia-smi` available and record the RTX 5060 Laptop GPU name, memory, and driver.
-3. Put a compatible `llama-server.exe` on `PATH`, start it with the model, then call `/models` and `/run`.
-4. Deploy `lfm3-1.7b`, start an Atom-managed runtime, and verify `/run`.
-5. Verify that `atom stop` stops Atom and its managed runtime, but does not stop an external llama-server.
-6. Verify remote access only through an approved encrypted connection.
+1. Run `python -m unittest discover -s tests` and require a passing suite.
+2. Start `llama-server` manually on the Windows node.
+3. Start `atom serve` on the Windows node.
+4. Use the Factory-provided private connection from the Mac.
+5. Run `atom check` with a known model and prompt.
+6. Confirm that Atom returns nonempty output and reports latency.
+
+Atom 0.1 is ready to implement. It is not ready to release until the tests, installer behavior, and Mac-to-Windows check pass.
