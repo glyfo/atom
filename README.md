@@ -59,16 +59,16 @@ brew install glyfo/atom/atom
 
 This command installs only the Mac client. It does not install a Windows server, `llama-server`, or a model.
 
-Connect the CLI to one Atom server. The command prompts for the bearer token and stores it in the macOS Keychain. It stores the server URL under the chosen node name.
+Connect the CLI to one Atom server. Run the command with no arguments. It prompts for a node name, server URL, and bearer token. It stores the URL and default node in `~/Library/Application Support/Atom/connections.json`. It stores the token only in macOS Keychain.
 
 ```bash
-atom connect windows-gpu --url http://<windows-address>:8090
+atom connect
 ```
 
-Use the node name for later commands:
+After the first connection, use the default node without a name:
 
 ```text
-atom setup windows-gpu --runtime llama.cpp --model lfm3-1.7b
+atom setup --runtime llama.cpp --model lfm3-1.7b
 ```
 
 `atom setup` sends the authenticated API requests and waits for every deployment job. It performs these operations in order:
@@ -86,8 +86,8 @@ The Windows node performs the downloads locally. The Mac does not need a Windows
 After setup succeeds, Factory checks the node:
 
 ```text
-atom status windows-gpu
-atom check windows-gpu --model lfm3-1.7b
+atom status
+atom check --model lfm3-1.7b
 ```
 
 `atom status` reads health and system state. `atom check` reads health and models, sends a short prompt, and fails if Atom returns no text.
@@ -98,7 +98,7 @@ The Atom CLI is a Homebrew package for macOS. It has four commands in Atom 0.1:
 
 | Command | Effect |
 | --- | --- |
-| `atom connect` | Save a Windows address and bearer token in the macOS Keychain. |
+| `atom connect` | Prompt for a Windows address and bearer token. Save the token in macOS Keychain. |
 | `atom setup` | Deploy the approved runtime and model, then start the runtime. |
 | `atom status` | Report Atom, Windows, GPU, and runtime state. |
 | `atom check` | Run a short inference test and report text length and latency. |

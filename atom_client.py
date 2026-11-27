@@ -27,17 +27,21 @@ def config_path() -> Path:
     return client_home() / "connections.json"
 
 
-def load_connections() -> dict[str, dict[str, str]]:
+def load_connections() -> dict[str, Any]:
     path = config_path()
     if not path.exists():
-        return {}
+        return {"default": None, "nodes": {}}
     value = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(value, dict):
         raise AtomClientError("Connection configuration is invalid")
-    return value
+    if isinstance(value.get("nodes"), dict):
+        return {"default": value.get("default"), "nodes": value["nodes"]}
+    # Migrate the first client format, where node names were top-level keys.
+    nodes = {name: item for name, item in value.items() if isinstance(item, dict) and isinstance(item.get("url"), str)}
+    return {"default": next(iter(nodes), None), "nodes": nodes}
 
 
-def save_connections(value: dict[str, dict[str, str]]) -> None:
+def save_connections(value: dict[str, Any]) -> None:
     path = config_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_suffix(".tmp")
@@ -86,11 +90,13 @@ class AtomClient:
         return body
 
 
-def client_for(name: str) -> AtomClient:
-    connection = load_connections().get(name)
+def client_for(name: Optional[str]) -> AtomClient:
+    connections = load_connections()
+    selected = name or connections.get("default")
+    connection = connections["nodes"].get(selected)
     if not connection or not isinstance(connection.get("url"), str):
-        raise AtomClientError(f"Unknown Atom node: {name}")
-    return AtomClient(connection["url"], keychain_read(name))
+        raise AtomClientError("No Atom node is configured. Run: atom connect")
+    return AtomClient(connection["url"], keychain_read(str(selected)))
 
 
 def wait_for_job(client: AtomClient, job_id: str) -> dict[str, Any]:
@@ -130,18 +136,22 @@ def check(client: AtomClient, model: str) -> dict[str, Any]:
 def main(argv: Optional[list[str]] = None) -> int:
     parser = argparse.ArgumentParser(prog="atom")
     sub = parser.add_subparsers(dest="command", required=True)
-    connect = sub.add_parser("connect"); connect.add_argument("name"); connect.add_argument("--url", required=True); connect.add_argument("--token")
-    setup_parser = sub.add_parser("setup"); setup_parser.add_argument("name"); setup_parser.add_argument("--runtime", default="llama.cpp"); setup_parser.add_argument("--model", default="lfm3-1.7b")
-    status = sub.add_parser("status"); status.add_argument("name")
-    check_parser = sub.add_parser("check"); check_parser.add_argument("name"); check_parser.add_argument("--model", default="lfm3-1.7b")
+    connect = sub.add_parser("connect"); connect.add_argument("name", nargs="?"); connect.add_argument("--url"); connect.add_argument("--token")
+    setup_parser = sub.add_parser("setup"); setup_parser.add_argument("name", nargs="?"); setup_parser.add_argument("--runtime", default="llama.cpp"); setup_parser.add_argument("--model", default="lfm3-1.7b")
+    status = sub.add_parser("status"); status.add_argument("name", nargs="?")
+    check_parser = sub.add_parser("check"); check_parser.add_argument("name", nargs="?"); check_parser.add_argument("--model", default="lfm3-1.7b")
     args = parser.parse_args(argv)
     try:
         if args.command == "connect":
+            name = args.name or input("Node name [windows-gpu]: ").strip() or "windows-gpu"
+            url = args.url or input("Atom server URL: ").strip()
+            if not url:
+                raise AtomClientError("Atom server URL is required")
             token = args.token or getpass.getpass("Atom bearer token: ")
             if len(token) < 24: raise AtomClientError("Atom bearer token is invalid")
-            client = AtomClient(args.url, token); client.require("GET", "/health")
-            keychain_store(args.name, token); connections = load_connections(); connections[args.name] = {"url": args.url.rstrip("/")}; save_connections(connections)
-            output: dict[str, Any] = {"connected": args.name, "url": args.url.rstrip("/")}
+            client = AtomClient(url, token); client.require("GET", "/health")
+            keychain_store(name, token); connections = load_connections(); connections["nodes"][name] = {"url": url.rstrip("/")}; connections["default"] = name; save_connections(connections)
+            output: dict[str, Any] = {"connected": name, "url": url.rstrip("/"), "default": name}
         else:
             client = client_for(args.name)
             output = setup(client, args.runtime, args.model) if args.command == "setup" else (client.require("GET", "/system") if args.command == "status" else check(client, args.model))
