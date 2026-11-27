@@ -136,7 +136,7 @@ def check(client: AtomClient, model: str) -> dict[str, Any]:
 def main(argv: Optional[list[str]] = None) -> int:
     parser = argparse.ArgumentParser(prog="atom")
     sub = parser.add_subparsers(dest="command", required=True)
-    connect = sub.add_parser("connect"); connect.add_argument("name", nargs="?"); connect.add_argument("--url"); connect.add_argument("--token")
+    connect = sub.add_parser("connect"); connect.add_argument("name", nargs="?"); connect.add_argument("--url"); connect.add_argument("--host"); connect.add_argument("--port", type=int, default=8090); connect.add_argument("--token")
     setup_parser = sub.add_parser("setup"); setup_parser.add_argument("name", nargs="?"); setup_parser.add_argument("--runtime", default="llama.cpp"); setup_parser.add_argument("--model", default="lfm3-1.7b")
     status = sub.add_parser("status"); status.add_argument("name", nargs="?")
     check_parser = sub.add_parser("check"); check_parser.add_argument("name", nargs="?"); check_parser.add_argument("--model", default="lfm3-1.7b")
@@ -144,9 +144,17 @@ def main(argv: Optional[list[str]] = None) -> int:
     try:
         if args.command == "connect":
             name = args.name or input("Node name [windows-gpu]: ").strip() or "windows-gpu"
-            url = args.url or input("Atom server URL: ").strip()
+            host = args.host or ("" if args.url else input("Windows server IP: ").strip())
+            if args.url:
+                url = args.url
+            elif host:
+                if not 1 <= args.port <= 65535:
+                    raise AtomClientError("Atom server port must be between 1 and 65535")
+                url = f"http://{host}:{args.port}"
+            else:
+                url = ""
             if not url:
-                raise AtomClientError("Atom server URL is required")
+                raise AtomClientError("Windows server IP is required")
             token = args.token or getpass.getpass("Atom bearer token: ")
             if len(token) < 24: raise AtomClientError("Atom bearer token is invalid")
             client = AtomClient(url, token); client.require("GET", "/health")

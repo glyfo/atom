@@ -59,11 +59,13 @@ brew install glyfo/atom/atom
 
 This command installs only the Mac client. It does not install a Windows server, `llama-server`, or a model.
 
-Connect the CLI to one Atom server. Run the command with no arguments. It prompts for a node name, server URL, and bearer token. It stores the URL and default node in `~/Library/Application Support/Atom/connections.json`. It stores the token only in macOS Keychain.
+Connect the CLI to one Atom server. Run the command with no arguments. It prompts for a node name, the Windows server IP, and a bearer token. Atom uses `http` and port `8090` by default. It stores the URL and default node in `~/Library/Application Support/Atom/connections.json`. It stores the token only in macOS Keychain.
 
 ```bash
 atom connect
 ```
+
+For example, enter `192.168.1.50` when Atom asks for the Windows server IP. The CLI saves `http://192.168.1.50:8090`. If Atom uses a different port, use `atom connect --host 192.168.1.50 --port 9000`.
 
 After the first connection, use the default node without a name:
 
