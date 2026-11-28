@@ -86,7 +86,7 @@ class AtomTestCase(unittest.TestCase):
         config["port"] = 9077
         with patch.object(atom, "mac_connection_urls", return_value=["http://192.168.1.50:9077"]):
             message = atom.server_message(config, self.workspace)
-        self.assertIn("Atom 0.1.15 ready", message)
+        self.assertIn("Atom 0.2.0 ready", message)
         self.assertIn("Listening: http://0.0.0.0:9077", message)
         self.assertIn("http://192.168.1.50:9077", message)
         self.assertIn("Create a code: atom pair", message)
@@ -117,33 +117,6 @@ class AtomTestCase(unittest.TestCase):
             self.assertEqual(atom_client.connection_url(None, None, 9077), "http://192.168.1.50:9077")
         with patch.object(atom_client.socket, "gethostname", return_value="alex-mac"):
             self.assertEqual(atom_client.default_client_name(), "alex-mac")
-
-    def test_client_setup_reports_available_runtime_model_and_validation(self):
-        class Client:
-            def require(self, method, path, payload=None):
-                if path == "/deploy":
-                    return {"job_id": payload["type"] + "-job"}
-                if path.startswith("/jobs/"):
-                    return {"status": "completed"}
-                if path == "/runtime":
-                    return {"status": "running", "runtime": {"reused": True}}
-                if path == "/models":
-                    return {"installed": [{"id": "lfm3-1.7b"}], "available": []}
-                if path == "/run":
-                    return {"output": {"text": "pong"}}
-                return {}
-
-        progress = io.StringIO()
-        with redirect_stderr(progress):
-            result = atom_client.setup(Client(), "llama.cpp", "lfm3-1.7b")
-        self.assertEqual(result["setup"]["runtime"], "available: llama.cpp")
-        self.assertEqual(result["setup"]["model"], "available: lfm3-1.7b")
-        self.assertEqual(result["setup"]["llama_server"], "already running")
-        self.assertEqual(result["setup"]["local_api"], "verified")
-        self.assertEqual(result["validation"]["result"], "passed")
-        self.assertIn("checking Atom server", progress.getvalue())
-        self.assertIn("asking Atom to verify or start local llama-server", progress.getvalue())
-        self.assertIn("inference check through Atom", progress.getvalue())
 
 
     def test_revoke_client_invalidates_token(self):
@@ -336,6 +309,25 @@ class AtomTestCase(unittest.TestCase):
         popen.assert_called_once()
         self.assertEqual(runtime["pid"], 78)
 
+    def test_status_reports_atom_and_local_llama_services(self):
+        probe = {"endpoint": "127.0.0.1:8080", "port_open": True, "health": True, "models": True, "model_ids": ["lfm3-1.7b"], "error": None}
+        output = io.StringIO()
+        with patch.object(atom, "server_running", return_value=True), patch.object(atom, "runtime_probe", return_value=probe), redirect_stdout(output):
+            self.assertEqual(atom.cli_status(self.workspace), 0)
+        status = json.loads(output.getvalue())
+        self.assertEqual(status["atom"]["status"], "running")
+        self.assertEqual(status["llama_server"]["status"], "ready")
+        self.assertTrue(status["llama_server"]["health"])
+
+    def test_start_launches_default_runtime_when_model_is_installed(self):
+        class Process:
+            pid = 77
+            def poll(self): return None
+
+        with patch.object(atom, "server_running", side_effect=[False, True, True]), patch.object(atom.subprocess, "Popen", return_value=Process()), patch.object(atom, "prepare_default_runtime", return_value={"pid": 88}) as prepare, patch.object(atom, "cli_status", return_value=0):
+            self.assertEqual(atom.cli_start(self.workspace), 0)
+        prepare.assert_called_once_with(self.workspace, atom.load_config(self.workspace))
+
     def test_installer_safety_and_documented_test_command(self):
         installer = (Path(__file__).resolve().parents[1] / "install.ps1").read_text()
         readme = (Path(__file__).resolve().parents[1] / "README.md").read_text()
@@ -346,8 +338,8 @@ class AtomTestCase(unittest.TestCase):
         self.assertIn("$configValue.port = 9077", installer)
         self.assertIn("$registryValue", installer)
         self.assertIn("The installer adds only missing registry entries", installer)
-        self.assertIn("function Stop-AtomServer", installer)
-        self.assertIn("& $launcher start", installer)
+        self.assertNotIn("function Stop-AtomServer", installer)
+        self.assertIn("Run: atom stop; atom status; atom start", installer)
         self.assertIn("Existing Mac connections were kept", installer)
         self.assertNotIn("ExecutionPolicy Bypass", installer)
         self.assertIn("python -m unittest discover -s tests", readme)

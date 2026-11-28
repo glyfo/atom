@@ -17,9 +17,9 @@ Atom downloads its own runtime and models after Factory connects. Do not install
 
 ```text
 Windows node
-  atom serve
+  atom start
     |
-    +-- Atom server starts without a model or llama-server.
+    +-- Atom verifies or downloads the runtime and default model.
     +-- Atom listens on 0.0.0.0:9077.
     +-- Atom receives authenticated requests from the Mac.
     +-- Atom downloads verified artifacts, starts llama-server, and runs inference.
@@ -27,7 +27,7 @@ Windows node
                                       | network connection from the Mac
                                       v
 Mac
-  atom CLI connects to the Windows address and sends setup, status, and check requests.
+  atom CLI connects to the Windows address and sends validation and inference requests.
 ```
 
 Atom listens on every Windows network interface. The Windows firewall must allow TCP port 9077 only from the Mac addresses that need access. Atom requires a bearer token on every request.
@@ -45,12 +45,12 @@ irm https://raw.githubusercontent.com/glyfo/atom/main/install.ps1 -OutFile "$env
 Start the Atom server:
 
 ```powershell
-atom serve
+atom start
 ```
 
-Atom prints the Windows IPv4 address and a pairing code, for example `http://192.168.1.50:9077` and `N7KDP-4XMZ`. Keep this PowerShell window open. The pairing code expires after 10 minutes and works once. When a Mac pairs, Atom prints a timestamped `client paired` event with its name and IP address. It never prints the pairing token. Atom has no runtime or model at this point.
+`atom start` runs in the background. It verifies or downloads `llama-server` and the default model, starts them, and prints the Windows IPv4 address and pairing code. The code expires after 10 minutes and works once. When a Mac pairs, Atom logs a timestamped `client paired` event with its name and IP address. It never logs the pairing token.
 
-Run `atom doctor` at any time for a local readiness report. It separately shows whether the Atom server is running, whether `llama-server` is installed and its API answers, whether the default model file exists, and the next command to run. A newly installed server normally reports that the runtime and model are not installed. After pairing, run `atom setup` on the Mac to install and start them.
+Run `atom doctor` at any time for a local readiness report. It separately shows whether the Atom server is running, whether `llama-server` is installed and its API answers, and whether the default model file exists.
 
 ## Update an existing Windows node
 
@@ -62,7 +62,15 @@ irm https://raw.githubusercontent.com/glyfo/atom/main/install.ps1 -OutFile "$env
 
 You do not need to delete Atom, its runtime, its models, its credentials, or its configuration. The installer replaces `atom.py`, changes the former default port `8090` to `9077`, and changes the former loopback host to `0.0.0.0`. It adds missing approved runtime and model entries. It keeps a port, host, or registry entry that you changed yourself.
 
-The installer stops only Atom processes launched from its workspace, updates Atom, and starts it again in the background. It preserves `credentials.json`, so the Mac keeps its saved bearer token and does not need `atom connect` again. It also preserves runtime files, models, and configuration.
+The installer only updates Atom files. It preserves `credentials.json`, so the Mac keeps its saved bearer token and does not need `atom connect` again. It also preserves runtime files, models, and configuration. Use this lifecycle after an update:
+
+```powershell
+atom stop
+atom status
+atom start
+```
+
+`atom status` reports Atom and llama-server separately. `atom start` runs Atom in the background, provisions the default runtime and model when needed, then starts and validates `llama-server`.
 
 ## Prepare the node from the Mac
 
@@ -101,33 +109,15 @@ To revoke a lost or retired Mac, run this command in Windows with its name or cl
 atom revoke alex-mac
 ```
 
-After the first connection, use the default node without a name:
+`atom connect` exchanges the one-time code, stores the issued token in macOS Keychain, and runs an end-to-end inference validation through Atom. A successful connection means the Atom server, local `llama-server`, and default model are ready.
 
-```text
-atom setup
-```
+The Windows server owns local runtime readiness. Before it accepts this validation, it checks the configured local port, `GET /health`, and whether `GET /v1/models` contains the default model. The Mac never starts or inspects `llama-server` directly.
 
-`atom setup` prepares the selected model for use. It is safe to run again. If Atom already has the runtime and model, it verifies them instead of downloading them again. If `llama-server` is already serving the selected model and its API answers, setup keeps it running and validates it with a short inference request.
-
-The Windows server owns local runtime readiness. Before it reports ready, it checks the configured local port, `GET /health`, and whether `GET /v1/models` contains the requested model. The Mac does not inspect or start `llama-server`; it requests setup from Atom, then performs an end-to-end inference check through Atom.
-
-`atom setup` uses the registered `llama.cpp` runtime and the default `lfm3-1.7b` model. It sends the authenticated API requests and waits for every deployment job. It performs these operations in order:
-
-1. Read `/health` and `/system` to confirm that Atom and the Windows node are available.
-2. Deploy the approved `llama.cpp` runtime.
-3. Wait for the runtime deployment job to complete.
-4. Deploy the approved model.
-5. Wait for the model deployment job to complete.
-6. Start `llama-server` with that model, or reuse the healthy process already serving it.
-7. Confirm that `/models` lists the model and send a small inference request.
-
-The command shows its progress and prints a setup summary. It identifies the runtime and model as available, says whether `llama-server` was started or already running, confirms the local API, and returns the inference validation result. Atom runs the API and inference checks locally on Windows. The Mac only sends authenticated Atom requests. If Atom finds its own process for the selected model but its API does not answer, setup stops that unhealthy process and starts it again. If a different model is already running, Atom stops with a clear message that names that model. Stop the runtime before switching models.
-
-Atom records deployment, local API validation, runtime starts and restarts, and inference completion in `logs/atom.log` when started in the background, or in the `atom serve` PowerShell window when started in the foreground. `llama-server` output is written separately to `logs/llama-server.log`.
+Atom records deployment, local API validation, runtime starts and restarts, and inference completion in `logs/atom.log`. `llama-server` output is written separately to `logs/llama-server.log`.
 
 The Windows node performs the downloads locally. The Mac does not need a Windows file path for `llama-server.exe` or a GGUF file.
 
-After setup succeeds, Factory checks the node:
+After connection succeeds, check the node at any time:
 
 ```text
 atom status
@@ -142,8 +132,7 @@ The Atom CLI is a Homebrew package for macOS. Its main commands in Atom 0.1 are:
 
 | Command | Effect |
 | --- | --- |
-| `atom connect` | Use the Mac name, then prompt for the Windows IP and pairing code. Save the issued token in macOS Keychain. |
-| `atom setup` | Deploy the approved runtime and model, then start the runtime. |
+| `atom connect` | Use the Mac name, then prompt for the Windows IP and pairing code. Save the issued token in macOS Keychain and validate an inference. |
 | `atom status` | Report Atom, Windows, GPU, and runtime state. |
 | `atom check` | Run a short inference test and report text length and latency. |
 | `atom --version` | Print the installed CLI version. |
@@ -213,11 +202,10 @@ Factory can choose the node and invoke the Atom CLI. The Atom CLI holds each use
 
 Atom 0.1 is complete when a Windows machine with only PowerShell, Python, and Atom installed can complete this sequence:
 
-1. `atom serve` starts Atom with no runtime or model present.
+1. `atom start` provisions the runtime and model, then starts and validates the runtime.
 2. Atom prints a pairing code, and the Mac user runs `atom connect` once for the Windows node.
-3. The Mac user runs `atom setup`.
-4. Atom deploys the runtime and model, then starts the runtime.
-5. The Mac user runs `atom check` and receives nonempty inference text through Atom.
+3. `atom connect` returns a successful inference validation.
+4. The Mac user runs `atom check` and receives nonempty inference text through Atom.
 
 Run the standard-library suite from the repository root:
 

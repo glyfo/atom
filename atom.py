@@ -27,7 +27,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
-VERSION = "0.1.15"
+VERSION = "0.2.0"
 MAX_BODY = 1024 * 1024
 RUNTIME_TIMEOUT = 30
 PAIRING_TTL_SECONDS = 600
@@ -432,6 +432,26 @@ class DeploymentManager:
         state = load_state(self.workspace); state["runtime"] = {"executable": str(executable), "managed": True}; save_state(self.workspace, state)
 
 
+def wait_for_deployment(workspace: Path, job_id: str) -> dict:
+    while True:
+        job = load_state(workspace).get("jobs", {}).get(job_id)
+        if not isinstance(job, dict):
+            raise AtomError("Deployment job was lost", 500, "deployment_error")
+        if job.get("status") == "completed":
+            return job
+        if job.get("status") == "failed":
+            raise AtomError(str(job.get("error", "Deployment failed")), 502, "deployment_error")
+        time.sleep(.25)
+
+
+def prepare_default_runtime(workspace: Path, config: dict) -> dict:
+    manager = DeploymentManager(workspace, config)
+    for kind, target in (("runtime", "llama.cpp"), ("model", str(config["default_model"]))):
+        job = manager.start(kind, target)
+        wait_for_deployment(workspace, str(job["id"]))
+    return start_managed_runtime(workspace, config, str(config["default_model"]))
+
+
 def pid_alive(pid: int) -> bool:
     try:
         os.kill(pid, 0)
@@ -734,22 +754,32 @@ def serve(workspace: Path, pairing_code: str | None = None, marker: str | None =
 
 def cli_start(workspace: Path) -> int:
     config = load_config(workspace)
-    if server_running(config): print("Atom is already running. Run atom status for its connection details."); return 0
     pairing_code, _ = create_pairing(workspace)
-    marker = "atom-server-" + uuid.uuid4().hex; logs = workspace / "logs"; logs.mkdir(exist_ok=True)
-    log = (logs / "atom.log").open("ab")
-    creation = subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0
-    environment = os.environ.copy(); environment["ATOM_PAIRING_CODE"] = pairing_code
+    if not server_running(config):
+        marker = "atom-server-" + uuid.uuid4().hex; logs = workspace / "logs"; logs.mkdir(exist_ok=True)
+        log = (logs / "atom.log").open("ab")
+        creation = subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0
+        environment = os.environ.copy(); environment["ATOM_PAIRING_CODE"] = pairing_code
+        try:
+            process = subprocess.Popen([sys.executable, str(Path(__file__).resolve()), "--workspace", str(workspace), "--marker", marker, "__serve"], stdout=log, stderr=subprocess.STDOUT, creationflags=creation, env=environment)
+        finally:
+            log.close()
+        state = load_state(workspace); state["server"] = {"pid": process.pid, "marker": marker, "started_at": int(time.time())}; save_state(workspace, state)
+        for _ in range(40):
+            if server_running(config): break
+            if process.poll() is not None: break
+            time.sleep(.25)
+    if not server_running(config):
+        print("Atom did not become ready. See logs/atom.log.", file=sys.stderr)
+        return 1
     try:
-        process = subprocess.Popen([sys.executable, str(Path(__file__).resolve()), "--workspace", str(workspace), "--marker", marker, "serve"], stdout=log, stderr=subprocess.STDOUT, creationflags=creation, env=environment)
-    finally:
-        log.close()
-    state = load_state(workspace); state["server"] = {"pid": process.pid, "marker": marker, "started_at": int(time.time())}; save_state(workspace, state)
-    for _ in range(40):
-        if server_running(config): print(server_message(config, workspace, pairing_code)); return 0
-        if process.poll() is not None: break
-        time.sleep(.25)
-    print("Atom did not become ready. See logs/atom.log.", file=sys.stderr); return 1
+        prepare_default_runtime(workspace, config)
+    except AtomError as error:
+        print(f"Atom started, but could not prepare llama-server: {error}", file=sys.stderr)
+        cli_status(workspace)
+        return 1
+    print(f"Pairing code: {pairing_code}\nThe code expires in 10 minutes and works once.")
+    return cli_status(workspace)
 
 
 def cli_stop(workspace: Path) -> int:
@@ -766,7 +796,14 @@ def cli_stop(workspace: Path) -> int:
 
 def cli_status(workspace: Path) -> int:
     config = load_config(workspace); state = load_state(workspace)
-    print(json.dumps({"status": "running" if server_running(config) else "stopped", "listening": f"http://{config['host']}:{config['port']}", "mac_connection_urls": mac_connection_urls(config), "server": state.get("server"), "runtime": state.get("runtime_process")}, indent=2)); return 0
+    probe = runtime_probe(config)
+    model = str(config["default_model"])
+    llama_status = "ready" if runtime_ready_for_model(probe, model) else ("unhealthy" if probe["port_open"] else "stopped")
+    report = {
+        "atom": {"status": "running" if server_running(config) else "stopped", "listening": f"http://{config['host']}:{config['port']}", "mac_connection_urls": mac_connection_urls(config)},
+        "llama_server": {"status": llama_status, "endpoint": probe["endpoint"], "port_open": probe["port_open"], "health": probe["health"], "model_api": probe["models"], "models": probe["model_ids"], "default_model": model},
+    }
+    print(json.dumps(report, indent=2)); return 0
 
 
 def cli_doctor(workspace: Path) -> int:
@@ -803,9 +840,9 @@ def cli_doctor(workspace: Path) -> int:
     print(f"  free disk: {system.get('disk_free_mb', 'unknown')} MB")
 
     if not server_is_running:
-        next_step = "Start Atom: atom serve"
+        next_step = "Start Atom: atom start"
     elif not executable or not model_is_installed or not software["runtime"]["connected"]:
-        next_step = "On the Mac, run: atom setup"
+        next_step = "Restart services: atom stop; atom start"
     else:
         next_step = "Ready. On the Mac, run: atom check"
     print(f"\n{next_step}")
@@ -826,12 +863,14 @@ def cli_revoke(workspace: Path, identifier: str) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="atom"); parser.add_argument("--workspace", type=Path, default=default_workspace()); parser.add_argument("--marker", help=argparse.SUPPRESS)
-    parser.add_argument("command", choices=["doctor", "pair", "revoke", "start", "stop", "status", "serve"]); parser.add_argument("identifier", nargs="?"); args = parser.parse_args(argv)
+    parser.add_argument("command", metavar="COMMAND", help="doctor, pair, revoke, start, stop, or status"); parser.add_argument("identifier", nargs="?"); args = parser.parse_args(argv)
     initialize_workspace(args.workspace)
+    if args.command not in {"doctor", "pair", "revoke", "start", "stop", "status", "__serve"}:
+        parser.error(f"unknown command: {args.command}")
     if args.command == "revoke":
         if not args.identifier: parser.error("revoke requires a client name or ID")
         return cli_revoke(args.workspace, args.identifier)
-    if args.command == "serve": return serve(args.workspace, marker=args.marker)
+    if args.command == "__serve": return serve(args.workspace, marker=args.marker)
     return {"doctor": cli_doctor, "pair": cli_pair, "start": cli_start, "stop": cli_stop, "status": cli_status}[args.command](args.workspace)
 
 

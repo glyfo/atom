@@ -17,7 +17,7 @@ from typing import Any, Optional, Tuple
 DEFAULT_PORT = 9077
 DEFAULT_RUNTIME = "llama.cpp"
 DEFAULT_MODEL = "lfm3-1.7b"
-CLIENT_VERSION = "0.1.7"
+CLIENT_VERSION = "0.2.0"
 
 
 class AtomClientError(Exception):
@@ -141,40 +141,6 @@ def client_for(name: Optional[str]) -> AtomClient:
     return AtomClient(connection["url"], keychain_read(str(selected)))
 
 
-def wait_for_job(client: AtomClient, job_id: str) -> dict[str, Any]:
-    while True:
-        job = client.require("GET", "/jobs/" + job_id)
-        if job.get("status") == "completed":
-            return job
-        if job.get("status") == "failed":
-            raise AtomClientError(str(job.get("error", "Atom deployment failed")))
-        time.sleep(1)
-
-
-def setup(client: AtomClient, runtime: str, model: str) -> dict[str, Any]:
-    print("atom: checking Atom server", file=sys.stderr)
-    client.require("GET", "/health")
-    available: dict[str, str] = {}
-    for kind, target in (("runtime", runtime), ("model", model)):
-        print(f"atom: ensuring {kind} is available: {target}", file=sys.stderr)
-        job = client.require("POST", "/deploy", {"type": kind, "target": target})
-        wait_for_job(client, str(job["job_id"]))
-        available[kind] = target
-    print(f"atom: asking Atom to verify or start local llama-server for: {model}", file=sys.stderr)
-    runtime_status = client.require("POST", "/runtime", {"action": "start", "model": model})
-    print("atom: sending an inference check through Atom to local llama-server", file=sys.stderr)
-    validation = check(client, model)
-    return {
-        "setup": {
-            "runtime": f"available: {available['runtime']}",
-            "model": f"available: {available['model']}",
-            "llama_server": "already running" if runtime_status.get("runtime", {}).get("reused") else "started",
-            "local_api": "verified",
-        },
-        "validation": validation,
-    }
-
-
 def check(client: AtomClient, model: str) -> dict[str, Any]:
     started = time.monotonic()
     client.require("GET", "/health")
@@ -195,7 +161,6 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser.add_argument("--version", action="version", version=f"%(prog)s {CLIENT_VERSION}")
     sub = parser.add_subparsers(dest="command", required=True)
     connect = sub.add_parser("connect"); connect.add_argument("name", nargs="?"); connect.add_argument("--url"); connect.add_argument("--host"); connect.add_argument("--port", type=int, default=DEFAULT_PORT); connect.add_argument("--code")
-    setup_parser = sub.add_parser("setup"); setup_parser.add_argument("name", nargs="?"); setup_parser.add_argument("--runtime", default=DEFAULT_RUNTIME); setup_parser.add_argument("--model", default=DEFAULT_MODEL)
     status = sub.add_parser("status"); status.add_argument("name", nargs="?")
     check_parser = sub.add_parser("check"); check_parser.add_argument("name", nargs="?"); check_parser.add_argument("--model", default=DEFAULT_MODEL)
     sub.add_parser("version")
@@ -208,12 +173,12 @@ def main(argv: Optional[list[str]] = None) -> int:
             token = pair_node(url, name, code)
             client = AtomClient(url, token); client.require("GET", "/health")
             keychain_store(name, token); connections = load_connections(); connections["nodes"][name] = {"url": url.rstrip("/")}; connections["default"] = name; save_connections(connections)
-            output: dict[str, Any] = {"connected": name, "url": url.rstrip("/"), "default": name}
+            output: dict[str, Any] = {"connected": name, "url": url.rstrip("/"), "default": name, "validation": check(client, DEFAULT_MODEL)}
         elif args.command == "version":
             print(f"atom {CLIENT_VERSION}"); return 0
         else:
             client = client_for(args.name)
-            output = setup(client, args.runtime, args.model) if args.command == "setup" else (client.require("GET", "/system") if args.command == "status" else check(client, args.model))
+            output = client.require("GET", "/system") if args.command == "status" else check(client, args.model)
         print(json.dumps(output, indent=2)); return 0
     except AtomClientError as error:
         print(f"atom: {error}", file=sys.stderr); return 2
