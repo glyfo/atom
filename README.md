@@ -35,6 +35,8 @@ brew install glyfo/atom/atom
 atom connect
 ```
 
+To update an installed client, run `brew update` and `brew upgrade glyfo/atom/atom`.
+
 Enter the pairing code shown by the Windows node. The client stores its token in macOS Keychain and checks text and image inference before it reports a successful connection. Use `atom status` and `atom check` to inspect the paired node.
 
 ## Use the capabilities
