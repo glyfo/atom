@@ -86,7 +86,7 @@ class AtomTestCase(unittest.TestCase):
         config["port"] = 9077
         with patch.object(atom, "mac_connection_urls", return_value=["http://192.168.1.50:9077"]):
             message = atom.server_message(config, self.workspace)
-        self.assertIn("Atom 0.1.12 ready", message)
+        self.assertIn("Atom 0.1.13 ready", message)
         self.assertIn("Listening: http://0.0.0.0:9077", message)
         self.assertIn("http://192.168.1.50:9077", message)
         self.assertIn("Create a code: atom pair", message)
@@ -300,10 +300,21 @@ class AtomTestCase(unittest.TestCase):
         state = atom.load_state(self.workspace)
         state["runtime_process"] = {"pid": 77, "marker": "llama-server.exe", "model": "lfm3-1.7b"}
         atom.save_state(self.workspace, state)
-        with patch.object(atom, "pid_alive", return_value=True), patch.object(atom, "runtime_connected", return_value=True), patch.object(atom.subprocess, "Popen") as popen:
+        probe = {"endpoint": "127.0.0.1:8080", "port_open": True, "health": True, "models": True, "error": None}
+        with patch.object(atom, "pid_alive", return_value=True), patch.object(atom, "runtime_probe", return_value=probe), patch.object(atom.subprocess, "Popen") as popen:
             runtime = atom.start_managed_runtime(self.workspace, atom.load_config(self.workspace), "lfm3-1.7b")
         self.assertEqual(runtime["pid"], 77)
         popen.assert_not_called()
+
+    def test_runtime_reuses_healthy_endpoint_before_process_ownership(self):
+        state = atom.load_state(self.workspace)
+        state["runtime_process"] = {"pid": 77, "marker": "llama-server.exe", "model": "lfm3-1.7b"}
+        atom.save_state(self.workspace, state)
+        probe = {"endpoint": "127.0.0.1:8080", "port_open": True, "health": True, "models": False, "error": None}
+        with patch.object(atom, "pid_alive", return_value=True), patch.object(atom, "runtime_probe", return_value=probe), patch.object(atom, "stop_managed_runtime") as stop:
+            runtime = atom.start_managed_runtime(self.workspace, atom.load_config(self.workspace), "lfm3-1.7b")
+        self.assertTrue(runtime["reused"])
+        stop.assert_not_called()
 
     def test_runtime_start_restarts_unhealthy_managed_runtime_for_same_model(self):
         model = self.workspace / "model.gguf"

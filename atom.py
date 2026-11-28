@@ -18,6 +18,7 @@ import sys
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
 import zipfile
@@ -26,7 +27,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
-VERSION = "0.1.12"
+VERSION = "0.1.13"
 MAX_BODY = 1024 * 1024
 RUNTIME_TIMEOUT = 30
 PAIRING_TTL_SECONDS = 600
@@ -252,12 +253,33 @@ def runtime_request(config: dict, method: str, path: str, payload: dict | None =
         raise AtomError(f"llama-server is unavailable: {error}", 503, "runtime_unavailable") from error
 
 
-def runtime_connected(config: dict) -> bool:
+def runtime_probe(config: dict) -> dict[str, Any]:
+    endpoint = urllib.parse.urlparse(str(config["runtime"]["endpoint"]))
+    host = endpoint.hostname or "127.0.0.1"
+    port = endpoint.port or (443 if endpoint.scheme == "https" else 80)
+    result: dict[str, Any] = {"endpoint": f"{host}:{port}", "port_open": False, "health": False, "models": False, "error": None}
     try:
-        code, _ = runtime_request(config, "GET", "/v1/models")
-        return 200 <= code < 500
-    except AtomError:
-        return False
+        with socket.create_connection((host, port), timeout=2):
+            result["port_open"] = True
+    except OSError as error:
+        result["error"] = str(error)
+        return result
+    try:
+        status, _ = runtime_request(config, "GET", "/health")
+        result["health"] = 200 <= status < 300
+    except AtomError as error:
+        result["error"] = str(error)
+    try:
+        status, _ = runtime_request(config, "GET", "/v1/models")
+        result["models"] = 200 <= status < 500
+    except AtomError as error:
+        result["error"] = str(error)
+    return result
+
+
+def runtime_connected(config: dict) -> bool:
+    """The model API is the readiness check used for inference requests."""
+    return bool(runtime_probe(config)["models"])
 
 
 def discover_system(config: dict, workspace: Path) -> dict:
@@ -464,9 +486,11 @@ def start_managed_runtime(workspace: Path, config: dict, model: str) -> dict:
     if isinstance(active, dict) and pid_alive(active.get("pid", -1)):
         if active.get("model") != model:
             raise AtomError(f"Managed llama-server is already serving model: {active.get('model', 'unknown')}", 409, "runtime_busy")
-        if runtime_connected(config):
+        probe = runtime_probe(config)
+        log_event("llama-server local probe", model=model, endpoint=probe["endpoint"], port_open=probe["port_open"], health=probe["health"], models=probe["models"])
+        if probe["health"] or probe["models"]:
             log_event("llama-server API verified", model=model, action="reused")
-            return {**active, "reused": True}
+            return {**active, "reused": True, "probe": probe}
         try:
             stop_managed_runtime(workspace)
             log_event("llama-server API unavailable", model=model, action="restarting")
