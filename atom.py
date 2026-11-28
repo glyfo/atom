@@ -614,7 +614,10 @@ def serve(workspace: Path, pairing_code: str | None = None) -> None:
         pairing_code, _ = create_pairing(workspace)
     server = AtomHTTPServer((config["host"], int(config["port"])), workspace)
     print(server_message(config, workspace, pairing_code))
-    server.serve_forever()
+    try:
+        server.serve_forever()
+    finally:
+        server.server_close()
 
 
 def cli_start(workspace: Path) -> int:

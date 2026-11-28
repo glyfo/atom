@@ -107,6 +107,13 @@ class AtomTestCase(unittest.TestCase):
         token = atom_client.pair_node(f"http://127.0.0.1:{self.server.server_port}", "alex-mac", code)
         self.assertTrue(atom.token_is_valid(atom.load_credentials(self.workspace), token))
 
+    def test_client_uses_windows_ip_and_automatic_mac_name(self):
+        with patch("builtins.input", return_value="192.168.1.50"):
+            self.assertEqual(atom_client.connection_url(None, None, 9077), "http://192.168.1.50:9077")
+        with patch.object(atom_client.socket, "gethostname", return_value="alex-mac"):
+            self.assertEqual(atom_client.default_client_name(), "alex-mac")
+
+
     def test_revoke_client_invalidates_token(self):
         code, _ = atom.create_pairing(self.workspace)
         token, client = atom.consume_pairing(self.workspace, code, "alex-mac", "127.0.0.1")

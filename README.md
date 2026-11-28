@@ -86,7 +86,7 @@ brew update
 brew upgrade glyfo/atom/atom
 ```
 
-Connect the CLI to one Atom server. Run the command with no arguments. It prompts for a node name, the Windows server IP, and the pairing code shown on Windows. Atom uses `http` and port `9077` by default. It stores the URL and default node in `~/Library/Application Support/Atom/connections.json`. It stores the issued token only in macOS Keychain.
+Connect the CLI to one Atom server. Run the command with no arguments. It uses the Mac name automatically, then prompts for the Windows server IP shown by Atom and the pairing code. Atom uses `http` and port `9077` by default. It stores the URL and default node in `~/Library/Application Support/Atom/connections.json`. It stores the issued token only in macOS Keychain.
 
 ```bash
 atom connect
@@ -139,7 +139,7 @@ The Atom CLI is a Homebrew package for macOS. Its main commands in Atom 0.1 are:
 
 | Command | Effect |
 | --- | --- |
-| `atom connect` | Prompt for a Windows address and pairing code. Save the issued token in macOS Keychain. |
+| `atom connect` | Use the Mac name, then prompt for the Windows IP and pairing code. Save the issued token in macOS Keychain. |
 | `atom setup` | Deploy the approved runtime and model, then start the runtime. |
 | `atom status` | Report Atom, Windows, GPU, and runtime state. |
 | `atom check` | Run a short inference test and report text length and latency. |

@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import socket
 import subprocess
 import sys
 import time
@@ -16,7 +17,7 @@ from typing import Any, Optional, Tuple
 DEFAULT_PORT = 9077
 DEFAULT_RUNTIME = "llama.cpp"
 DEFAULT_MODEL = "lfm3-1.7b"
-CLIENT_VERSION = "0.1.3"
+CLIENT_VERSION = "0.1.4"
 
 
 class AtomClientError(Exception):
@@ -115,6 +116,22 @@ def pair_node(url: str, name: str, code: str) -> str:
     return token
 
 
+def connection_url(url: Optional[str], host: Optional[str], port: int) -> str:
+    if url:
+        return url.rstrip("/")
+    if not 1 <= port <= 65535:
+        raise AtomClientError("Atom server port must be between 1 and 65535")
+    selected_host = host or input("Windows server IP: ").strip()
+    if not selected_host:
+        raise AtomClientError("Windows server IP is required")
+    return f"http://{selected_host}:{port}"
+
+
+def default_client_name() -> str:
+    name = socket.gethostname().strip()
+    return name[:64] if name else "mac"
+
+
 def client_for(name: Optional[str]) -> AtomClient:
     connections = load_connections()
     selected = name or connections.get("default")
@@ -170,18 +187,8 @@ def main(argv: Optional[list[str]] = None) -> int:
     args = parser.parse_args(argv)
     try:
         if args.command == "connect":
-            name = args.name or input("Node name [windows-gpu]: ").strip() or "windows-gpu"
-            host = args.host or ("" if args.url else input("Windows server IP: ").strip())
-            if args.url:
-                url = args.url
-            elif host:
-                if not 1 <= args.port <= 65535:
-                    raise AtomClientError("Atom server port must be between 1 and 65535")
-                url = f"http://{host}:{args.port}"
-            else:
-                url = ""
-            if not url:
-                raise AtomClientError("Windows server IP is required")
+            name = args.name or default_client_name()
+            url = connection_url(args.url, args.host, args.port)
             code = args.code or input("Pairing code: ").strip()
             token = pair_node(url, name, code)
             client = AtomClient(url, token); client.require("GET", "/health")
