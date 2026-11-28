@@ -78,6 +78,24 @@ if (-not (Test-Path $config)) {
             }
         }
     }
+    if (-not $configValue.image) {
+        $configValue | Add-Member -NotePropertyName "image" -NotePropertyValue $registryValue.image
+        $changed = $true
+    } else {
+        foreach ($imageProperty in @("default_profile", "endpoint")) {
+            if (-not $configValue.image.$imageProperty -and $registryValue.image.$imageProperty) {
+                $configValue.image | Add-Member -NotePropertyName $imageProperty -NotePropertyValue $registryValue.image.$imageProperty
+                $changed = $true
+            }
+        }
+        if (-not $configValue.image.profiles) {
+            $configValue.image | Add-Member -NotePropertyName "profiles" -NotePropertyValue $registryValue.image.profiles
+            $changed = $true
+        } elseif (-not $configValue.image.profiles.PSObject.Properties.Match("z-image-turbo-q4")) {
+            $configValue.image.profiles | Add-Member -NotePropertyName "z-image-turbo-q4" -NotePropertyValue $registryValue.image.profiles.'z-image-turbo-q4'
+            $changed = $true
+        }
+    }
     if ($changed) {
         $configValue | ConvertTo-Json -Depth 10 | Set-Content -Path $config -Encoding utf8
     }

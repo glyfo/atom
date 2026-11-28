@@ -72,9 +72,9 @@ atom check
 
 ## Image generation
 
-Image generation will use stable-diffusion.cpp and the public `z-image-turbo-q4` profile. It does not include video generation.
+Image generation uses stable-diffusion.cpp and the public `z-image-turbo-q4` profile. It does not include video generation.
 
-`atom start` will install and validate a public image profile by default. It will download the runtime and model components, start the local image API, and verify that the API can generate an image. No Hugging Face account or token will be required for that default profile.
+`atom start` downloads and validates the image runtime and model components, starts the local image API, and checks that the API exposes its loaded model. No Hugging Face account or token is required.
 
 The default profile contains these verified public artifacts:
 
@@ -101,7 +101,7 @@ The image design and implementation tasks are in `docs/superpowers/plans/2026-11
 | --- | --- |
 | `atom start` | Start Atom and prepare the configured services. |
 | `atom stop` | Stop Atom-owned processes. |
-| `atom status` | Show Atom and local service state. |
+| `atom status` | Show Atom, text, and image service state. |
 | `atom doctor` | Show local prerequisites and runtime readiness. |
 | `atom pair` | Create a one-time pairing code. |
 | `atom revoke NAME_OR_ID` | Revoke a Mac client token. |
@@ -110,4 +110,4 @@ The image design and implementation tasks are in `docs/superpowers/plans/2026-11
 | --- | --- |
 | `atom connect` | Pair with a Windows node and validate text inference. |
 | `atom status` | Read Windows system and runtime state. |
-| `atom check` | Run a short inference test. |
+| `atom check` | Run a short text inference test. |

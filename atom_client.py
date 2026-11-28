@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import json
 import os
 import socket
@@ -78,7 +79,7 @@ class AtomClient:
         data = json.dumps(payload).encode("utf-8") if payload is not None else None
         request = urllib.request.Request(self.base_url + path, data=data, method=method, headers={"Authorization": "Bearer " + self.token, "Content-Type": "application/json"})
         try:
-            with urllib.request.urlopen(request, timeout=30) as response:
+            with urllib.request.urlopen(request, timeout=300 if path == "/image" else 30) as response:
                 return response.status, json.loads(response.read() or b"{}")
         except urllib.error.HTTPError as error:
             try:
@@ -157,6 +158,21 @@ def check(client: AtomClient, model: str) -> dict[str, Any]:
     return {"result": "passed", "model": model, "latency_ms": round((time.monotonic() - started) * 1000), "text_length": len(text)}
 
 
+def check_image(client: AtomClient) -> dict[str, Any]:
+    started = time.monotonic()
+    response = client.require("POST", "/image", {"prompt": "A simple blue square on a clean white background", "width": 256, "height": 256, "steps": 4})
+    data = response.get("data")
+    if not isinstance(data, list) or not data or not isinstance(data[0].get("b64_json"), str):
+        raise AtomClientError("Atom returned no generated image")
+    try:
+        image = base64.b64decode(data[0]["b64_json"], validate=True)
+    except (ValueError, TypeError) as error:
+        raise AtomClientError("Atom returned invalid image data") from error
+    if len(image) < 16 or not image.startswith(b"\x89PNG\r\n\x1a\n"):
+        raise AtomClientError("Atom did not return a valid PNG image")
+    return {"result": "passed", "profile": response.get("profile"), "image_bytes": len(image), "latency_ms": round((time.monotonic() - started) * 1000)}
+
+
 def wait_until_ready(client: AtomClient, timeout_seconds: int = READY_TIMEOUT_SECONDS) -> dict[str, Any]:
     deadline = time.monotonic() + timeout_seconds
     last = "starting"
@@ -192,7 +208,7 @@ def main(argv: Optional[list[str]] = None) -> int:
             token = pair_node(url, name, code)
             client = AtomClient(url, token); client.require("GET", "/health"); wait_until_ready(client)
             keychain_store(name, token); connections = load_connections(); connections["nodes"][name] = {"url": url.rstrip("/")}; connections["default"] = name; save_connections(connections)
-            output: dict[str, Any] = {"connected": name, "url": url.rstrip("/"), "default": name, "validation": check(client, DEFAULT_MODEL)}
+            output: dict[str, Any] = {"connected": name, "url": url.rstrip("/"), "default": name, "validation": {"text": check(client, DEFAULT_MODEL), "image": check_image(client)}}
         elif args.command == "version":
             print(f"atom {CLIENT_VERSION}"); return 0
         else:

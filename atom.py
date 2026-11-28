@@ -35,6 +35,7 @@ PAIRING_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 DEFAULT_CONFIG = {
     "id": "atom-01", "host": "0.0.0.0", "port": 9077, "default_model": "lfm3-1.7b",
     "runtime": {"type": "llama.cpp", "executable": "auto", "endpoint": "http://127.0.0.1:8080", "managed": False},
+    "image": {"default_profile": "z-image-turbo-q4", "endpoint": "http://127.0.0.1:7861", "profiles": {}},
     "gpu": {"enabled": True, "max_active_runtimes": 1},
     "deployments": {"runtimes": {}, "models": {}},
 }
@@ -267,14 +268,14 @@ def runtime_probe(config: dict) -> dict[str, Any]:
     try:
         status, _ = runtime_request(config, "GET", "/health")
         result["health"] = 200 <= status < 300
-    except AtomError as error:
+    except (AtomError, OSError) as error:
         result["error"] = str(error)
     try:
         status, body = runtime_request(config, "GET", "/v1/models")
         result["models"] = 200 <= status < 500
         if result["models"]:
             result["model_ids"] = [str(item.get("id")) for item in body.get("data", []) if isinstance(item, dict) and isinstance(item.get("id"), str)]
-    except AtomError as error:
+    except (AtomError, OSError) as error:
         result["error"] = str(error)
     return result
 
@@ -286,6 +287,61 @@ def runtime_connected(config: dict) -> bool:
 
 def runtime_ready_for_model(probe: dict[str, Any], model: str) -> bool:
     return bool(probe.get("port_open") and probe.get("health") and model in probe.get("model_ids", []))
+
+
+def image_request(config: dict, method: str, path: str, payload: dict | None = None) -> tuple[int, dict]:
+    endpoint = str(config["image"]["endpoint"]).rstrip("/") + path
+    data = json.dumps(payload).encode() if payload is not None else None
+    request = urllib.request.Request(endpoint, data=data, method=method, headers={"Content-Type": "application/json"} if data else {})
+    try:
+        with urllib.request.urlopen(request, timeout=300) as response:
+            raw = response.read(32 * 1024 * 1024)
+            return response.status, json.loads(raw or b"{}")
+    except urllib.error.HTTPError as error:
+        try: return error.code, json.loads(error.read(1024 * 1024) or b"{}")
+        except (json.JSONDecodeError, OSError): return error.code, {"error": str(error)}
+    except (urllib.error.URLError, TimeoutError, OSError) as error:
+        raise AtomError(f"stable-diffusion.cpp is unavailable: {error}", 503, "image_runtime_unavailable") from error
+
+
+def image_probe(config: dict) -> dict[str, Any]:
+    parsed = urllib.parse.urlparse(str(config["image"]["endpoint"]))
+    host, port = parsed.hostname or "127.0.0.1", parsed.port or 80
+    result = {"endpoint": f"{host}:{port}", "port_open": False, "model_api": False, "models": [], "error": None}
+    try:
+        with socket.create_connection((host, port), timeout=2): result["port_open"] = True
+        status, body = image_request(config, "GET", "/v1/models")
+        result["model_api"] = 200 <= status < 300
+        result["models"] = [str(item.get("id")) for item in body.get("data", []) if isinstance(item, dict) and item.get("id")]
+    except (AtomError, OSError) as error:
+        result["error"] = str(error)
+    return result
+
+
+def start_image_runtime(workspace: Path, config: dict, components: dict[str, Path]) -> dict:
+    probe = image_probe(config)
+    if probe["model_api"] and probe["models"]:
+        return {"reused": True, "probe": probe}
+    state = load_state(workspace)
+    runtime = state.get("image_runtime") or {}
+    executable = runtime.get("executable")
+    if not executable or not Path(executable).is_file():
+        raise AtomError("sd-server.exe is not installed", 503, "image_runtime_unavailable")
+    endpoint = urllib.parse.urlparse(config["image"]["endpoint"])
+    command = [executable, "--diffusion-model", str(components["diffusion_model"]), "--vae", str(components["vae"]), "--llm", str(components["llm"]), "--listen-ip", "127.0.0.1", "--listen-port", str(endpoint.port or 7861), "--cfg-scale", "1.0", "--steps", "8", "--offload-to-cpu", "--diffusion-fa"]
+    log_path = workspace / "logs" / "stable-diffusion.log"; log_path.parent.mkdir(exist_ok=True)
+    with log_path.open("ab") as log:
+        flags = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0) | getattr(subprocess, "DETACHED_PROCESS", 0) if os.name == "nt" else 0
+        process = subprocess.Popen(command, cwd=str(workspace), stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, creationflags=flags)
+    state["image_process"] = {"pid": process.pid, "marker": Path(executable).name, "executable": str(Path(executable).resolve()), "profile": config["image"]["default_profile"], "log": "logs/stable-diffusion.log", "started_at": int(time.time())}; save_state(workspace, state)
+    deadline = time.monotonic() + 180
+    while time.monotonic() < deadline:
+        probe = image_probe(config)
+        if probe["model_api"] and probe["models"]:
+            return {**state["image_process"], "probe": probe}
+        if process.poll() is not None: break
+        time.sleep(1)
+    raise AtomError("stable-diffusion.cpp did not load the image profile. See logs/stable-diffusion.log.", 503, "image_runtime_unavailable")
 
 
 def discover_system(config: dict, workspace: Path) -> dict:
@@ -431,6 +487,48 @@ class DeploymentManager:
             raise AtomError("Runtime archive contains no llama-server.exe", 502, "artifact_invalid")
         state = load_state(self.workspace); state["runtime"] = {"executable": str(executable), "managed": True}; save_state(self.workspace, state)
 
+    def deploy_image_stack(self) -> dict[str, Path]:
+        image = self.config.get("image", {})
+        profile_id = str(image.get("default_profile", ""))
+        profile = image.get("profiles", {}).get(profile_id)
+        if not isinstance(profile, dict):
+            raise AtomError("Configured image profile is not registered", 500, "image_registry_error")
+        runtime = self.config["deployments"]["runtimes"].get("stable-diffusion.cpp")
+        if not isinstance(runtime, dict):
+            raise AtomError("stable-diffusion.cpp runtime is not registered", 500, "image_registry_error")
+        self._download_image_runtime(runtime)
+        found = {}
+        for slot, definition in profile.get("components", {}).items():
+            destination = (self.workspace / definition["destination"]).resolve()
+            if (self.workspace / "models").resolve() not in destination.parents:
+                raise AtomError("Image artifact destination is outside models", 500, "image_registry_error")
+            if not destination.is_file() or not verify_checksum(destination, definition["sha256"]):
+                if shutil.disk_usage(destination.parent if destination.parent.exists() else self.workspace).free < definition.get("size", 0) + 1024**3:
+                    raise AtomError("Not enough free disk space for image profile", 507, "insufficient_storage")
+                self._download(definition, destination)
+            if definition.get("size") and destination.stat().st_size != definition["size"]:
+                raise AtomError(f"Image component size mismatch: {slot}", 502, "artifact_invalid")
+            if definition.get("validation") == "gguf" and not valid_model_file(destination):
+                raise AtomError(f"Image component is not valid GGUF: {slot}", 502, "artifact_invalid")
+            found[slot] = destination
+        if set(found) != {"diffusion_model", "llm", "vae"}:
+            raise AtomError("Image profile must contain diffusion_model, llm, and vae", 500, "image_registry_error")
+        return found
+
+    def _download_image_runtime(self, definition: dict) -> Path:
+        runtime_dir = self.workspace / "runtimes" / definition["version"]
+        executable = next(runtime_dir.rglob("sd-server.exe"), None) if runtime_dir.exists() else None
+        if executable:
+            return executable
+        archive = self._download(definition, self.workspace / definition["destination"])
+        if not safe_extract_zip(archive, runtime_dir):
+            raise AtomError("stable-diffusion.cpp archive contains an unsafe path", 502, "unsafe_archive")
+        executable = next(runtime_dir.rglob("sd-server.exe"), None)
+        if not executable:
+            raise AtomError("Runtime archive contains no sd-server.exe", 502, "artifact_invalid")
+        state = load_state(self.workspace); state["image_runtime"] = {"executable": str(executable), "version": definition["version"]}; save_state(self.workspace, state)
+        return executable
+
 
 def wait_for_deployment(workspace: Path, job_id: str) -> dict:
     while True:
@@ -460,6 +558,8 @@ def prepare_services(workspace: Path) -> None:
     save_state(workspace, state)
     try:
         prepare_default_runtime(workspace, config)
+        profile = DeploymentManager(workspace, config).deploy_image_stack()
+        start_image_runtime(workspace, config, profile)
     except AtomError as error:
         state = load_state(workspace)
         state["bootstrap"] = {"status": "failed", "completed_at": int(time.time()), "detail": str(error), "log": "logs/bootstrap.log"}
@@ -637,6 +737,7 @@ class AtomHandler(BaseHTTPRequestHandler):
             if self.path == "/health": self._json(200, {"status": "ok", "id": self.server.config["id"], "version": VERSION})
             elif self.path == "/system": self._json(200, discover_system(self.server.config, self.server.workspace))
             elif self.path == "/ready": self._json(200, {"bootstrap": load_state(self.server.workspace).get("bootstrap", {"status": "not_started"})})
+            elif self.path == "/image/status": self._json(200, image_probe(self.server.config))
             elif self.path == "/models": self._models()
             elif self.path.startswith("/jobs/"):
                 job = load_state(self.server.workspace).get("jobs", {}).get(self.path[6:])
@@ -662,6 +763,7 @@ class AtomHandler(BaseHTTPRequestHandler):
                 job = self.server.deployments.start(body.get("type"), body.get("target")); self._json(202, {"job_id": job["id"], "status": job["status"]})
             elif self.path == "/runtime": self._runtime(body)
             elif self.path == "/run": self._run(body)
+            elif self.path == "/image": self._image(body)
             else: raise AtomError("Endpoint not found", 404, "not_found")
         except AtomError as error: self._error(error)
     def _pair(self, body: dict) -> None:
@@ -695,6 +797,25 @@ class AtomHandler(BaseHTTPRequestHandler):
         except (KeyError, IndexError, TypeError): raise AtomError("Runtime returned an invalid completion", 502, "runtime_response_invalid")
         log_event("llama-server inference completed", model=model)
         self._json(200, {"model": model, "output": {"text": text}, "status": "completed", "metadata": {"runtime": response}})
+    def _image(self, body: dict) -> None:
+        prompt = body.get("prompt")
+        width, height, steps = body.get("width", 1024), body.get("height", 1024), body.get("steps", 8)
+        if not isinstance(prompt, str) or not prompt.strip() or len(prompt) > 2000:
+            raise AtomError("prompt must contain 1 to 2000 characters")
+        if any(not isinstance(value, int) or value < 256 or value > 2048 or value % 64 for value in (width, height)):
+            raise AtomError("width and height must be multiples of 64 between 256 and 2048")
+        if not isinstance(steps, int) or not 1 <= steps <= 30:
+            raise AtomError("steps must be between 1 and 30")
+        probe = image_probe(self.server.config)
+        if not probe["model_api"] or not probe["models"]:
+            raise AtomError("Image service is not ready. Check atom status and logs/stable-diffusion.log.", 503, "image_runtime_unavailable")
+        status, response = image_request(self.server.config, "POST", "/sdapi/v1/txt2img", {"prompt": prompt.strip(), "width": width, "height": height, "steps": steps, "batch_size": 1, "cfg_scale": 1.0})
+        if status >= 400:
+            raise AtomError(f"stable-diffusion.cpp image request failed: {response}", 502, "image_generation_failed")
+        images = response.get("images")
+        if not isinstance(images, list) or not images or not isinstance(images[0], str):
+            raise AtomError("stable-diffusion.cpp returned no image", 502, "image_response_invalid")
+        self._json(200, {"status": "completed", "profile": self.server.config["image"]["default_profile"], "data": [{"b64_json": images[0]}]})
 
 
 def server_running(config: dict) -> bool:
@@ -817,6 +938,10 @@ def cli_stop(workspace: Path) -> int:
     if not is_owned_process(record, pid): print("Cannot verify Atom process ownership. No process was stopped.", file=sys.stderr); return 1
     try: stop_managed_runtime(workspace)
     except AtomError: pass
+    image_process = state.get("image_process") if isinstance(state.get("image_process"), dict) else None
+    if image_process and isinstance(image_process.get("pid"), int) and is_owned_process(image_process, image_process["pid"], (state.get("image_runtime") or {}).get("executable")):
+        if os.name == "nt": subprocess.run(["taskkill", "/PID", str(image_process["pid"]), "/T", "/F"], capture_output=True)
+        else: os.kill(image_process["pid"], signal.SIGTERM)
     bootstrap = state.get("bootstrap") if isinstance(state.get("bootstrap"), dict) else None
     if bootstrap and isinstance(bootstrap.get("pid"), int) and is_owned_process(bootstrap, bootstrap["pid"]):
         if os.name == "nt": subprocess.run(["taskkill", "/PID", str(bootstrap["pid"]), "/T", "/F"], capture_output=True)
@@ -831,10 +956,14 @@ def cli_status(workspace: Path) -> int:
     probe = runtime_probe(config)
     model = str(config["default_model"])
     llama_status = "ready" if runtime_ready_for_model(probe, model) else ("unhealthy" if probe["port_open"] else "stopped")
+    image = image_probe(config)
+    image["status"] = "ready" if image["model_api"] and image["models"] else ("unhealthy" if image["port_open"] else "stopped")
+    image["profile"] = config["image"]["default_profile"]
     report = {
         "atom": {"status": "running" if server_running(config) else "stopped", "listening": f"http://{config['host']}:{config['port']}", "mac_connection_urls": mac_connection_urls(config)},
         "llama_server": {"status": llama_status, "endpoint": probe["endpoint"], "port_open": probe["port_open"], "health": probe["health"], "model_api": probe["models"], "models": probe["model_ids"], "default_model": model},
         "bootstrap": state.get("bootstrap", {"status": "not_started"}),
+        "image_server": image,
     }
     print(json.dumps(report, indent=2)); return 0
 

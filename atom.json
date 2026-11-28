@@ -9,9 +9,30 @@
     "endpoint": "http://127.0.0.1:8080",
     "managed": false
   },
+  "image": {
+    "default_profile": "z-image-turbo-q4",
+    "endpoint": "http://127.0.0.1:7861",
+    "profiles": {
+      "z-image-turbo-q4": {
+        "license": "Apache-2.0",
+        "components": {
+          "diffusion_model": {"url": "https://huggingface.co/leejet/Z-Image-Turbo-GGUF/resolve/main/z_image_turbo-Q4_0.gguf", "sha256": "2bc57986874c84f7ec6d02d9d7070a53b0029954a0e38a6e1342eb91095572f5", "size": 3683370944, "destination": "models/diffusion_models/z_image_turbo-Q4_0.gguf", "validation": "gguf"},
+          "llm": {"url": "https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF/resolve/main/Qwen3-4B-Instruct-2507-Q4_K_M.gguf", "sha256": "3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597", "size": 2497281120, "destination": "models/text_encoders/Qwen3-4B-Instruct-2507-Q4_K_M.gguf", "validation": "gguf"},
+          "vae": {"url": "https://huggingface.co/Comfy-Org/z_image_turbo/resolve/main/split_files/vae/ae.safetensors", "sha256": "afc8e28272cd15db3919bacdb6918ce9c1ed22e96cb12c4d5ed0fba823529e38", "size": 335304388, "destination": "models/vae/ae.safetensors", "validation": "nonempty"}
+        }
+      }
+    }
+  },
   "gpu": {"enabled": true, "max_active_runtimes": 1},
   "deployments": {
     "runtimes": {
+      "stable-diffusion.cpp": {
+        "artifact_type": "runtime",
+        "version": "master-1147-3b0426f",
+        "url": "https://github.com/leejet/stable-diffusion.cpp/releases/download/master-1147-3b0426f/sd-master-3b0426f-bin-win-cuda12-x64.zip",
+        "sha256": "cd62cb294132e175ca17024d997b8925888438c2d4bdb72968f61935dcdab68e",
+        "destination": "runtimes/sd-master-3b0426f.zip"
+      },
       "llama.cpp": {
         "artifact_type": "runtime",
         "version": "b12496",
