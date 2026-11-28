@@ -40,11 +40,14 @@ atom stop
 
 ## Connect from the Mac
 
-Install the Mac client:
+Install the Mac client from the [glyfo/homebrew-atom](https://github.com/glyfo/homebrew-atom) tap:
 
 ```bash
+brew tap glyfo/atom
 brew install glyfo/atom/atom
 ```
+
+To update it later, run `brew update` and `brew upgrade glyfo/atom/atom`.
 
 On Windows, create a pairing code if you need a new one:
 
