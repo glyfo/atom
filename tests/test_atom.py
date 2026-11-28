@@ -331,7 +331,7 @@ class AtomTestCase(unittest.TestCase):
         self.assertEqual(bootstrap["status"], "starting")
         self.assertEqual(bootstrap["pid"], 77)
 
-    def test_installer_safety_and_documented_test_command(self):
+    def test_installer_safety_and_concise_readme(self):
         installer = (Path(__file__).resolve().parents[1] / "install.ps1").read_text()
         readme = (Path(__file__).resolve().parents[1] / "README.md").read_text()
         self.assertIn('"User"', installer)
@@ -345,7 +345,9 @@ class AtomTestCase(unittest.TestCase):
         self.assertIn("Run: atom stop; atom status; atom start", installer)
         self.assertIn("Existing Mac connections were kept", installer)
         self.assertNotIn("ExecutionPolicy Bypass", installer)
-        self.assertIn("python -m unittest discover -s tests", readme)
+        self.assertNotIn("Atom 0.1", readme)
+        self.assertNotIn("## Test", readme)
+        self.assertIn("homebrew-atom", readme)
 
 
 if __name__ == "__main__":

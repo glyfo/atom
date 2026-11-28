@@ -72,17 +72,18 @@ atom check
 
 ## Image generation
 
-Image generation is not yet available in the published runtime. The planned image service uses stable-diffusion.cpp and a current Hugging Face model profile, starting with [Z-Image-Turbo](https://huggingface.co/Tongyi-MAI/Z-Image-Turbo). It does not include video generation.
+Image generation will use stable-diffusion.cpp and an image profile selected by Atom. It does not include video generation.
 
-Before Atom can start an image node, you will need to:
+`atom start` will install and validate a public image profile by default. It will download the runtime and model components, start the local image API, and verify that the API can generate an image. No Hugging Face account or token will be required for that default profile.
 
-1. Create a Hugging Face account.
-2. Accept the terms for every gated model artifact.
-3. Create a read token.
-4. Save that token with the forthcoming `atom authorize-huggingface` command.
-5. Run `atom start`.
+Atom will choose the newest public profile that passes these checks:
 
-Atom will keep the token out of `atom.json`, logs, and command history. It will download only approved artifacts with recorded source URLs, versions, licenses, SHA-256 checksums, disk requirements, and GPU requirements. A newer image model becomes a new profile. Atom will not replace your selected profile without your action.
+- It runs on the supported stable-diffusion.cpp release.
+- Every required component has a public upstream source and a SHA-256 checksum.
+- Its license permits the configured use.
+- The Windows node has enough disk space and GPU memory.
+
+Later, you can select a gated Hugging Face profile. In that case, accept the model terms and save a read token with `atom authorize-huggingface`. Atom will keep the token out of `atom.json`, logs, and command history.
 
 The image design and implementation tasks are in `docs/superpowers/plans/2026-11-28-current-image-profile-and-user-service.md`.
 
@@ -90,9 +91,9 @@ The image design and implementation tasks are in `docs/superpowers/plans/2026-11
 
 | Windows | Purpose |
 | --- | --- |
-| `atom start` | Start Atom and prepare the configured text service. |
+| `atom start` | Start Atom and prepare the configured services. |
 | `atom stop` | Stop Atom-owned processes. |
-| `atom status` | Show Atom, worker, and llama-server state. |
+| `atom status` | Show Atom and local service state. |
 | `atom doctor` | Show local prerequisites and runtime readiness. |
 | `atom pair` | Create a one-time pairing code. |
 | `atom revoke NAME_OR_ID` | Revoke a Mac client token. |
@@ -101,12 +102,4 @@ The image design and implementation tasks are in `docs/superpowers/plans/2026-11
 | --- | --- |
 | `atom connect` | Pair with a Windows node and validate text inference. |
 | `atom status` | Read Windows system and runtime state. |
-| `atom check` | Run a short text inference test. |
-
-## Test
-
-Run the standard-library test suite from the repository root:
-
-```powershell
-python -m unittest discover -s tests
-```
+| `atom check` | Run a short inference test. |
