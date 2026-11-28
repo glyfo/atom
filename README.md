@@ -131,7 +131,7 @@ atom setup
 6. Start `llama-server` with that model, or reuse the healthy process already serving it.
 7. Confirm that `/models` lists the model and send a small inference request.
 
-The command prints a setup summary. It identifies the runtime and model as available, says whether `llama-server` was started or already running, and returns the inference validation result. If a different model is already running, Atom stops with a clear message that names that model. Stop the runtime before switching models.
+The command prints a setup summary. It identifies the runtime and model as available, says whether `llama-server` was started or already running, and returns the inference validation result. If Atom finds its own process for the selected model but its API does not answer, setup stops that unhealthy process and starts it again. If a different model is already running, Atom stops with a clear message that names that model. Stop the runtime before switching models.
 
 The Windows node performs the downloads locally. The Mac does not need a Windows file path for `llama-server.exe` or a GGUF file.
 

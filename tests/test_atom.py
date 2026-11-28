@@ -86,7 +86,7 @@ class AtomTestCase(unittest.TestCase):
         config["port"] = 9077
         with patch.object(atom, "mac_connection_urls", return_value=["http://192.168.1.50:9077"]):
             message = atom.server_message(config, self.workspace)
-        self.assertIn("Atom 0.1.7 ready", message)
+        self.assertIn("Atom 0.1.8 ready", message)
         self.assertIn("Listening: http://0.0.0.0:9077", message)
         self.assertIn("http://192.168.1.50:9077", message)
         self.assertIn("Create a code: atom pair", message)
@@ -293,6 +293,24 @@ class AtomTestCase(unittest.TestCase):
             runtime = atom.start_managed_runtime(self.workspace, atom.load_config(self.workspace), "lfm3-1.7b")
         self.assertEqual(runtime["pid"], 77)
         popen.assert_not_called()
+
+    def test_runtime_start_restarts_unhealthy_managed_runtime_for_same_model(self):
+        model = self.workspace / "model.gguf"
+        model.write_bytes(b"model")
+        state = atom.load_state(self.workspace)
+        state["models"]["lfm3-1.7b"] = {"path": str(model), "managed": True}
+        state["runtime_process"] = {"pid": 77, "marker": "llama-server.exe", "model": "lfm3-1.7b"}
+        atom.save_state(self.workspace, state)
+
+        class Process:
+            pid = 78
+            def poll(self): return None
+
+        with patch.object(atom, "pid_alive", return_value=True), patch.object(atom, "runtime_connected", side_effect=[False, True]), patch.object(atom, "stop_managed_runtime", return_value=True) as stop, patch.object(atom.subprocess, "Popen", return_value=Process()) as popen:
+            runtime = atom.start_managed_runtime(self.workspace, atom.load_config(self.workspace), "lfm3-1.7b")
+        stop.assert_called_once_with(self.workspace)
+        popen.assert_called_once()
+        self.assertEqual(runtime["pid"], 78)
 
     def test_installer_safety_and_documented_test_command(self):
         installer = (Path(__file__).resolve().parents[1] / "install.ps1").read_text()

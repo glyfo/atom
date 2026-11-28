@@ -26,7 +26,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
-VERSION = "0.1.7"
+VERSION = "0.1.8"
 MAX_BODY = 1024 * 1024
 RUNTIME_TIMEOUT = 30
 PAIRING_TTL_SECONDS = 600
@@ -458,7 +458,11 @@ def start_managed_runtime(workspace: Path, config: dict, model: str) -> dict:
             raise AtomError(f"Managed llama-server is already serving model: {active.get('model', 'unknown')}", 409, "runtime_busy")
         if runtime_connected(config):
             return {**active, "reused": True}
-        raise AtomError("Managed llama-server is running but its API is not ready. See logs/llama-server.log.", 503, "runtime_unavailable")
+        try:
+            stop_managed_runtime(workspace)
+            log_event("restarting unhealthy managed runtime", model=model)
+        except AtomError as error:
+            raise AtomError(f"Managed llama-server is running but its API is not ready, and Atom could not restart it: {error}. See logs/llama-server.log.", 503, "runtime_unavailable") from error
     registered = state.get("models", {}).get(model)
     executable = find_llama_server(config, workspace)
     if not registered or not Path(registered.get("path", "")).is_file(): raise AtomError("Model is not installed", 404, "model_not_found")
