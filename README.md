@@ -91,7 +91,13 @@ Atom can add a newer public profile only when it passes these checks:
 - Its license permits the configured use.
 - The Windows node has enough disk space and GPU memory.
 
-Later, you can select a gated Hugging Face profile. In that case, accept the model terms and save a read token with `atom authorize-huggingface`. Atom will keep the token out of `atom.json`, logs, and command history.
+Generate an image from the Mac after connecting:
+
+```bash
+atom image "A cinematic mountain landscape at sunrise" --output sunrise.png
+```
+
+Use `--width`, `--height`, and `--steps` to change the output settings.
 
 The image design and implementation tasks are in `docs/superpowers/plans/2026-11-28-current-image-profile-and-user-service.md`.
 
@@ -108,6 +114,7 @@ The image design and implementation tasks are in `docs/superpowers/plans/2026-11
 
 | macOS | Purpose |
 | --- | --- |
-| `atom connect` | Pair with a Windows node and validate text inference. |
+| `atom connect` | Pair with a Windows node and validate text and image inference. |
 | `atom status` | Read Windows system and runtime state. |
 | `atom check` | Run a short text inference test. |
+| `atom image PROMPT` | Generate and save a PNG from the default image profile. |

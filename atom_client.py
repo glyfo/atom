@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import base64
 import json
+import base64
 import os
 import socket
 import subprocess
@@ -173,6 +174,21 @@ def check_image(client: AtomClient) -> dict[str, Any]:
     return {"result": "passed", "profile": response.get("profile"), "image_bytes": len(image), "latency_ms": round((time.monotonic() - started) * 1000)}
 
 
+def generate_image(client: AtomClient, prompt: str, output: Path, width: int = 1024, height: int = 1024, steps: int = 8) -> dict[str, Any]:
+    if not prompt.strip():
+        raise AtomClientError("An image prompt is required")
+    response = client.require("POST", "/image", {"prompt": prompt, "width": width, "height": height, "steps": steps})
+    try:
+        image_data = base64.b64decode(response["data"][0]["b64_json"], validate=True)
+    except (KeyError, IndexError, TypeError, ValueError) as error:
+        raise AtomClientError("Atom returned invalid image data") from error
+    if not image_data.startswith(b"\x89PNG\r\n\x1a\n"):
+        raise AtomClientError("Atom returned an invalid PNG")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_bytes(image_data)
+    return {"result": "saved", "profile": response.get("profile"), "file": str(output), "bytes": len(image_data)}
+
+
 def wait_until_ready(client: AtomClient, timeout_seconds: int = READY_TIMEOUT_SECONDS) -> dict[str, Any]:
     deadline = time.monotonic() + timeout_seconds
     last = "starting"
@@ -198,6 +214,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     connect = sub.add_parser("connect"); connect.add_argument("name", nargs="?"); connect.add_argument("--url"); connect.add_argument("--host"); connect.add_argument("--port", type=int, default=DEFAULT_PORT); connect.add_argument("--code")
     status = sub.add_parser("status"); status.add_argument("name", nargs="?")
     check_parser = sub.add_parser("check"); check_parser.add_argument("name", nargs="?"); check_parser.add_argument("--model", default=DEFAULT_MODEL)
+    image = sub.add_parser("image"); image.add_argument("prompt"); image.add_argument("--name"); image.add_argument("--output", type=Path, default=Path("atom-image.png")); image.add_argument("--width", type=int, default=1024); image.add_argument("--height", type=int, default=1024); image.add_argument("--steps", type=int, default=8)
     sub.add_parser("version")
     args = parser.parse_args(argv)
     try:
@@ -213,7 +230,9 @@ def main(argv: Optional[list[str]] = None) -> int:
             print(f"atom {CLIENT_VERSION}"); return 0
         else:
             client = client_for(args.name)
-            output = client.require("GET", "/system") if args.command == "status" else check(client, args.model)
+            if args.command == "status": output = client.require("GET", "/system")
+            elif args.command == "image": output = generate_image(client, args.prompt, args.output, args.width, args.height, args.steps)
+            else: output = check(client, args.model)
         print(json.dumps(output, indent=2)); return 0
     except AtomClientError as error:
         print(f"atom: {error}", file=sys.stderr); return 2
