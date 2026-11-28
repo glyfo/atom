@@ -27,7 +27,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
-VERSION = "0.1.14"
+VERSION = "0.1.15"
 MAX_BODY = 1024 * 1024
 RUNTIME_TIMEOUT = 30
 PAIRING_TTL_SECONDS = 600
@@ -495,14 +495,20 @@ def start_managed_runtime(workspace: Path, config: dict, model: str) -> dict:
         log_event("llama-server ready", model=model, action="reused")
         return {**(active if isinstance(active, dict) else {}), "managed": bool(active), "reused": True, "probe": probe}
     if isinstance(active, dict) and pid_alive(active.get("pid", -1)):
-        if active.get("model") != model:
-            raise AtomError(f"Managed llama-server is already serving model: {active.get('model', 'unknown')}", 409, "runtime_busy")
-        try:
-            stop_managed_runtime(workspace)
-            log_event("llama-server API unavailable", model=model, action="restarting")
-        except AtomError as error:
-            log_event("llama-server restart blocked", model=model, pid=active.get("pid"), reason=str(error))
-            raise AtomError(f"Managed llama-server is running but its API is not ready, and Atom could not restart it: {error}. See logs/llama-server.log.", 503, "runtime_unavailable") from error
+        if not probe["port_open"]:
+            # A live PID with no listener cannot prevent recovery. Leave it alone and replace the stale Atom record.
+            state["runtime_process"] = None
+            save_state(workspace, state)
+            log_event("stale runtime record ignored", pid=active.get("pid"), model=active.get("model"), reason="local port is closed")
+        else:
+            if active.get("model") != model:
+                raise AtomError(f"Managed llama-server is already serving model: {active.get('model', 'unknown')}", 409, "runtime_busy")
+            try:
+                stop_managed_runtime(workspace)
+                log_event("llama-server API unavailable", model=model, action="restarting")
+            except AtomError as error:
+                log_event("llama-server restart blocked", model=model, pid=active.get("pid"), reason=str(error))
+                raise AtomError(f"llama-server listens on {probe['endpoint']} but did not pass its health check, and Atom could not restart it: {error}. See logs/llama-server.log.", 503, "runtime_unavailable") from error
     registered = state.get("models", {}).get(model)
     executable = find_llama_server(config, workspace)
     if not registered or not Path(registered.get("path", "")).is_file(): raise AtomError("Model is not installed", 404, "model_not_found")
