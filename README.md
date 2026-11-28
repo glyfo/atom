@@ -40,7 +40,7 @@ To validate a node after setup, run:
 atom smoke
 ```
 
-`atom smoke` runs all five capabilities and saves `image.png` and `video.webm` in `atom-smoke/`. It prints a JSON report and exits with code 2 if a check fails.
+`atom smoke` runs all five capabilities, saves `image.png` and `video.webm` in `atom-smoke/`, and prints a JSON report with timings for each capability and the full check. These timings are a baseline for that node, not a universal speed benchmark. The command exits with code 2 if a check fails.
 
 ## Use the capabilities
 

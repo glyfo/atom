@@ -144,6 +144,11 @@ class AtomTestCase(unittest.TestCase):
         report = atom_client.run_smoke_check(self.smoke_client(), output_dir)
         self.assertEqual(report["result"], "passed")
         self.assertEqual(list(report["checks"]), ["code", "decision", "extraction", "image", "video"])
+        self.assertIsInstance(report["total_elapsed_ms"], (int, float))
+        self.assertGreaterEqual(report["total_elapsed_ms"], 0)
+        for check in report["checks"].values():
+            self.assertIsInstance(check["elapsed_ms"], (int, float))
+            self.assertGreaterEqual(check["elapsed_ms"], 0)
         self.assertTrue((output_dir / "image.png").is_file())
         self.assertTrue((output_dir / "video.webm").is_file())
 

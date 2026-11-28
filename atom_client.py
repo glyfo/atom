@@ -238,28 +238,39 @@ def extract(client: AtomClient, document: str, template: dict[str, Any]) -> dict
 
 
 def run_smoke_check(client: AtomClient, output_dir: Path) -> dict[str, Any]:
+    started = time.monotonic()
     output_dir.mkdir(parents=True, exist_ok=True)
-    code = generate_code(client, "Reply with the word: ready")
+
+    def elapsed(operation: Any) -> tuple[dict[str, Any], float]:
+        operation_started = time.monotonic()
+        return operation(), operation_started
+
+    code, operation_started = elapsed(lambda: generate_code(client, "Reply with the word: ready"))
     text = code.get("output", {}).get("text")
     if not isinstance(text, str) or not text.strip():
         raise AtomClientError("Code check returned no output")
+    code["elapsed_ms"] = round((time.monotonic() - operation_started) * 1000)
 
-    decision = decide(client, "A customer reports a duplicate charge.", {
+    decision, operation_started = elapsed(lambda: decide(client, "A customer reports a duplicate charge.", {
         "refund": {"type": "bool", "instructions": "Is the customer asking for a refund?"},
-    })
+    }))
     if decision.get("status") != "completed":
         raise AtomClientError("Decision check did not complete")
+    decision["elapsed_ms"] = round((time.monotonic() - operation_started) * 1000)
 
-    extraction = extract(client, "Invoice 1042 from Acme, total $85.00.", {
+    extraction, operation_started = elapsed(lambda: extract(client, "Invoice 1042 from Acme, total $85.00.", {
         "invoice_number": "string", "vendor": "string", "total": "number",
-    })
+    }))
     data = extraction.get("output", {}).get("data")
     if extraction.get("status") != "completed" or not isinstance(data, dict):
         raise AtomClientError("Extraction check returned invalid output")
+    extraction["elapsed_ms"] = round((time.monotonic() - operation_started) * 1000)
 
-    image = generate_image(client, "A simple blue square on a clean white background", output_dir / "image.png", 256, 256, 4)
-    video = generate_video(client, "A blue square moving slowly on a white background", output_dir / "video.webm", 256, 256, 5, 5, 1)
-    return {"result": "passed", "output_dir": str(output_dir), "checks": {
+    image, operation_started = elapsed(lambda: generate_image(client, "A simple blue square on a clean white background", output_dir / "image.png", 256, 256, 4))
+    image["elapsed_ms"] = round((time.monotonic() - operation_started) * 1000)
+    video, operation_started = elapsed(lambda: generate_video(client, "A blue square moving slowly on a white background", output_dir / "video.webm", 256, 256, 5, 5, 1))
+    video["elapsed_ms"] = round((time.monotonic() - operation_started) * 1000)
+    return {"result": "passed", "output_dir": str(output_dir), "total_elapsed_ms": round((time.monotonic() - started) * 1000), "checks": {
         "code": code,
         "decision": decision,
         "extraction": extraction,
