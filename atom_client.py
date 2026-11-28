@@ -19,8 +19,9 @@ from typing import Any, Optional, Tuple
 DEFAULT_PORT = 9077
 DEFAULT_RUNTIME = "llama.cpp"
 DEFAULT_MODEL = "lfm3-1.7b"
-CLIENT_VERSION = "0.3.0"
-READY_TIMEOUT_SECONDS = 600
+CLIENT_VERSION = "0.4.0"
+READY_TIMEOUT_SECONDS = 7200
+MEDIA_RESPONSE_LIMIT = 96 * 1024 * 1024
 
 
 class AtomClientError(Exception):
@@ -80,8 +81,13 @@ class AtomClient:
         data = json.dumps(payload).encode("utf-8") if payload is not None else None
         request = urllib.request.Request(self.base_url + path, data=data, method=method, headers={"Authorization": "Bearer " + self.token, "Content-Type": "application/json"})
         try:
-            with urllib.request.urlopen(request, timeout=300 if path in ("/image", "/decide", "/run", "/v1/chat/completions") else 30) as response:
-                return response.status, json.loads(response.read(32 * 1024 * 1024 + 1) or b"{}")
+            timeout = 14400 if path == "/video" else 300 if path in ("/image", "/decide", "/run", "/v1/chat/completions") else 30
+            with urllib.request.urlopen(request, timeout=timeout) as response:
+                limit = MEDIA_RESPONSE_LIMIT if path in ("/image", "/video") else 32 * 1024 * 1024
+                raw = response.read(limit + 1)
+                if len(raw) > limit:
+                    raise AtomClientError("Atom response exceeds the media limit")
+                return response.status, json.loads(raw or b"{}")
         except urllib.error.HTTPError as error:
             try:
                 return error.code, json.loads(error.read() or b"{}")
@@ -189,6 +195,23 @@ def generate_image(client: AtomClient, prompt: str, output: Path, width: int = 1
     return {"result": "saved", "profile": response.get("profile"), "file": str(output), "bytes": len(image_data)}
 
 
+def generate_video(client: AtomClient, prompt: str, output: Path, width: int = 832, height: int = 480, frames: int = 33, fps: int = 16, steps: int = 20) -> dict[str, Any]:
+    if not prompt.strip():
+        raise AtomClientError("A video prompt is required")
+    print("Generating a video. This may take several minutes.", file=sys.stderr)
+    response = client.require("POST", "/video", {"prompt": prompt, "width": width, "height": height, "video_frames": frames, "fps": fps, "steps": steps})
+    try:
+        video_data = base64.b64decode(response["b64_json"], validate=True)
+    except (KeyError, TypeError, ValueError) as error:
+        raise AtomClientError("Atom returned invalid video data") from error
+    if len(video_data) < 16 or not video_data.startswith(b"\x1a\x45\xdf\xa3"):
+        raise AtomClientError("Atom returned an invalid WebM video")
+    output = output if output.suffix.lower() == ".webm" else output.with_suffix(".webm")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_bytes(video_data)
+    return {"result": "saved", "profile": response.get("profile"), "file": str(output), "bytes": len(video_data), "fps": response.get("fps", fps), "frames": response.get("frame_count", frames)}
+
+
 def generate_code(client: AtomClient, prompt: str, model: str = DEFAULT_MODEL) -> dict[str, Any]:
     if not prompt.strip():
         raise AtomClientError("A code-generation prompt is required")
@@ -240,6 +263,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     status = sub.add_parser("status"); status.add_argument("name", nargs="?")
     check_parser = sub.add_parser("check"); check_parser.add_argument("name", nargs="?"); check_parser.add_argument("--model", default=DEFAULT_MODEL)
     image = sub.add_parser("image"); image.add_argument("prompt"); image.add_argument("--name"); image.add_argument("--output", type=Path, default=Path("atom-image.png")); image.add_argument("--width", type=int, default=1024); image.add_argument("--height", type=int, default=1024); image.add_argument("--steps", type=int, default=8)
+    video = sub.add_parser("video"); video.add_argument("prompt"); video.add_argument("--name"); video.add_argument("--output", type=Path, default=Path("atom-video.webm")); video.add_argument("--width", type=int, default=832); video.add_argument("--height", type=int, default=480); video.add_argument("--frames", type=int, default=33); video.add_argument("--fps", type=int, default=16); video.add_argument("--steps", type=int, default=20)
     code = sub.add_parser("code"); code.add_argument("prompt"); code.add_argument("--name"); code.add_argument("--model", default=DEFAULT_MODEL)
     decision = sub.add_parser("decide"); decision.add_argument("state"); decision.add_argument("--questions", required=True, help="JSON object with System One typed questions"); decision.add_argument("--model", default="d1-3b"); decision.add_argument("--name")
     extraction = sub.add_parser("extract"); extraction.add_argument("document"); extraction.add_argument("--template", required=True, help="JSON object describing the fields to extract"); extraction.add_argument("--name")
@@ -260,6 +284,7 @@ def main(argv: Optional[list[str]] = None) -> int:
             client = client_for(args.name)
             if args.command == "status": output = client.require("GET", "/system")
             elif args.command == "image": output = generate_image(client, args.prompt, args.output, args.width, args.height, args.steps)
+            elif args.command == "video": output = generate_video(client, args.prompt, args.output, args.width, args.height, args.frames, args.fps, args.steps)
             elif args.command == "code": output = generate_code(client, args.prompt, args.model)
             elif args.command == "decide":
                 try: questions = json.loads(args.questions)

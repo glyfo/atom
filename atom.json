@@ -24,6 +24,20 @@
       }
     }
   },
+  "video": {
+    "default_profile": "wan21-t2v-1.3b-q4",
+    "profiles": {
+      "wan21-t2v-1.3b-q4": {
+        "license": "Apache-2.0",
+        "mode": "text-to-video",
+        "components": {
+          "diffusion_model": {"url": "https://huggingface.co/off-grid-ai/Wan2.1-T2V-1.3B-GGUF/resolve/1ba777b2426d5717dd0fddb1100078604a9d4667/Wan2.1-T2V-1.3B-Q4_K_S.gguf", "sha256": "65181afff758fba25cf311399ccb0638a746f8e0e6533e07a84a5a23e0c12318", "size": 816061024, "destination": "models/diffusion_models/Wan2.1-T2V-1.3B-Q4_K_S.gguf", "validation": "gguf"},
+          "t5xxl": {"url": "https://huggingface.co/off-grid-ai/Video-Companions-GGUF/resolve/18b5ae5e93799acd6cd20819f898ff60f4b822d1/umt5-xxl-encoder-Q4_K_M.gguf", "sha256": "17cf97a5bbbc60a646d6105b832b6f657ce904a8a1ad970e4b59df0c67584a40", "size": 3655145312, "destination": "models/text_encoders/umt5-xxl-encoder-Q4_K_M.gguf", "validation": "gguf"},
+          "vae": {"url": "https://huggingface.co/off-grid-ai/Video-Companions-GGUF/resolve/18b5ae5e93799acd6cd20819f898ff60f4b822d1/wan_2.1_vae.safetensors", "sha256": "2fc39d31359a4b0a64f55876d8ff7fa8d780956ae2cb13463b0223e15148976b", "size": 253815318, "destination": "models/vae/wan_2.1_vae.safetensors", "validation": "nonempty"}
+        }
+      }
+    }
+  },
   "gpu": {"enabled": true, "max_active_runtimes": 1},
   "deployments": {
     "runtimes": {

@@ -123,6 +123,23 @@ if (-not (Test-Path $config)) {
             }
         }
     }
+    if (-not $configValue.video) {
+        $configValue | Add-Member -NotePropertyName "video" -NotePropertyValue $registryValue.video
+        $changed = $true
+    } else {
+        foreach ($videoProperty in @("default_profile", "profiles")) {
+            if (-not $configValue.video.$videoProperty -and $registryValue.video.$videoProperty) {
+                $configValue.video | Add-Member -NotePropertyName $videoProperty -NotePropertyValue $registryValue.video.$videoProperty
+                $changed = $true
+            }
+        }
+        foreach ($profile in $registryValue.video.profiles.PSObject.Properties) {
+            if (-not $configValue.video.profiles.PSObject.Properties.Match($profile.Name)) {
+                $configValue.video.profiles | Add-Member -NotePropertyName $profile.Name -NotePropertyValue $profile.Value
+                $changed = $true
+            }
+        }
+    }
     if ($changed) {
         $configValue | ConvertTo-Json -Depth 10 | Set-Content -Path $config -Encoding utf8
     }

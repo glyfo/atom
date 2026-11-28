@@ -27,8 +27,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
-VERSION = "0.3.0"
+VERSION = "0.4.0"
 MAX_BODY = 32 * 1024 * 1024
+MAX_MEDIA_RESPONSE = 96 * 1024 * 1024
 RUNTIME_TIMEOUT = 30
 PAIRING_TTL_SECONDS = 600
 PAIRING_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
@@ -36,6 +37,7 @@ DEFAULT_CONFIG = {
     "id": "atom-01", "host": "0.0.0.0", "port": 9077, "default_model": "lfm3-1.7b",
     "runtime": {"type": "llama.cpp", "executable": "auto", "endpoint": "http://127.0.0.1:8080", "managed": False},
     "image": {"default_profile": "z-image-turbo-q4", "endpoint": "http://127.0.0.1:7861", "profiles": {}},
+    "video": {"default_profile": "wan21-t2v-1.3b-q4", "profiles": {}},
     "gpu": {"enabled": True, "max_active_runtimes": 1},
     "models": {"agent": "lfm3-1.7b", "code": "lfm3-1.7b", "decision": ["d1-3b"], "extraction": "nuextract-2.0-2b"},
     "deployments": {"runtimes": {}, "models": {}},
@@ -299,8 +301,10 @@ def image_request(config: dict, method: str, path: str, payload: dict | None = N
     data = json.dumps(payload).encode() if payload is not None else None
     request = urllib.request.Request(endpoint, data=data, method=method, headers={"Content-Type": "application/json"} if data else {})
     try:
-        with urllib.request.urlopen(request, timeout=300) as response:
-            raw = response.read(32 * 1024 * 1024)
+        with urllib.request.urlopen(request, timeout=7200) as response:
+            raw = response.read(MAX_MEDIA_RESPONSE + 1)
+            if len(raw) > MAX_MEDIA_RESPONSE:
+                raise AtomError("stable-diffusion.cpp response exceeds the media limit", 502, "media_response_too_large")
             return response.status, json.loads(raw or b"{}")
     except urllib.error.HTTPError as error:
         try: return error.code, json.loads(error.read(1024 * 1024) or b"{}")
@@ -346,6 +350,7 @@ def start_image_runtime(workspace: Path, config: dict, components: dict[str, Pat
         raise AtomError("sd-server.exe is not installed", 503, "image_runtime_unavailable")
     endpoint = urllib.parse.urlparse(config["image"]["endpoint"])
     command = [executable, "--diffusion-model", str(components["diffusion_model"]), "--vae", str(components["vae"]), "--listen-ip", "127.0.0.1", "--listen-port", str(endpoint.port or 7861), "--cfg-scale", "1.0", "--steps", "4", "--clip-on-cpu", "--diffusion-fa"]
+    command.append("--offload-to-cpu")
     if "clip_l" in components: command.extend(["--clip_l", str(components["clip_l"])])
     if "t5xxl" in components: command.extend(["--t5xxl", str(components["t5xxl"])])
     if "llm" in components: command.extend(["--llm", str(components["llm"])])
@@ -469,7 +474,7 @@ class DeploymentManager:
         target.parent.mkdir(parents=True, exist_ok=True)
         temporary = target.with_suffix(target.suffix + ".part")
         try:
-            with urllib.request.urlopen(url, timeout=RUNTIME_TIMEOUT) as source, temporary.open("wb") as output:
+            with urllib.request.urlopen(url, timeout=300) as source, temporary.open("wb") as output:
                 while True:
                     chunk = source.read(1024 * 1024)
                     if not chunk: break
@@ -518,6 +523,7 @@ class DeploymentManager:
         if not isinstance(runtime, dict):
             raise AtomError("stable-diffusion.cpp runtime is not registered", 500, "image_registry_error")
         self._download_image_runtime(runtime)
+        log_event("provisioning image profile", profile=profile_id)
         found = {}
         for slot, definition in profile.get("components", {}).items():
             destination = (self.workspace / definition["destination"]).resolve()
@@ -526,15 +532,54 @@ class DeploymentManager:
             if not destination.is_file() or not verify_checksum(destination, definition["sha256"]):
                 if shutil.disk_usage(destination.parent if destination.parent.exists() else self.workspace).free < definition.get("size", 0) + 1024**3:
                     raise AtomError("Not enough free disk space for image profile", 507, "insufficient_storage")
-                self._download(definition, destination)
+                try:
+                    self._download(definition, destination)
+                except (OSError, urllib.error.URLError) as error:
+                    raise AtomError(f"Could not download image component {slot}: {error}", 502, "download_failed") from error
             if definition.get("size") and destination.stat().st_size != definition["size"]:
                 raise AtomError(f"Image component size mismatch: {slot}", 502, "artifact_invalid")
             if definition.get("validation") == "gguf" and not valid_model_file(destination):
                 raise AtomError(f"Image component is not valid GGUF: {slot}", 502, "artifact_invalid")
             found[slot] = destination
+            log_event("image component ready", component=slot, path=destination.name)
         expected = {"diffusion_model", "clip_l", "t5xxl", "vae"} if profile.get("engine") == "flux" else {"diffusion_model", "llm", "vae"}
         if set(found) != expected:
             raise AtomError(f"Image profile components must be: {', '.join(sorted(expected))}", 500, "image_registry_error")
+        return found
+
+    def deploy_video_stack(self) -> dict[str, Path]:
+        video = self.config.get("video", {})
+        profile_id = str(video.get("default_profile", ""))
+        profile = video.get("profiles", {}).get(profile_id)
+        if not isinstance(profile, dict):
+            raise AtomError("Configured video profile is not registered", 500, "video_registry_error")
+        found = {}
+        log_event("provisioning video profile", profile=profile_id, mode=profile.get("mode"))
+        for slot, definition in profile.get("components", {}).items():
+            destination = (self.workspace / definition["destination"]).resolve()
+            if (self.workspace / "models").resolve() not in destination.parents:
+                raise AtomError("Video artifact destination is outside models", 500, "video_registry_error")
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            if not destination.is_file() or not verify_checksum(destination, definition["sha256"]):
+                log_event("downloading video component", component=slot, size_mb=definition.get("size", 0) // (1024 * 1024))
+                required = int(definition.get("size", 0)) + 128 * 1024 * 1024
+                if shutil.disk_usage(destination.parent).free < required:
+                    raise AtomError(f"Not enough free storage for video component {slot}; required: {required // (1024 * 1024)} MB including temporary download space", 507, "insufficient_storage")
+                try:
+                    self._download(definition, destination)
+                except (OSError, urllib.error.URLError) as error:
+                    raise AtomError(f"Could not download video component {slot}: {error}", 502, "download_failed") from error
+            if definition.get("size") and destination.stat().st_size != definition["size"]:
+                raise AtomError(f"Video component size mismatch: {slot}", 502, "artifact_invalid")
+            if definition.get("validation") == "gguf" and not valid_model_file(destination):
+                raise AtomError(f"Video component is not valid GGUF: {slot}", 502, "artifact_invalid")
+            found[slot] = destination
+            log_event("video component verified", component=slot, path=destination.name)
+        if set(found) != {"diffusion_model", "t5xxl", "vae"}:
+            raise AtomError("Wan video profile requires diffusion_model, t5xxl, and vae", 500, "video_registry_error")
+        state = load_state(self.workspace)
+        state["video_profile"] = {"id": profile_id, "components": {key: str(value) for key, value in found.items()}, "ready": True}
+        save_state(self.workspace, state)
         return found
 
     def _download_image_runtime(self, definition: dict) -> Path:
@@ -572,17 +617,39 @@ def prepare_default_runtime(workspace: Path, config: dict) -> dict:
     return start_managed_runtime(workspace, config, str(config["default_model"]))
 
 
+def prepare_catalog_models(workspace: Path, config: dict) -> None:
+    manager = DeploymentManager(workspace, config)
+    catalog = config.get("deployments", {}).get("models", {})
+    targets = []
+    for name, definition in catalog.items():
+        if not isinstance(definition, dict) or definition.get("role") == "artifact":
+            continue
+        targets.append(name)
+        companion = definition.get("mmproj_model")
+        if isinstance(companion, str):
+            targets.append(companion)
+    for target in dict.fromkeys(targets):
+        log_event("checking model component", model=target)
+        job = manager.start("model", target)
+        wait_for_deployment(workspace, str(job["id"]))
+
+
 def prepare_services(workspace: Path) -> None:
     """Provision local services from a detached worker and persist its result."""
     config = load_config(workspace)
     state = load_state(workspace)
-    state["bootstrap"] = {"status": "running", "started_at": int(time.time())}
+    bootstrap = state.get("bootstrap") if isinstance(state.get("bootstrap"), dict) else {}
+    state["bootstrap"] = {**bootstrap, "status": "running", "started_at": int(time.time()), "log": "logs/bootstrap.log"}
     save_state(workspace, state)
     try:
+        log_event("preparing text runtime and model")
         prepare_default_runtime(workspace, config)
+        log_event("preparing all decision and extraction models")
+        prepare_catalog_models(workspace, config)
         profile = DeploymentManager(workspace, config).deploy_image_stack()
         start_image_runtime(workspace, config, profile)
-    except AtomError as error:
+        DeploymentManager(workspace, config).deploy_video_stack()
+    except Exception as error:
         state = load_state(workspace)
         state["bootstrap"] = {"status": "failed", "completed_at": int(time.time()), "detail": str(error), "log": "logs/bootstrap.log"}
         save_state(workspace, state)
@@ -765,9 +832,21 @@ class AtomHandler(BaseHTTPRequestHandler):
         if not self._guard(): return
         try:
             if self.path == "/health": self._json(200, {"status": "ok", "id": self.server.config["id"], "version": VERSION})
-            elif self.path == "/system": self._json(200, discover_system(self.server.config, self.server.workspace))
+            elif self.path == "/system":
+                system = discover_system(self.server.config, self.server.workspace)
+                state = load_state(self.server.workspace)
+                system["bootstrap"] = state.get("bootstrap", {"status": "not_started"})
+                video = state.get("video_profile", {})
+                system["video"] = {"id": video.get("id", self.server.config.get("video", {}).get("default_profile")), "ready": bool(video.get("ready"))}
+                self._json(200, system)
             elif self.path == "/ready": self._json(200, {"bootstrap": load_state(self.server.workspace).get("bootstrap", {"status": "not_started"})})
             elif self.path == "/image/status": self._json(200, image_probe(self.server.config))
+            elif self.path == "/video/status":
+                state = load_state(self.server.workspace)
+                video = state.get("video_profile", {})
+                components = video.get("components", {}) if isinstance(video, dict) else {}
+                ready = bool(video.get("ready")) and all(Path(str(path)).is_file() for path in components.values())
+                self._json(200, {"id": video.get("id", self.server.config.get("video", {}).get("default_profile")), "ready": ready})
             elif self.path == "/models": self._models()
             elif self.path == "/capabilities": self._capabilities()
             elif self.path == "/v1/models": self._models_openai()
@@ -786,7 +865,7 @@ class AtomHandler(BaseHTTPRequestHandler):
         catalog = self.server.config.get("deployments", {}).get("models", {})
         self._json(200, {"installed": [{"id": key, **value} for key, value in state.get("models", {}).items()], "available": external, "external": bool(external), "catalog": [{"id": key, "role": value.get("role", "text"), "version": value.get("version"), "installed": key in state.get("models", {}), "mmproj_model": value.get("mmproj_model")} for key, value in catalog.items() if isinstance(value, dict) and value.get("role") != "artifact"]})
     def _capabilities(self) -> None:
-        self._json(200, {"provider": "atom", "api_compatibility": "OpenAI chat completions plus Atom decision, extraction, and image endpoints", "endpoints": {"agent": "POST /v1/chat/completions", "decision": "POST /decide", "extraction": "POST /extract", "image": "POST /image"}, "models": {"agent": self.server.config.get("models", {}).get("agent", self.server.config.get("default_model")), "decision": self.server.config.get("models", {}).get("decision", []), "extraction": self.server.config.get("models", {}).get("extraction")}, "decision_protocol": "System One via llama.cpp /v1/systemone", "image_profile": self.server.config.get("image", {}).get("default_profile")})
+        self._json(200, {"provider": "atom", "api_compatibility": "OpenAI chat completions plus Atom decision, extraction, image, and video endpoints", "endpoints": {"agent": "POST /v1/chat/completions", "decision": "POST /decide", "extraction": "POST /extract", "image": "POST /image", "video": "POST /video"}, "models": {"agent": self.server.config.get("models", {}).get("agent", self.server.config.get("default_model")), "decision": self.server.config.get("models", {}).get("decision", []), "extraction": self.server.config.get("models", {}).get("extraction")}, "decision_protocol": "System One via llama.cpp /v1/systemone", "image_profile": self.server.config.get("image", {}).get("default_profile"), "video_profile": self.server.config.get("video", {}).get("default_profile")})
     def _models_openai(self) -> None:
         models = self.server.config.get("deployments", {}).get("models", {})
         self._json(200, {"object": "list", "data": [{"id": key, "object": "model", "owned_by": "atom", "role": value.get("role", "text")} for key, value in models.items() if isinstance(value, dict) and value.get("role") != "artifact"]})
@@ -805,6 +884,7 @@ class AtomHandler(BaseHTTPRequestHandler):
             elif self.path == "/decide": self._decide(body)
             elif self.path == "/extract": self._extract(body)
             elif self.path == "/image": self._image(body)
+            elif self.path == "/video": self._video(body)
             else: raise AtomError("Endpoint not found", 404, "not_found")
         except AtomError as error: self._error(error)
     def _pair(self, body: dict) -> None:
@@ -939,16 +1019,93 @@ class AtomHandler(BaseHTTPRequestHandler):
             raise AtomError("width and height must be multiples of 64 between 256 and 2048")
         if not isinstance(steps, int) or not 1 <= steps <= 30:
             raise AtomError("steps must be between 1 and 30")
-        probe = image_probe(self.server.config)
-        if not probe["model_api"] or not probe["models"]:
-            raise AtomError("Image service is not ready. Check atom status and logs/stable-diffusion.log.", 503, "image_runtime_unavailable")
-        status, response = image_request(self.server.config, "POST", "/sdapi/v1/txt2img", {"prompt": prompt.strip(), "width": width, "height": height, "steps": steps, "batch_size": 1, "cfg_scale": 1.0})
-        if status >= 400:
-            raise AtomError(f"stable-diffusion.cpp image request failed: {response}", 502, "image_generation_failed")
-        images = response.get("images")
-        if not isinstance(images, list) or not images or not isinstance(images[0], str):
+        components = self._profile_model_files("image")
+        profile = self.server.config["image"]["default_profile"]
+        payload = {"prompt": prompt.strip(), "width": width, "height": height, "batch_count": 1,
+                   "sample_params": {"sample_steps": steps, "guidance": {"txt_cfg": 1.0}},
+                   "model": {"recipe": "z-image-turbo", "models": components}}
+        result = self._native_generation("img_gen", payload)
+        images = result.get("result", {}).get("images")
+        if not isinstance(images, list) or not images or not isinstance(images[0], dict) or not isinstance(images[0].get("b64_json"), str):
             raise AtomError("stable-diffusion.cpp returned no image", 502, "image_response_invalid")
-        self._json(200, {"status": "completed", "profile": self.server.config["image"]["default_profile"], "data": [{"b64_json": images[0]}]})
+        self._json(200, {"status": "completed", "profile": profile, "data": [{"b64_json": images[0]["b64_json"]}]})
+
+    def _profile_model_files(self, kind: str) -> dict[str, str]:
+        config = self.server.config[kind]
+        profile_id = config["default_profile"]
+        profile = config.get("profiles", {}).get(profile_id)
+        if not isinstance(profile, dict):
+            raise AtomError(f"Configured {kind} profile is not registered", 500, f"{kind}_registry_error")
+        models_root = (self.server.workspace / "models").resolve()
+        result = {}
+        for slot, definition in profile.get("components", {}).items():
+            path = (self.server.workspace / definition["destination"]).resolve()
+            if models_root not in path.parents or not path.is_file():
+                raise AtomError(f"{kind.capitalize()} component is missing: {slot}. Run atom start on Windows.", 503, f"{kind}_model_unavailable")
+            result[slot] = path.relative_to(models_root).as_posix()
+        return result
+
+    def _native_generation(self, mode: str, payload: dict) -> dict:
+        probe = image_probe(self.server.config)
+        if not probe["model_api"]:
+            raise AtomError("stable-diffusion.cpp is not ready. Check atom status and logs/stable-diffusion.log.", 503, "image_runtime_unavailable")
+        status, job = image_request(self.server.config, "POST", f"/sdcpp/v1/{mode}", payload)
+        job_id = job.get("id")
+        if status >= 400 or not isinstance(job_id, str):
+            raise AtomError(f"stable-diffusion.cpp rejected the {mode} request: {job}", 502, f"{mode}_failed")
+        log_event("generation job accepted", mode=mode, job=job_id)
+        deadline = time.monotonic() + 7200
+        next_progress = time.monotonic() + 30
+        while time.monotonic() < deadline:
+            poll_status, result = image_request(self.server.config, "GET", f"/sdcpp/v1/jobs/{urllib.parse.quote(job_id)}")
+            if poll_status >= 400:
+                raise AtomError(f"Could not read generation job status: {result}", 502, f"{mode}_failed")
+            if result.get("status") == "completed":
+                log_event("generation job completed", mode=mode, job=job_id)
+                return result
+            if result.get("status") in ("failed", "cancelled"):
+                error = result.get("error", {})
+                log_event("generation job failed", mode=mode, job=job_id, reason=error.get("message", "unknown runtime error"))
+                raise AtomError(f"{mode} {result.get('status')}: {error.get('message', 'unknown runtime error')}", 502, f"{mode}_failed")
+            if time.monotonic() >= next_progress:
+                log_event("generation job progress", mode=mode, job=job_id, status=result.get("status", "running"), progress=result.get("progress", "unknown"))
+                next_progress = time.monotonic() + 30
+            time.sleep(2)
+        raise AtomError(f"{mode} generation timed out after two hours", 504, f"{mode}_timeout")
+
+    def _video(self, body: dict) -> None:
+        prompt = body.get("prompt")
+        width, height = body.get("width", 832), body.get("height", 480)
+        frames, fps, steps = body.get("video_frames", 33), body.get("fps", 16), body.get("steps", 20)
+        if not isinstance(prompt, str) or not prompt.strip() or len(prompt) > 2000:
+            raise AtomError("prompt must contain 1 to 2000 characters")
+        if any(not isinstance(value, int) or value % 16 for value in (width, height)) or width > 1280 or height > 720 or width < 256 or height < 256:
+            raise AtomError("width and height must be multiples of 16 between 256x256 and 1280x720")
+        if not isinstance(frames, int) or not 5 <= frames <= 81 or not isinstance(fps, int) or not 1 <= fps <= 30:
+            raise AtomError("video_frames must be 5 to 81 and fps must be 1 to 30")
+        if not isinstance(steps, int) or not 1 <= steps <= 50:
+            raise AtomError("steps must be between 1 and 50")
+        video_state = load_state(self.server.workspace).get("video_profile", {})
+        if not video_state.get("ready"):
+            raise AtomError("Video model is not installed. Run atom start on Windows and check logs/bootstrap.log.", 503, "video_model_unavailable")
+        model_files = self._profile_model_files("video")
+        profile = self.server.config["video"]["default_profile"]
+        payload = {
+            "prompt": prompt.strip(), "negative_prompt": "",
+            "width": width, "height": height, "video_frames": frames, "fps": fps,
+            "seed": -1, "output_format": "webm",
+            "sample_params": {"scheduler": "discrete", "sample_method": "euler", "sample_steps": steps,
+                              "guidance": {"txt_cfg": 5.0, "img_cfg": 5.0, "distilled_guidance": 3.5}},
+            "model": {"recipe": "wan21-t2v", "models": model_files}
+        }
+        log_event("video generation requested", profile=profile, frames=frames, resolution=f"{width}x{height}")
+        result = self._native_generation("vid_gen", payload)
+        media = result.get("result", {})
+        encoded = media.get("b64_json") if isinstance(media, dict) else None
+        if not isinstance(encoded, str) or media.get("mime_type") != "video/webm":
+            raise AtomError("stable-diffusion.cpp returned no WebM video", 502, "video_response_invalid")
+        self._json(200, {"status": "completed", "profile": profile, "mime_type": "video/webm", "fps": media.get("fps", fps), "frame_count": media.get("frame_count", frames), "b64_json": encoded})
+        log_event("video generation completed", profile=profile, frames=media.get("frame_count", frames))
 
 
 def server_running(config: dict) -> bool:
@@ -1060,7 +1217,7 @@ def cli_start(workspace: Path) -> int:
         finally:
             log.close()
         state = load_state(workspace); state["bootstrap"] = {"status": "starting", "pid": process.pid, "marker": marker, "started_at": int(time.time()), "log": "logs/bootstrap.log"}; save_state(workspace, state)
-    print(f"Pairing code: {pairing_code}\nThe code expires in 10 minutes and works once.")
+    print(f"Pairing code: {pairing_code}\nThe code expires in 10 minutes and works once.\nPreparing all model services in the background. Check atom status; logs are in logs/bootstrap.log.")
     return cli_status(workspace)
 
 
@@ -1094,12 +1251,15 @@ def cli_status(workspace: Path) -> int:
     image = image_probe(config)
     image["status"] = "ready" if image["model_api"] and image["models"] else ("unhealthy" if image["port_open"] else "stopped")
     image["profile"] = config["image"]["default_profile"]
+    video = state.get("video_profile", {"id": config.get("video", {}).get("default_profile"), "ready": False})
+    video["status"] = "ready" if video.get("ready") and all(Path(str(path)).is_file() for path in video.get("components", {}).values()) else "missing"
     report = {
         "atom": {"status": "running" if server_running(config) else "stopped", "listening": f"http://{config['host']}:{config['port']}", "mac_connection_urls": mac_connection_urls(config)},
         "llama_server": {"status": llama_status, "endpoint": probe["endpoint"], "port_open": probe["port_open"], "health": probe["health"], "model_api": probe["models"], "models": probe["model_ids"], "active_model": active_model, "default_model": model},
-        "capabilities": {"agent": config.get("models", {}).get("agent", model), "decision": config.get("models", {}).get("decision", []), "extraction": config.get("models", {}).get("extraction"), "image_profile": config.get("image", {}).get("default_profile")},
+        "capabilities": {"agent": config.get("models", {}).get("agent", model), "decision": config.get("models", {}).get("decision", []), "extraction": config.get("models", {}).get("extraction"), "image_profile": config.get("image", {}).get("default_profile"), "video_profile": config.get("video", {}).get("default_profile")},
         "bootstrap": state.get("bootstrap", {"status": "not_started"}),
         "image_server": image,
+        "video_model": video,
     }
     print(json.dumps(report, indent=2)); return 0
 
@@ -1128,6 +1288,12 @@ def cli_doctor(workspace: Path) -> int:
     print(f"  llama-server: {'installed' if executable else 'not installed'}" + (f" ({executable})" if executable else ""))
     print(f"  managed process: {'running' if runtime_is_running else 'not running'}" + (f" (PID {runtime['pid']})" if runtime_is_running else ""))
     print(f"  Runtime API: {'reachable' if software['runtime']['connected'] else 'not reachable'}")
+    video_state = state.get("video_profile", {})
+    video_components = video_state.get("components", {}) if isinstance(video_state, dict) else {}
+    video_ready = bool(video_state.get("ready")) and all(Path(str(path)).is_file() for path in video_components.values())
+    print("\nVideo")
+    print(f"  profile: {config.get('video', {}).get('default_profile')}")
+    print(f"  model files: {'ready' if video_ready else 'not installed'}")
     print("\nModels")
     print(f"  Default model ({default_model}): {'installed' if model_is_installed else 'not installed'}" + (f" ({model['path']})" if model_is_installed else ""))
     print(f"  installed models: {sum(1 for value in state.get('models', {}).values() if isinstance(value, dict) and Path(str(value.get('path', ''))).is_file())}")
