@@ -319,14 +319,17 @@ class AtomTestCase(unittest.TestCase):
         self.assertEqual(status["llama_server"]["status"], "ready")
         self.assertTrue(status["llama_server"]["health"])
 
-    def test_start_launches_default_runtime_when_model_is_installed(self):
+    def test_start_launches_background_preparation_when_model_is_installed(self):
         class Process:
             pid = 77
             def poll(self): return None
 
-        with patch.object(atom, "server_running", side_effect=[False, True, True]), patch.object(atom.subprocess, "Popen", return_value=Process()), patch.object(atom, "prepare_default_runtime", return_value={"pid": 88}) as prepare, patch.object(atom, "cli_status", return_value=0):
+        with patch.object(atom, "server_running", side_effect=[False, True, True]), patch.object(atom.subprocess, "Popen", return_value=Process()) as popen, patch.object(atom, "cli_status", return_value=0):
             self.assertEqual(atom.cli_start(self.workspace), 0)
-        prepare.assert_called_once_with(self.workspace, atom.load_config(self.workspace))
+        self.assertEqual(popen.call_count, 2)
+        bootstrap = atom.load_state(self.workspace)["bootstrap"]
+        self.assertEqual(bootstrap["status"], "starting")
+        self.assertEqual(bootstrap["pid"], 77)
 
     def test_installer_safety_and_documented_test_command(self):
         installer = (Path(__file__).resolve().parents[1] / "install.ps1").read_text()

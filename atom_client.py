@@ -18,6 +18,7 @@ DEFAULT_PORT = 9077
 DEFAULT_RUNTIME = "llama.cpp"
 DEFAULT_MODEL = "lfm3-1.7b"
 CLIENT_VERSION = "0.2.0"
+READY_TIMEOUT_SECONDS = 600
 
 
 class AtomClientError(Exception):
@@ -156,6 +157,24 @@ def check(client: AtomClient, model: str) -> dict[str, Any]:
     return {"result": "passed", "model": model, "latency_ms": round((time.monotonic() - started) * 1000), "text_length": len(text)}
 
 
+def wait_until_ready(client: AtomClient, timeout_seconds: int = READY_TIMEOUT_SECONDS) -> dict[str, Any]:
+    deadline = time.monotonic() + timeout_seconds
+    last = "starting"
+    while time.monotonic() < deadline:
+        ready = client.require("GET", "/ready")
+        bootstrap = ready.get("bootstrap", {})
+        status = bootstrap.get("status") if isinstance(bootstrap, dict) else None
+        if status == "ready":
+            return ready
+        if status == "failed":
+            detail = bootstrap.get("detail", "Service preparation failed")
+            log = bootstrap.get("log", "logs/bootstrap.log")
+            raise AtomClientError(f"Atom could not prepare llama-server: {detail}. See {log} on Windows.")
+        last = str(status or "starting")
+        time.sleep(1)
+    raise AtomClientError(f"Atom is still preparing services ({last}). See logs/bootstrap.log on Windows.")
+
+
 def main(argv: Optional[list[str]] = None) -> int:
     parser = argparse.ArgumentParser(prog="atom")
     parser.add_argument("--version", action="version", version=f"%(prog)s {CLIENT_VERSION}")
@@ -171,7 +190,7 @@ def main(argv: Optional[list[str]] = None) -> int:
             url = connection_url(args.url, args.host, args.port)
             code = args.code or input("Pairing code: ").strip()
             token = pair_node(url, name, code)
-            client = AtomClient(url, token); client.require("GET", "/health")
+            client = AtomClient(url, token); client.require("GET", "/health"); wait_until_ready(client)
             keychain_store(name, token); connections = load_connections(); connections["nodes"][name] = {"url": url.rstrip("/")}; connections["default"] = name; save_connections(connections)
             output: dict[str, Any] = {"connected": name, "url": url.rstrip("/"), "default": name, "validation": check(client, DEFAULT_MODEL)}
         elif args.command == "version":

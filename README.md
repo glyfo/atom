@@ -1,4 +1,4 @@
-# Atom 0.1
+# Atom 0.2
 
 Atom is a remote Windows inference node controlled from a Mac. Atom installs and operates `llama-server` and approved models on the Windows node. The Atom CLI on the Mac sends the requests and validates the result.
 
@@ -11,7 +11,7 @@ Install only these prerequisites before installing Atom:
 - PowerShell 5.1 or later.
 - Python 3.10 or later.
 
-Atom downloads its own runtime and models after Factory connects. Do not install `llama-server.exe`, copy a GGUF file, or start an inference process by hand.
+Atom downloads its own runtime and model after `atom start`. Do not install `llama-server.exe`, copy a GGUF file, or start an inference process by hand.
 
 ## How Atom runs
 
@@ -48,7 +48,9 @@ Start the Atom server:
 atom start
 ```
 
-`atom start` runs in the background. It verifies or downloads `llama-server` and the default model, starts them, and prints the Windows IPv4 address and pairing code. The code expires after 10 minutes and works once. When a Mac pairs, Atom logs a timestamped `client paired` event with its name and IP address. It never logs the pairing token.
+`atom start` starts the Atom HTTP process in the background, then starts a separate preparation worker. The command returns after it prints the pairing code and current status. The worker verifies or downloads `llama-server` and the default model, then starts and probes the local API. The code expires after 10 minutes and works once. When a Mac pairs, Atom logs a timestamped `client paired` event with its name and IP address. It never logs the pairing token.
+
+While preparation runs, `atom status` reports `bootstrap: starting`. When the local API has passed the port, health, and model checks, it reports `bootstrap: ready`. If preparation fails, the status includes the failure and `logs/bootstrap.log` contains the worker output.
 
 Run `atom doctor` at any time for a local readiness report. It separately shows whether the Atom server is running, whether `llama-server` is installed and its API answers, and whether the default model file exists.
 
@@ -70,7 +72,7 @@ atom status
 atom start
 ```
 
-`atom status` reports Atom and llama-server separately. `atom start` runs Atom in the background, provisions the default runtime and model when needed, then starts and validates `llama-server`.
+`atom status` reports Atom, the preparation worker, and llama-server separately.
 
 ## Prepare the node from the Mac
 
@@ -109,7 +111,7 @@ To revoke a lost or retired Mac, run this command in Windows with its name or cl
 atom revoke alex-mac
 ```
 
-`atom connect` exchanges the one-time code, stores the issued token in macOS Keychain, and runs an end-to-end inference validation through Atom. A successful connection means the Atom server, local `llama-server`, and default model are ready.
+`atom connect` exchanges the one-time code, stores the issued token in macOS Keychain, waits for the Windows preparation worker, and runs an end-to-end inference validation through Atom. A successful connection means the Atom server, local `llama-server`, and default model are ready.
 
 The Windows server owns local runtime readiness. Before it accepts this validation, it checks the configured local port, `GET /health`, and whether `GET /v1/models` contains the default model. The Mac never starts or inspects `llama-server` directly.
 
@@ -184,6 +186,12 @@ Atom verifies the checksum of every downloaded artifact. It writes incomplete do
 ## Pairing security in Atom 0.1
 
 Pairing removes the need to copy a permanent token. Atom uses HTTP in Atom 0.1, so it does not encrypt the pairing code or the issued client token. Run Atom only on a trusted private network. Configure Windows Firewall to allow port `9077` only from the approved Mac addresses. [GitHub issue 1](https://github.com/glyfo/atom/issues/1) tracks transport encryption for the next version.
+
+## Image generation status
+
+Atom 0.2 provides text inference with llama.cpp. It does not yet install or expose stable-diffusion.cpp, Z-Image-Turbo, or video generation. The next image profile uses Z-Image-Turbo with stable-diffusion.cpp, three SHA-256-verified components, a local image API probe, and a Mac validation request. The implementation plan is in `docs/superpowers/plans/2026-11-28-current-image-profile-and-user-service.md`.
+
+The official Z-Image-Turbo VAE download requires Hugging Face access approval. Atom will not substitute an unverified third-party copy. Register the approved VAE artifact and its hash before enabling automatic image-profile deployment.
 
 ## Required Atom release configuration
 

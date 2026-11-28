@@ -452,6 +452,26 @@ def prepare_default_runtime(workspace: Path, config: dict) -> dict:
     return start_managed_runtime(workspace, config, str(config["default_model"]))
 
 
+def prepare_services(workspace: Path) -> None:
+    """Provision local services from a detached worker and persist its result."""
+    config = load_config(workspace)
+    state = load_state(workspace)
+    state["bootstrap"] = {"status": "running", "started_at": int(time.time())}
+    save_state(workspace, state)
+    try:
+        prepare_default_runtime(workspace, config)
+    except AtomError as error:
+        state = load_state(workspace)
+        state["bootstrap"] = {"status": "failed", "completed_at": int(time.time()), "detail": str(error), "log": "logs/bootstrap.log"}
+        save_state(workspace, state)
+        log_event("service preparation failed", reason=str(error))
+        return
+    state = load_state(workspace)
+    state["bootstrap"] = {"status": "ready", "completed_at": int(time.time())}
+    save_state(workspace, state)
+    log_event("service preparation completed")
+
+
 def pid_alive(pid: int) -> bool:
     try:
         os.kill(pid, 0)
@@ -616,6 +636,7 @@ class AtomHandler(BaseHTTPRequestHandler):
         try:
             if self.path == "/health": self._json(200, {"status": "ok", "id": self.server.config["id"], "version": VERSION})
             elif self.path == "/system": self._json(200, discover_system(self.server.config, self.server.workspace))
+            elif self.path == "/ready": self._json(200, {"bootstrap": load_state(self.server.workspace).get("bootstrap", {"status": "not_started"})})
             elif self.path == "/models": self._models()
             elif self.path.startswith("/jobs/"):
                 job = load_state(self.server.workspace).get("jobs", {}).get(self.path[6:])
@@ -772,12 +793,19 @@ def cli_start(workspace: Path) -> int:
     if not server_running(config):
         print("Atom did not become ready. See logs/atom.log.", file=sys.stderr)
         return 1
-    try:
-        prepare_default_runtime(workspace, config)
-    except AtomError as error:
-        print(f"Atom started, but could not prepare llama-server: {error}", file=sys.stderr)
-        cli_status(workspace)
-        return 1
+    state = load_state(workspace)
+    bootstrap = state.get("bootstrap") if isinstance(state.get("bootstrap"), dict) else {}
+    bootstrap_active = bootstrap.get("status") in ("starting", "running") and isinstance(bootstrap.get("pid"), int) and is_owned_process(bootstrap, bootstrap["pid"])
+    if not bootstrap_active:
+        logs = workspace / "logs"; logs.mkdir(exist_ok=True)
+        log = (logs / "bootstrap.log").open("ab")
+        marker = "atom-bootstrap-" + uuid.uuid4().hex
+        creation = subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0
+        try:
+            process = subprocess.Popen([sys.executable, str(Path(__file__).resolve()), "--workspace", str(workspace), "--marker", marker, "__prepare"], stdout=log, stderr=subprocess.STDOUT, creationflags=creation)
+        finally:
+            log.close()
+        state = load_state(workspace); state["bootstrap"] = {"status": "starting", "pid": process.pid, "marker": marker, "started_at": int(time.time()), "log": "logs/bootstrap.log"}; save_state(workspace, state)
     print(f"Pairing code: {pairing_code}\nThe code expires in 10 minutes and works once.")
     return cli_status(workspace)
 
@@ -789,6 +817,10 @@ def cli_stop(workspace: Path) -> int:
     if not is_owned_process(record, pid): print("Cannot verify Atom process ownership. No process was stopped.", file=sys.stderr); return 1
     try: stop_managed_runtime(workspace)
     except AtomError: pass
+    bootstrap = state.get("bootstrap") if isinstance(state.get("bootstrap"), dict) else None
+    if bootstrap and isinstance(bootstrap.get("pid"), int) and is_owned_process(bootstrap, bootstrap["pid"]):
+        if os.name == "nt": subprocess.run(["taskkill", "/PID", str(bootstrap["pid"]), "/T", "/F"], capture_output=True)
+        else: os.kill(bootstrap["pid"], signal.SIGTERM)
     if os.name == "nt": subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True)
     else: os.kill(pid, signal.SIGTERM)
     state["server"] = None; save_state(workspace, state); print("Atom stopped."); return 0
@@ -802,6 +834,7 @@ def cli_status(workspace: Path) -> int:
     report = {
         "atom": {"status": "running" if server_running(config) else "stopped", "listening": f"http://{config['host']}:{config['port']}", "mac_connection_urls": mac_connection_urls(config)},
         "llama_server": {"status": llama_status, "endpoint": probe["endpoint"], "port_open": probe["port_open"], "health": probe["health"], "model_api": probe["models"], "models": probe["model_ids"], "default_model": model},
+        "bootstrap": state.get("bootstrap", {"status": "not_started"}),
     }
     print(json.dumps(report, indent=2)); return 0
 
@@ -865,12 +898,13 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="atom"); parser.add_argument("--workspace", type=Path, default=default_workspace()); parser.add_argument("--marker", help=argparse.SUPPRESS)
     parser.add_argument("command", metavar="COMMAND", help="doctor, pair, revoke, start, stop, or status"); parser.add_argument("identifier", nargs="?"); args = parser.parse_args(argv)
     initialize_workspace(args.workspace)
-    if args.command not in {"doctor", "pair", "revoke", "start", "stop", "status", "__serve"}:
+    if args.command not in {"doctor", "pair", "revoke", "start", "stop", "status", "__serve", "__prepare"}:
         parser.error(f"unknown command: {args.command}")
     if args.command == "revoke":
         if not args.identifier: parser.error("revoke requires a client name or ID")
         return cli_revoke(args.workspace, args.identifier)
     if args.command == "__serve": return serve(args.workspace, marker=args.marker)
+    if args.command == "__prepare": prepare_services(args.workspace); return 0
     return {"doctor": cli_doctor, "pair": cli_pair, "start": cli_start, "stop": cli_stop, "status": cli_status}[args.command](args.workspace)
 
 
