@@ -48,7 +48,7 @@ Start the Atom server:
 atom serve
 ```
 
-Atom prints the Windows IPv4 address that the Mac can use, for example `http://192.168.1.50:9077`. Keep this PowerShell window open. At this point Atom has no runtime or model. Read the Atom token from the token file that Atom prints, then enter it in the Mac CLI when you connect.
+Atom prints the Windows IPv4 address and a pairing code, for example `http://192.168.1.50:9077` and `N7KDP-4XMZ`. Keep this PowerShell window open. The pairing code expires after 10 minutes and works once. Atom has no runtime or model at this point.
 
 ## Update an existing Windows node
 
@@ -86,13 +86,25 @@ brew update
 brew upgrade glyfo/atom/atom
 ```
 
-Connect the CLI to one Atom server. Run the command with no arguments. It prompts for a node name, the Windows server IP, and a bearer token. Atom uses `http` and port `9077` by default. It stores the URL and default node in `~/Library/Application Support/Atom/connections.json`. It stores the token only in macOS Keychain.
+Connect the CLI to one Atom server. Run the command with no arguments. It prompts for a node name, the Windows server IP, and the pairing code shown on Windows. Atom uses `http` and port `9077` by default. It stores the URL and default node in `~/Library/Application Support/Atom/connections.json`. It stores the issued token only in macOS Keychain.
 
 ```bash
 atom connect
 ```
 
-For example, enter `192.168.1.50` when Atom asks for the Windows server IP. The CLI saves `http://192.168.1.50:9077`. If Atom uses a different port, use `atom connect --host 192.168.1.50 --port 9000`.
+For example, enter `192.168.1.50` and the current pairing code when Atom asks. The CLI saves `http://192.168.1.50:9077`. If Atom uses a different port, use `atom connect --host 192.168.1.50 --port 9000`.
+
+To connect another Mac or replace an expired code, run this command in Windows:
+
+```powershell
+atom pair
+```
+
+To revoke a lost or retired Mac, run this command in Windows with its name or client ID:
+
+```powershell
+atom revoke alex-mac
+```
 
 After the first connection, use the default node without a name:
 
@@ -127,7 +139,7 @@ The Atom CLI is a Homebrew package for macOS. It has four commands in Atom 0.1:
 
 | Command | Effect |
 | --- | --- |
-| `atom connect` | Prompt for a Windows address and bearer token. Save the token in macOS Keychain. |
+| `atom connect` | Prompt for a Windows address and pairing code. Save the issued token in macOS Keychain. |
 | `atom setup` | Deploy the approved runtime and model, then start the runtime. |
 | `atom status` | Report Atom, Windows, GPU, and runtime state. |
 | `atom check` | Run a short inference test and report text length and latency. |
@@ -136,11 +148,12 @@ The CLI sends only the runtime and model IDs. Atom reads the approved URLs and S
 
 ## Atom server API
 
-Every endpoint requires `Authorization: Bearer <token>`.
+Every endpoint except `POST /pair` requires `Authorization: Bearer <token>`. `POST /pair` accepts an active pairing code once and returns a token for the Mac client. Atom stores only token hashes in `credentials.json`.
 
 | Method | Endpoint | Purpose |
 | --- | --- | --- |
 | `GET` | `/health` | Confirm that Atom server is available. |
+| `POST` | `/pair` | Exchange a current one-time pairing code for a Mac client token. |
 | `GET` | `/system` | Read Windows, GPU, disk, Python, and runtime status. |
 | `POST` | `/deploy` | Start deployment of an approved runtime or model. |
 | `GET` | `/jobs/{id}` | Read deployment progress and result. |
@@ -175,6 +188,10 @@ Factory validates the node with a small request:
 
 Atom verifies the checksum of every downloaded artifact. It writes incomplete downloads to a temporary file and validates the artifact before it becomes available to the runtime.
 
+## Pairing security in Atom 0.1
+
+Pairing removes the need to copy a permanent token. Atom uses HTTP in Atom 0.1, so it does not encrypt the pairing code or the issued client token. Run Atom only on a trusted private network. Configure Windows Firewall to allow port `9077` only from the approved Mac addresses. Transport encryption is planned for the next version.
+
 ## Required Atom release configuration
 
 To meet this 0.1 contract, `atom.json` must register both artifacts:
@@ -193,7 +210,7 @@ Factory can choose the node and invoke the Atom CLI. The Atom CLI holds each use
 Atom 0.1 is complete when a Windows machine with only PowerShell, Python, and Atom installed can complete this sequence:
 
 1. `atom serve` starts Atom with no runtime or model present.
-2. The Mac user runs `atom connect` once for the Windows node.
+2. Atom prints a pairing code, and the Mac user runs `atom connect` once for the Windows node.
 3. The Mac user runs `atom setup`.
 4. Atom deploys the runtime and model, then starts the runtime.
 5. The Mac user runs `atom check` and receives nonempty inference text through Atom.

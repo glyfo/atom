@@ -26,7 +26,8 @@ class AtomTestCase(unittest.TestCase):
         config["port"] = 0
         config["runtime"]["endpoint"] = "http://127.0.0.1:8080"
         atom.atomic_write(self.workspace / "atom.json", config)
-        self.token = atom.load_credentials(self.workspace)["token"]
+        code, _ = atom.create_pairing(self.workspace)
+        self.token, _ = atom.consume_pairing(self.workspace, code, "test-client", "127.0.0.1")
         self.server = None
         self.thread = None
 
@@ -78,11 +79,37 @@ class AtomTestCase(unittest.TestCase):
         config["port"] = 9077
         with patch.object(atom, "mac_connection_urls", return_value=["http://192.168.1.50:9077"]):
             message = atom.server_message(config, self.workspace)
-        self.assertIn("Atom server 0.1.2", message)
+        self.assertIn("Atom server 0.1.3", message)
         self.assertIn("Listening: http://0.0.0.0:9077", message)
         self.assertIn("http://192.168.1.50:9077", message)
-        self.assertIn("On the Mac: atom connect", message)
+        self.assertIn("Create a code: atom pair", message)
         self.assertNotIn("Glyfo", message)
+
+    def test_pairing_issues_one_client_token(self):
+        code, _ = atom.create_pairing(self.workspace)
+        status, body = self.request("POST", "/pair", json.dumps({"code": code, "name": "alex-mac"}), token=False)
+        self.assertEqual(status, 201)
+        self.assertGreaterEqual(len(body["token"]), 24)
+        self.assertEqual(body["client"]["name"], "alex-mac")
+        self.assertEqual(self.request("GET", "/health", token=False)[0], 401)
+        self.token = body["token"]
+        self.assertEqual(self.request("GET", "/health")[0], 200)
+        self.assertEqual(self.request("POST", "/pair", json.dumps({"code": code, "name": "other"}), token=False)[0], 401)
+
+    def test_revoke_client_invalidates_token(self):
+        code, _ = atom.create_pairing(self.workspace)
+        token, client = atom.consume_pairing(self.workspace, code, "alex-mac", "127.0.0.1")
+        self.assertTrue(atom.token_is_valid(atom.load_credentials(self.workspace), token))
+        revoked = atom.revoke_client(self.workspace, client["id"])
+        self.assertEqual(revoked["name"], "alex-mac")
+        self.assertFalse(atom.token_is_valid(atom.load_credentials(self.workspace), token))
+
+    def test_migrates_legacy_token_to_hash(self):
+        legacy = "legacy-token-value-that-is-long-enough"
+        atom.atomic_write(self.workspace / "credentials.json", {"token": legacy, "created_at": 1})
+        credentials = atom.load_credentials(self.workspace)
+        self.assertNotIn("token", credentials)
+        self.assertTrue(atom.token_is_valid(credentials, legacy))
 
     def test_health_authentication(self):
         self.assertEqual(self.request("GET", "/health", token=False)[0], 401)

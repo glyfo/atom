@@ -26,9 +26,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
-VERSION = "0.1.2"
+VERSION = "0.1.3"
 MAX_BODY = 1024 * 1024
 RUNTIME_TIMEOUT = 30
+PAIRING_TTL_SECONDS = 600
+PAIRING_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 DEFAULT_CONFIG = {
     "id": "atom-01", "host": "0.0.0.0", "port": 9077, "default_model": "lfm3-1.7b",
     "runtime": {"type": "llama.cpp", "executable": "auto", "endpoint": "http://127.0.0.1:8080", "managed": False},
@@ -78,7 +80,7 @@ def initialize_workspace(workspace: Path) -> None:
         atomic_write(config, bundled_config())
     credentials = workspace / "credentials.json"
     if not credentials.exists():
-        atomic_write(credentials, {"token": secrets.token_urlsafe(32), "created_at": int(time.time())})
+        atomic_write(credentials, {"tokens": {}, "pairing": None, "created_at": int(time.time())})
         if os.name == "nt":
             subprocess.run(["icacls", str(credentials), "/inheritance:r", "/grant:r", f"{os.environ.get('USERNAME', '')}:R"], capture_output=True)
     if not (workspace / "state.json").exists():
@@ -93,15 +95,88 @@ def load_config(workspace: Path) -> dict:
         raise AtomError(f"Cannot read atom.json: {error}", 500, "configuration_error") from error
 
 
+def credentials_path(workspace: Path) -> Path:
+    return workspace / "credentials.json"
+
+
+def secret_hash(value: str) -> str:
+    return hashlib.sha256(value.encode("utf-8")).hexdigest()
+
+
+def save_credentials(workspace: Path, credentials: dict) -> None:
+    atomic_write(credentials_path(workspace), credentials)
+
+
 def load_credentials(workspace: Path) -> dict:
     initialize_workspace(workspace)
     try:
-        value = json.loads((workspace / "credentials.json").read_text(encoding="utf-8"))
+        value = json.loads(credentials_path(workspace).read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as error:
         raise AtomError(f"Cannot read credentials: {error}", 500, "credentials_error") from error
-    if not isinstance(value.get("token"), str) or len(value["token"]) < 24:
-        raise AtomError("Credentials contain no valid token", 500, "credentials_error")
+    if isinstance(value.get("token"), str) and len(value["token"]) >= 24:
+        token = value.pop("token")
+        value["tokens"] = {"legacy": {"name": "legacy", "token_hash": secret_hash(token), "created_at": value.get("created_at", int(time.time()))}}
+        value["pairing"] = None
+        save_credentials(workspace, value)
+    if not isinstance(value.get("tokens"), dict):
+        raise AtomError("Credentials contain no valid client tokens", 500, "credentials_error")
+    if "pairing" not in value:
+        value["pairing"] = None
+        save_credentials(workspace, value)
     return value
+
+
+def token_is_valid(credentials: dict, token: str) -> bool:
+    if len(token) < 24:
+        return False
+    digest = secret_hash(token)
+    return any(hmac.compare_digest(digest, str(item.get("token_hash", ""))) for item in credentials["tokens"].values() if isinstance(item, dict))
+
+
+def create_pairing(workspace: Path) -> tuple[str, int]:
+    credentials = load_credentials(workspace)
+    code = "".join(secrets.choice(PAIRING_ALPHABET) for _ in range(10))
+    expires_at = int(time.time()) + PAIRING_TTL_SECONDS
+    credentials["pairing"] = {"code_hash": secret_hash(code), "expires_at": expires_at, "created_at": int(time.time())}
+    save_credentials(workspace, credentials)
+    return f"{code[:5]}-{code[5:]}", expires_at
+
+
+def consume_pairing(workspace: Path, code: str, name: str, address: str) -> tuple[str, dict]:
+    credentials = load_credentials(workspace)
+    pairing = credentials.get("pairing")
+    normalized_code = code.replace("-", "").upper()
+    if not isinstance(pairing, dict) or not isinstance(pairing.get("expires_at"), int):
+        raise AtomError("No active pairing code", 401, "pairing_unavailable")
+    if pairing["expires_at"] < int(time.time()):
+        credentials["pairing"] = None
+        save_credentials(workspace, credentials)
+        raise AtomError("Pairing code has expired", 401, "pairing_expired")
+    if not hmac.compare_digest(secret_hash(normalized_code), str(pairing.get("code_hash", ""))):
+        raise AtomError("Pairing code is invalid", 401, "pairing_invalid")
+    client_name = name.strip()
+    if not 1 <= len(client_name) <= 64 or any(char.isspace() and char in "\r\n" for char in client_name):
+        raise AtomError("Client name must contain 1 to 64 characters")
+    token = secrets.token_urlsafe(32)
+    client_id = "client-" + uuid.uuid4().hex[:12]
+    client = {"id": client_id, "name": client_name, "token_hash": secret_hash(token), "created_at": int(time.time()), "address": address}
+    credentials["tokens"][client_id] = client
+    credentials["pairing"] = None
+    save_credentials(workspace, credentials)
+    return token, {key: value for key, value in client.items() if key != "token_hash"}
+
+
+def revoke_client(workspace: Path, identifier: str) -> dict:
+    credentials = load_credentials(workspace)
+    matches = [(client_id, client) for client_id, client in credentials["tokens"].items() if client_id == identifier or client.get("name") == identifier]
+    if not matches:
+        raise AtomError("Client was not found", 404, "client_not_found")
+    if len(matches) > 1:
+        raise AtomError("More than one client uses that name. Use its client ID.", 409, "client_ambiguous")
+    client_id, client = matches[0]
+    del credentials["tokens"][client_id]
+    save_credentials(workspace, credentials)
+    return {key: value for key, value in client.items() if key != "token_hash"}
 
 
 def load_state(workspace: Path) -> dict:
@@ -383,6 +458,7 @@ class AtomHTTPServer(ThreadingHTTPServer):
     daemon_threads = True
     def __init__(self, address: tuple[str, int], workspace: Path):
         self.workspace = workspace; self.config = load_config(workspace); self.credentials = load_credentials(workspace)
+        self.pairing_lock = threading.Lock()
         self.deployments = DeploymentManager(workspace, self.config)
         super().__init__(address, AtomHandler)
 
@@ -391,12 +467,14 @@ class AtomHandler(BaseHTTPRequestHandler):
     server: AtomHTTPServer
     protocol_version = "HTTP/1.1"
     def log_message(self, format: str, *args: Any) -> None: return
-    def _json(self, status: int, value: dict) -> None:
-        body = json.dumps(value).encode("utf-8"); self.send_response(status); self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
+    def _json(self, status: int, value: dict, no_store: bool = False) -> None:
+        body = json.dumps(value).encode("utf-8"); self.send_response(status); self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", str(len(body)))
+        if no_store: self.send_header("Cache-Control", "no-store")
+        self.end_headers(); self.wfile.write(body)
     def _error(self, error: AtomError) -> None: self._json(error.status, {"error": {"code": error.code, "message": str(error)}})
     def _authorized(self) -> bool:
         header = self.headers.get("Authorization", ""); prefix = "Bearer "
-        return header.startswith(prefix) and hmac.compare_digest(header[len(prefix):], self.server.credentials["token"])
+        return header.startswith(prefix) and token_is_valid(load_credentials(self.server.workspace), header[len(prefix):])
     def _body(self) -> dict:
         raw_length = self.headers.get("Content-Length")
         try: length = int(raw_length or "-1")
@@ -430,15 +508,25 @@ class AtomHandler(BaseHTTPRequestHandler):
         except AtomError: pass
         self._json(200, {"installed": [{"id": key, **value} for key, value in state.get("models", {}).items()], "available": external, "external": bool(external)})
     def do_POST(self) -> None:
-        if not self._guard(): return
         try:
             body = self._body()
-            if self.path == "/deploy":
+            if self.path == "/pair":
+                self._pair(body)
+            elif not self._guard():
+                return
+            elif self.path == "/deploy":
                 job = self.server.deployments.start(body.get("type"), body.get("target")); self._json(202, {"job_id": job["id"], "status": job["status"]})
             elif self.path == "/runtime": self._runtime(body)
             elif self.path == "/run": self._run(body)
             else: raise AtomError("Endpoint not found", 404, "not_found")
         except AtomError as error: self._error(error)
+    def _pair(self, body: dict) -> None:
+        code, name = body.get("code"), body.get("name")
+        if not isinstance(code, str) or not isinstance(name, str):
+            raise AtomError("code and name are required")
+        with self.server.pairing_lock:
+            token, client = consume_pairing(self.server.workspace, code, name, self.client_address[0])
+        self._json(201, {"token": token, "client": client}, no_store=True)
     def _runtime(self, body: dict) -> None:
         action = body.get("action")
         if action == "start": self._json(200, {"status": "running", "runtime": start_managed_runtime(self.server.workspace, self.server.config, body.get("model"))})
@@ -496,7 +584,7 @@ def mac_connection_urls(config: dict) -> list[str]:
     return [f"http://{address}:{port}" for address in sorted(addresses)]
 
 
-def server_message(config: dict, workspace: Path) -> str:
+def server_message(config: dict, workspace: Path, pairing_code: str | None = None) -> str:
     host, port = str(config["host"]), int(config["port"])
     lines = [
         f"Atom server {VERSION}",
@@ -510,31 +598,37 @@ def server_message(config: dict, workspace: Path) -> str:
         lines.extend(f"  {url}" for url in urls)
     else:
         lines.append(f"  Run ipconfig and use an IPv4 address with port {port}.")
-    lines.extend([
-        "",
-        "On the Mac: atom connect",
-        f"Token file: {workspace / 'credentials.json'}",
-        "Authentication: bearer token required",
-    ])
+    lines.append("")
+    if pairing_code:
+        lines.extend([f"Pairing code: {pairing_code}", "The code expires in 10 minutes and works once."])
+    else:
+        lines.append("Create a code: atom pair")
+    lines.extend(["On the Mac: atom connect", "Authentication: bearer token required"])
     return "\n".join(lines)
 
 
-def serve(workspace: Path) -> None:
-    config = load_config(workspace); server = AtomHTTPServer((config["host"], int(config["port"])), workspace)
-    print(server_message(config, workspace))
+def serve(workspace: Path, pairing_code: str | None = None) -> None:
+    config = load_config(workspace)
+    pairing_code = pairing_code or os.environ.pop("ATOM_PAIRING_CODE", None)
+    if not pairing_code:
+        pairing_code, _ = create_pairing(workspace)
+    server = AtomHTTPServer((config["host"], int(config["port"])), workspace)
+    print(server_message(config, workspace, pairing_code))
     server.serve_forever()
 
 
 def cli_start(workspace: Path) -> int:
     config = load_config(workspace)
     if server_running(config): print("Atom is already running. Run atom status for its connection details."); return 0
+    pairing_code, _ = create_pairing(workspace)
     marker = "atom-server-" + uuid.uuid4().hex; logs = workspace / "logs"; logs.mkdir(exist_ok=True)
     log = (logs / "atom.log").open("ab")
     creation = subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0
-    process = subprocess.Popen([sys.executable, str(Path(__file__).resolve()), "--workspace", str(workspace), "--marker", marker, "serve"], stdout=log, stderr=subprocess.STDOUT, creationflags=creation)
+    environment = os.environ.copy(); environment["ATOM_PAIRING_CODE"] = pairing_code
+    process = subprocess.Popen([sys.executable, str(Path(__file__).resolve()), "--workspace", str(workspace), "--marker", marker, "serve"], stdout=log, stderr=subprocess.STDOUT, creationflags=creation, env=environment)
     state = load_state(workspace); state["server"] = {"pid": process.pid, "marker": marker, "started_at": int(time.time())}; save_state(workspace, state)
     for _ in range(40):
-        if server_running(config): print(server_message(config, workspace)); return 0
+        if server_running(config): print(server_message(config, workspace, pairing_code)); return 0
         if process.poll() is not None: break
         time.sleep(.25)
     print("Atom did not become ready. See logs/atom.log.", file=sys.stderr); return 1
@@ -566,11 +660,27 @@ def cli_doctor(workspace: Path) -> int:
     return 0
 
 
+def cli_pair(workspace: Path) -> int:
+    code, _ = create_pairing(workspace)
+    print(f"Pairing code: {code}\nThe code expires in 10 minutes and works once.\nOn the Mac: atom connect")
+    return 0
+
+
+def cli_revoke(workspace: Path, identifier: str) -> int:
+    client = revoke_client(workspace, identifier)
+    print(json.dumps({"revoked": client}, indent=2))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="atom"); parser.add_argument("--workspace", type=Path, default=default_workspace()); parser.add_argument("--marker", help=argparse.SUPPRESS)
-    parser.add_argument("command", choices=["doctor", "start", "stop", "status", "serve"]); args = parser.parse_args(argv)
+    parser.add_argument("command", choices=["doctor", "pair", "revoke", "start", "stop", "status", "serve"]); parser.add_argument("identifier", nargs="?"); args = parser.parse_args(argv)
     initialize_workspace(args.workspace)
-    return {"doctor": cli_doctor, "start": cli_start, "stop": cli_stop, "status": cli_status, "serve": serve}[args.command](args.workspace)
+    if args.command == "revoke":
+        if not args.identifier: parser.error("revoke requires a client name or ID")
+        return cli_revoke(args.workspace, args.identifier)
+    if args.command == "serve": return serve(args.workspace)
+    return {"doctor": cli_doctor, "pair": cli_pair, "start": cli_start, "stop": cli_stop, "status": cli_status}[args.command](args.workspace)
 
 
 if __name__ == "__main__":

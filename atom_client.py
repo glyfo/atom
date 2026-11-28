@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import getpass
 import json
 import os
 import subprocess
@@ -17,7 +16,7 @@ from typing import Any, Optional, Tuple
 DEFAULT_PORT = 9077
 DEFAULT_RUNTIME = "llama.cpp"
 DEFAULT_MODEL = "lfm3-1.7b"
-CLIENT_VERSION = "0.1.2"
+CLIENT_VERSION = "0.1.3"
 
 
 class AtomClientError(Exception):
@@ -95,6 +94,27 @@ class AtomClient:
         return body
 
 
+def pair_node(url: str, name: str, code: str) -> str:
+    payload = json.dumps({"name": name, "code": code}).encode("utf-8")
+    request = urllib.request.Request(url.rstrip("/") + "/pair", data=payload, method="POST", headers={"Content-Type": "application/json", "Cache-Control": "no-store"})
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            body = json.loads(response.read() or b"{}")
+    except urllib.error.HTTPError as error:
+        try:
+            body = json.loads(error.read() or b"{}")
+            message = body.get("error", {}).get("message", f"HTTP {error.code}")
+        except json.JSONDecodeError:
+            message = f"HTTP {error.code}"
+        raise AtomClientError(str(message)) from error
+    except (urllib.error.URLError, OSError) as error:
+        raise AtomClientError(f"Cannot connect to Atom: {error}") from error
+    token = body.get("token")
+    if not isinstance(token, str) or len(token) < 24:
+        raise AtomClientError("Atom returned no valid pairing token")
+    return token
+
+
 def client_for(name: Optional[str]) -> AtomClient:
     connections = load_connections()
     selected = name or connections.get("default")
@@ -142,7 +162,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser = argparse.ArgumentParser(prog="atom")
     parser.add_argument("--version", action="version", version=f"%(prog)s {CLIENT_VERSION}")
     sub = parser.add_subparsers(dest="command", required=True)
-    connect = sub.add_parser("connect"); connect.add_argument("name", nargs="?"); connect.add_argument("--url"); connect.add_argument("--host"); connect.add_argument("--port", type=int, default=DEFAULT_PORT); connect.add_argument("--token")
+    connect = sub.add_parser("connect"); connect.add_argument("name", nargs="?"); connect.add_argument("--url"); connect.add_argument("--host"); connect.add_argument("--port", type=int, default=DEFAULT_PORT); connect.add_argument("--code")
     setup_parser = sub.add_parser("setup"); setup_parser.add_argument("name", nargs="?"); setup_parser.add_argument("--runtime", default=DEFAULT_RUNTIME); setup_parser.add_argument("--model", default=DEFAULT_MODEL)
     status = sub.add_parser("status"); status.add_argument("name", nargs="?")
     check_parser = sub.add_parser("check"); check_parser.add_argument("name", nargs="?"); check_parser.add_argument("--model", default=DEFAULT_MODEL)
@@ -162,8 +182,8 @@ def main(argv: Optional[list[str]] = None) -> int:
                 url = ""
             if not url:
                 raise AtomClientError("Windows server IP is required")
-            token = args.token or getpass.getpass("Atom bearer token: ")
-            if len(token) < 24: raise AtomClientError("Atom bearer token is invalid")
+            code = args.code or input("Pairing code: ").strip()
+            token = pair_node(url, name, code)
             client = AtomClient(url, token); client.require("GET", "/health")
             keychain_store(name, token); connections = load_connections(); connections["nodes"][name] = {"url": url.rstrip("/")}; connections["default"] = name; save_connections(connections)
             output: dict[str, Any] = {"connected": name, "url": url.rstrip("/"), "default": name}
