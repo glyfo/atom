@@ -17,7 +17,7 @@ from typing import Any, Optional, Tuple
 DEFAULT_PORT = 9077
 DEFAULT_RUNTIME = "llama.cpp"
 DEFAULT_MODEL = "lfm3-1.7b"
-CLIENT_VERSION = "0.1.6"
+CLIENT_VERSION = "0.1.7"
 
 
 class AtomClientError(Exception):
@@ -160,7 +160,7 @@ def setup(client: AtomClient, runtime: str, model: str) -> dict[str, Any]:
         job = client.require("POST", "/deploy", {"type": kind, "target": target})
         wait_for_job(client, str(job["job_id"]))
         available[kind] = target
-    print(f"atom: verifying local llama-server serves: {model}", file=sys.stderr)
+    print(f"atom: asking Atom to verify or start local llama-server for: {model}", file=sys.stderr)
     runtime_status = client.require("POST", "/runtime", {"action": "start", "model": model})
     print("atom: sending an inference check through Atom to local llama-server", file=sys.stderr)
     validation = check(client, model)

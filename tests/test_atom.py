@@ -86,7 +86,7 @@ class AtomTestCase(unittest.TestCase):
         config["port"] = 9077
         with patch.object(atom, "mac_connection_urls", return_value=["http://192.168.1.50:9077"]):
             message = atom.server_message(config, self.workspace)
-        self.assertIn("Atom 0.1.13 ready", message)
+        self.assertIn("Atom 0.1.14 ready", message)
         self.assertIn("Listening: http://0.0.0.0:9077", message)
         self.assertIn("http://192.168.1.50:9077", message)
         self.assertIn("Create a code: atom pair", message)
@@ -142,7 +142,7 @@ class AtomTestCase(unittest.TestCase):
         self.assertEqual(result["setup"]["local_api"], "verified")
         self.assertEqual(result["validation"]["result"], "passed")
         self.assertIn("checking Atom server", progress.getvalue())
-        self.assertIn("verifying local llama-server serves", progress.getvalue())
+        self.assertIn("asking Atom to verify or start local llama-server", progress.getvalue())
         self.assertIn("inference check through Atom", progress.getvalue())
 
 
@@ -300,7 +300,7 @@ class AtomTestCase(unittest.TestCase):
         state = atom.load_state(self.workspace)
         state["runtime_process"] = {"pid": 77, "marker": "llama-server.exe", "model": "lfm3-1.7b"}
         atom.save_state(self.workspace, state)
-        probe = {"endpoint": "127.0.0.1:8080", "port_open": True, "health": True, "models": True, "error": None}
+        probe = {"endpoint": "127.0.0.1:8080", "port_open": True, "health": True, "models": True, "model_ids": ["lfm3-1.7b"], "error": None}
         with patch.object(atom, "pid_alive", return_value=True), patch.object(atom, "runtime_probe", return_value=probe), patch.object(atom.subprocess, "Popen") as popen:
             runtime = atom.start_managed_runtime(self.workspace, atom.load_config(self.workspace), "lfm3-1.7b")
         self.assertEqual(runtime["pid"], 77)
@@ -310,7 +310,7 @@ class AtomTestCase(unittest.TestCase):
         state = atom.load_state(self.workspace)
         state["runtime_process"] = {"pid": 77, "marker": "llama-server.exe", "model": "lfm3-1.7b"}
         atom.save_state(self.workspace, state)
-        probe = {"endpoint": "127.0.0.1:8080", "port_open": True, "health": True, "models": False, "error": None}
+        probe = {"endpoint": "127.0.0.1:8080", "port_open": True, "health": True, "models": True, "model_ids": ["lfm3-1.7b"], "error": None}
         with patch.object(atom, "pid_alive", return_value=True), patch.object(atom, "runtime_probe", return_value=probe), patch.object(atom, "stop_managed_runtime") as stop:
             runtime = atom.start_managed_runtime(self.workspace, atom.load_config(self.workspace), "lfm3-1.7b")
         self.assertTrue(runtime["reused"])
@@ -328,7 +328,9 @@ class AtomTestCase(unittest.TestCase):
             pid = 78
             def poll(self): return None
 
-        with patch.object(atom, "pid_alive", return_value=True), patch.object(atom, "runtime_connected", side_effect=[False, True]), patch.object(atom, "stop_managed_runtime", return_value=True) as stop, patch.object(atom.subprocess, "Popen", return_value=Process()) as popen:
+        unavailable = {"endpoint": "127.0.0.1:8080", "port_open": False, "health": False, "models": False, "model_ids": [], "error": "connection refused"}
+        ready = {"endpoint": "127.0.0.1:8080", "port_open": True, "health": True, "models": True, "model_ids": ["lfm3-1.7b"], "error": None}
+        with patch.object(atom, "pid_alive", return_value=True), patch.object(atom, "runtime_probe", side_effect=[unavailable, ready]), patch.object(atom, "stop_managed_runtime", return_value=True) as stop, patch.object(atom.subprocess, "Popen", return_value=Process()) as popen:
             runtime = atom.start_managed_runtime(self.workspace, atom.load_config(self.workspace), "lfm3-1.7b")
         stop.assert_called_once_with(self.workspace)
         popen.assert_called_once()

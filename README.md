@@ -109,6 +109,8 @@ atom setup
 
 `atom setup` prepares the selected model for use. It is safe to run again. If Atom already has the runtime and model, it verifies them instead of downloading them again. If `llama-server` is already serving the selected model and its API answers, setup keeps it running and validates it with a short inference request.
 
+The Windows server owns local runtime readiness. Before it reports ready, it checks the configured local port, `GET /health`, and whether `GET /v1/models` contains the requested model. The Mac does not inspect or start `llama-server`; it requests setup from Atom, then performs an end-to-end inference check through Atom.
+
 `atom setup` uses the registered `llama.cpp` runtime and the default `lfm3-1.7b` model. It sends the authenticated API requests and waits for every deployment job. It performs these operations in order:
 
 1. Read `/health` and `/system` to confirm that Atom and the Windows node are available.

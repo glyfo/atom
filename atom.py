@@ -27,7 +27,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
-VERSION = "0.1.13"
+VERSION = "0.1.14"
 MAX_BODY = 1024 * 1024
 RUNTIME_TIMEOUT = 30
 PAIRING_TTL_SECONDS = 600
@@ -257,7 +257,7 @@ def runtime_probe(config: dict) -> dict[str, Any]:
     endpoint = urllib.parse.urlparse(str(config["runtime"]["endpoint"]))
     host = endpoint.hostname or "127.0.0.1"
     port = endpoint.port or (443 if endpoint.scheme == "https" else 80)
-    result: dict[str, Any] = {"endpoint": f"{host}:{port}", "port_open": False, "health": False, "models": False, "error": None}
+    result: dict[str, Any] = {"endpoint": f"{host}:{port}", "port_open": False, "health": False, "models": False, "model_ids": [], "error": None}
     try:
         with socket.create_connection((host, port), timeout=2):
             result["port_open"] = True
@@ -270,8 +270,10 @@ def runtime_probe(config: dict) -> dict[str, Any]:
     except AtomError as error:
         result["error"] = str(error)
     try:
-        status, _ = runtime_request(config, "GET", "/v1/models")
+        status, body = runtime_request(config, "GET", "/v1/models")
         result["models"] = 200 <= status < 500
+        if result["models"]:
+            result["model_ids"] = [str(item.get("id")) for item in body.get("data", []) if isinstance(item, dict) and isinstance(item.get("id"), str)]
     except AtomError as error:
         result["error"] = str(error)
     return result
@@ -280,6 +282,10 @@ def runtime_probe(config: dict) -> dict[str, Any]:
 def runtime_connected(config: dict) -> bool:
     """The model API is the readiness check used for inference requests."""
     return bool(runtime_probe(config)["models"])
+
+
+def runtime_ready_for_model(probe: dict[str, Any], model: str) -> bool:
+    return bool(probe.get("port_open") and probe.get("health") and model in probe.get("model_ids", []))
 
 
 def discover_system(config: dict, workspace: Path) -> dict:
@@ -483,14 +489,14 @@ def is_owned_process(record: dict | None, pid: int, expected_executable: str | N
 def start_managed_runtime(workspace: Path, config: dict, model: str) -> dict:
     state = load_state(workspace)
     active = state.get("runtime_process")
+    probe = runtime_probe(config)
+    log_event("llama-server local probe", model=model, endpoint=probe["endpoint"], port_open=probe["port_open"], health=probe["health"], models=probe["models"], model_available=model in probe["model_ids"])
+    if runtime_ready_for_model(probe, model):
+        log_event("llama-server ready", model=model, action="reused")
+        return {**(active if isinstance(active, dict) else {}), "managed": bool(active), "reused": True, "probe": probe}
     if isinstance(active, dict) and pid_alive(active.get("pid", -1)):
         if active.get("model") != model:
             raise AtomError(f"Managed llama-server is already serving model: {active.get('model', 'unknown')}", 409, "runtime_busy")
-        probe = runtime_probe(config)
-        log_event("llama-server local probe", model=model, endpoint=probe["endpoint"], port_open=probe["port_open"], health=probe["health"], models=probe["models"])
-        if probe["health"] or probe["models"]:
-            log_event("llama-server API verified", model=model, action="reused")
-            return {**active, "reused": True, "probe": probe}
         try:
             stop_managed_runtime(workspace)
             log_event("llama-server API unavailable", model=model, action="restarting")
@@ -515,9 +521,10 @@ def start_managed_runtime(workspace: Path, config: dict, model: str) -> dict:
     state["runtime_process"] = {"pid": process.pid, "marker": Path(executable).name, "executable": str(Path(executable).resolve()), "managed": True, "model": model, "started_at": int(time.time())}; save_state(workspace, state)
     deadline = time.monotonic() + 20
     while time.monotonic() < deadline:
-        if runtime_connected(config):
-            log_event("llama-server API verified", model=model, action="started")
-            return state["runtime_process"]
+        probe = runtime_probe(config)
+        if runtime_ready_for_model(probe, model):
+            log_event("llama-server ready", model=model, action="started")
+            return {**state["runtime_process"], "probe": probe}
         if process.poll() is not None: break
         time.sleep(.25)
     try:
