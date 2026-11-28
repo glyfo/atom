@@ -143,14 +143,21 @@ class AtomTestCase(unittest.TestCase):
         output_dir = self.workspace / "smoke"
         report = atom_client.run_smoke_check(self.smoke_client(), output_dir)
         self.assertEqual(report["result"], "passed")
-        self.assertEqual(list(report["checks"]), ["code", "decision", "extraction", "image", "video"])
+        self.assertEqual(report["runs"], 3)
         self.assertIsInstance(report["total_elapsed_ms"], (int, float))
         self.assertGreaterEqual(report["total_elapsed_ms"], 0)
-        for check in report["checks"].values():
-            self.assertIsInstance(check["elapsed_ms"], (int, float))
-            self.assertGreaterEqual(check["elapsed_ms"], 0)
-        self.assertTrue((output_dir / "image.png").is_file())
-        self.assertTrue((output_dir / "video.webm").is_file())
+        self.assertEqual(len(report["iterations"]), 3)
+        for number, iteration in enumerate(report["iterations"], start=1):
+            self.assertEqual(iteration["run"], number)
+            self.assertEqual(list(iteration["checks"]), ["code", "decision", "extraction", "image", "video"])
+            for check in iteration["checks"].values():
+                self.assertIsInstance(check["elapsed_ms"], (int, float))
+                self.assertGreaterEqual(check["elapsed_ms"], 0)
+            self.assertTrue((output_dir / f"run-{number}" / "image.png").is_file())
+            self.assertTrue((output_dir / f"run-{number}" / "video.webm").is_file())
+        for summary in report["summary"].values():
+            self.assertLessEqual(summary["min_elapsed_ms"], summary["median_elapsed_ms"])
+            self.assertLessEqual(summary["median_elapsed_ms"], summary["max_elapsed_ms"])
 
     def test_smoke_command_prints_a_passing_report(self):
         output_dir = self.workspace / "smoke-command"
@@ -165,7 +172,11 @@ class AtomTestCase(unittest.TestCase):
         client = self.smoke_client()
         with patch.object(atom_client, "client_for", return_value=client), patch.object(atom_client, "run_smoke_check", return_value={"result": "passed"}) as run:
             self.assertEqual(atom_client.main(["smoke"]), 0)
-        run.assert_called_once_with(client, Path("atom-smoke"))
+        run.assert_called_once_with(client, Path("atom-smoke"), 3)
+
+    def test_smoke_check_rejects_an_invalid_run_count(self):
+        with self.assertRaisesRegex(atom_client.AtomClientError, "between 1 and 10"):
+            atom_client.run_smoke_check(self.smoke_client(), self.workspace / "smoke", 0)
 
 
     def test_revoke_client_invalidates_token(self):
@@ -400,7 +411,7 @@ class AtomTestCase(unittest.TestCase):
         self.assertIn("homebrew-atom", readme)
         self.assertIn("atom smoke", readme)
         self.assertIn("runs all five capabilities", readme)
-        self.assertIn("`atom-smoke/`", readme)
+        self.assertIn("`atom-smoke/run-1/`", readme)
 
 
 if __name__ == "__main__":
