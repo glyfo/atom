@@ -86,7 +86,7 @@ class AtomTestCase(unittest.TestCase):
         config["port"] = 9077
         with patch.object(atom, "mac_connection_urls", return_value=["http://192.168.1.50:9077"]):
             message = atom.server_message(config, self.workspace)
-        self.assertIn("Atom 0.1.6 ready", message)
+        self.assertIn("Atom 0.1.7 ready", message)
         self.assertIn("Listening: http://0.0.0.0:9077", message)
         self.assertIn("http://192.168.1.50:9077", message)
         self.assertIn("Create a code: atom pair", message)
@@ -117,6 +117,27 @@ class AtomTestCase(unittest.TestCase):
             self.assertEqual(atom_client.connection_url(None, None, 9077), "http://192.168.1.50:9077")
         with patch.object(atom_client.socket, "gethostname", return_value="alex-mac"):
             self.assertEqual(atom_client.default_client_name(), "alex-mac")
+
+    def test_client_setup_reports_available_runtime_model_and_validation(self):
+        class Client:
+            def require(self, method, path, payload=None):
+                if path == "/deploy":
+                    return {"job_id": payload["type"] + "-job"}
+                if path.startswith("/jobs/"):
+                    return {"status": "completed"}
+                if path == "/runtime":
+                    return {"status": "running", "runtime": {"reused": True}}
+                if path == "/models":
+                    return {"installed": [{"id": "lfm3-1.7b"}], "available": []}
+                if path == "/run":
+                    return {"output": {"text": "pong"}}
+                return {}
+
+        result = atom_client.setup(Client(), "llama.cpp", "lfm3-1.7b")
+        self.assertEqual(result["setup"]["runtime"], "available: llama.cpp")
+        self.assertEqual(result["setup"]["model"], "available: lfm3-1.7b")
+        self.assertEqual(result["setup"]["llama_server"], "already running")
+        self.assertEqual(result["validation"]["result"], "passed")
 
 
     def test_revoke_client_invalidates_token(self):
@@ -263,6 +284,15 @@ class AtomTestCase(unittest.TestCase):
         with patch.object(atom, "find_llama_server", return_value=r"C:\\Atom\\llama-server.exe"), patch.object(atom.subprocess, "Popen", return_value=Process()), patch.object(atom, "runtime_connected", return_value=False), patch.object(atom.time, "monotonic", side_effect=[0, 21]), patch.object(atom, "stop_managed_runtime", side_effect=atom.AtomError("Cannot verify runtime process ownership")):
             with self.assertRaisesRegex(atom.AtomError, "did not become ready"):
                 atom.start_managed_runtime(self.workspace, atom.load_config(self.workspace), "lfm3-1.7b")
+
+    def test_runtime_start_reuses_healthy_runtime_for_same_model(self):
+        state = atom.load_state(self.workspace)
+        state["runtime_process"] = {"pid": 77, "marker": "llama-server.exe", "model": "lfm3-1.7b"}
+        atom.save_state(self.workspace, state)
+        with patch.object(atom, "pid_alive", return_value=True), patch.object(atom, "runtime_connected", return_value=True), patch.object(atom.subprocess, "Popen") as popen:
+            runtime = atom.start_managed_runtime(self.workspace, atom.load_config(self.workspace), "lfm3-1.7b")
+        self.assertEqual(runtime["pid"], 77)
+        popen.assert_not_called()
 
     def test_installer_safety_and_documented_test_command(self):
         installer = (Path(__file__).resolve().parents[1] / "install.ps1").read_text()

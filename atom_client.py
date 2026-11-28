@@ -17,7 +17,7 @@ from typing import Any, Optional, Tuple
 DEFAULT_PORT = 9077
 DEFAULT_RUNTIME = "llama.cpp"
 DEFAULT_MODEL = "lfm3-1.7b"
-CLIENT_VERSION = "0.1.4"
+CLIENT_VERSION = "0.1.5"
 
 
 class AtomClientError(Exception):
@@ -153,11 +153,21 @@ def wait_for_job(client: AtomClient, job_id: str) -> dict[str, Any]:
 
 def setup(client: AtomClient, runtime: str, model: str) -> dict[str, Any]:
     client.require("GET", "/health")
+    available: dict[str, str] = {}
     for kind, target in (("runtime", runtime), ("model", model)):
         job = client.require("POST", "/deploy", {"type": kind, "target": target})
         wait_for_job(client, str(job["job_id"]))
-    client.require("POST", "/runtime", {"action": "start", "model": model})
-    return check(client, model)
+        available[kind] = target
+    runtime_status = client.require("POST", "/runtime", {"action": "start", "model": model})
+    validation = check(client, model)
+    return {
+        "setup": {
+            "runtime": f"available: {available['runtime']}",
+            "model": f"available: {available['model']}",
+            "llama_server": "already running" if runtime_status.get("runtime", {}).get("reused") else "started",
+        },
+        "validation": validation,
+    }
 
 
 def check(client: AtomClient, model: str) -> dict[str, Any]:

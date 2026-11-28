@@ -119,6 +119,8 @@ After the first connection, use the default node without a name:
 atom setup
 ```
 
+`atom setup` prepares the selected model for use. It is safe to run again. If Atom already has the runtime and model, it verifies them instead of downloading them again. If `llama-server` is already serving the selected model and its API answers, setup keeps it running and validates it with a short inference request.
+
 `atom setup` uses the registered `llama.cpp` runtime and the default `lfm3-1.7b` model. It sends the authenticated API requests and waits for every deployment job. It performs these operations in order:
 
 1. Read `/health` and `/system` to confirm that Atom and the Windows node are available.
@@ -126,8 +128,10 @@ atom setup
 3. Wait for the runtime deployment job to complete.
 4. Deploy the approved model.
 5. Wait for the model deployment job to complete.
-6. Start the runtime with that model.
-7. Read `/models` and send a small inference request.
+6. Start `llama-server` with that model, or reuse the healthy process already serving it.
+7. Confirm that `/models` lists the model and send a small inference request.
+
+The command prints a setup summary. It identifies the runtime and model as available, says whether `llama-server` was started or already running, and returns the inference validation result. If a different model is already running, Atom stops with a clear message that names that model. Stop the runtime before switching models.
 
 The Windows node performs the downloads locally. The Mac does not need a Windows file path for `llama-server.exe` or a GGUF file.
 
