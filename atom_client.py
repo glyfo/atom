@@ -237,6 +237,37 @@ def extract(client: AtomClient, document: str, template: dict[str, Any]) -> dict
     return client.require("POST", "/extract", {"document": document, "template": template})
 
 
+def run_smoke_check(client: AtomClient, output_dir: Path) -> dict[str, Any]:
+    output_dir.mkdir(parents=True, exist_ok=True)
+    code = generate_code(client, "Reply with the word: ready")
+    text = code.get("output", {}).get("text")
+    if not isinstance(text, str) or not text.strip():
+        raise AtomClientError("Code check returned no output")
+
+    decision = decide(client, "A customer reports a duplicate charge.", {
+        "refund": {"type": "bool", "instructions": "Is the customer asking for a refund?"},
+    })
+    if decision.get("status") != "completed":
+        raise AtomClientError("Decision check did not complete")
+
+    extraction = extract(client, "Invoice 1042 from Acme, total $85.00.", {
+        "invoice_number": "string", "vendor": "string", "total": "number",
+    })
+    data = extraction.get("output", {}).get("data")
+    if extraction.get("status") != "completed" or not isinstance(data, dict):
+        raise AtomClientError("Extraction check returned invalid output")
+
+    image = generate_image(client, "A simple blue square on a clean white background", output_dir / "image.png", 256, 256, 4)
+    video = generate_video(client, "A blue square moving slowly on a white background", output_dir / "video.webm", 256, 256, 5, 5, 1)
+    return {"result": "passed", "output_dir": str(output_dir), "checks": {
+        "code": code,
+        "decision": decision,
+        "extraction": extraction,
+        "image": image,
+        "video": video,
+    }}
+
+
 def wait_until_ready(client: AtomClient, timeout_seconds: int = READY_TIMEOUT_SECONDS) -> dict[str, Any]:
     deadline = time.monotonic() + timeout_seconds
     last = "starting"
@@ -262,6 +293,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     connect = sub.add_parser("connect"); connect.add_argument("name", nargs="?"); connect.add_argument("--url"); connect.add_argument("--host"); connect.add_argument("--port", type=int, default=DEFAULT_PORT); connect.add_argument("--code")
     status = sub.add_parser("status"); status.add_argument("name", nargs="?")
     check_parser = sub.add_parser("check"); check_parser.add_argument("name", nargs="?"); check_parser.add_argument("--model", default=DEFAULT_MODEL)
+    smoke = sub.add_parser("smoke", help="Run every Atom capability and save generated media"); smoke.add_argument("--name"); smoke.add_argument("--output-dir", type=Path, default=Path("atom-smoke"))
     image = sub.add_parser("image"); image.add_argument("prompt"); image.add_argument("--name"); image.add_argument("--output", type=Path, default=Path("atom-image.png")); image.add_argument("--width", type=int, default=1024); image.add_argument("--height", type=int, default=1024); image.add_argument("--steps", type=int, default=8)
     video = sub.add_parser("video"); video.add_argument("prompt"); video.add_argument("--name"); video.add_argument("--output", type=Path, default=Path("atom-video.webm")); video.add_argument("--width", type=int, default=832); video.add_argument("--height", type=int, default=480); video.add_argument("--frames", type=int, default=33); video.add_argument("--fps", type=int, default=16); video.add_argument("--steps", type=int, default=20)
     code = sub.add_parser("code"); code.add_argument("prompt"); code.add_argument("--name"); code.add_argument("--model", default=DEFAULT_MODEL)
@@ -283,6 +315,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         else:
             client = client_for(args.name)
             if args.command == "status": output = client.require("GET", "/system")
+            elif args.command == "smoke": output = run_smoke_check(client, args.output_dir)
             elif args.command == "image": output = generate_image(client, args.prompt, args.output, args.width, args.height, args.steps)
             elif args.command == "video": output = generate_video(client, args.prompt, args.output, args.width, args.height, args.frames, args.fps, args.steps)
             elif args.command == "code": output = generate_code(client, args.prompt, args.model)

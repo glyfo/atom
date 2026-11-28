@@ -9,7 +9,7 @@ import unittest
 import zipfile
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 MODULE = Path(__file__).resolve().parents[1] / "atom.py"
 SPEC = importlib.util.spec_from_file_location("atom", MODULE)
@@ -117,6 +117,50 @@ class AtomTestCase(unittest.TestCase):
             self.assertEqual(atom_client.connection_url(None, None, 9077), "http://192.168.1.50:9077")
         with patch.object(atom_client.socket, "gethostname", return_value="alex-mac"):
             self.assertEqual(atom_client.default_client_name(), "alex-mac")
+
+    def smoke_client(self):
+        image = atom_client.base64.b64encode(b"\x89PNG\r\n\x1a\n" + b"x" * 8).decode("ascii")
+        video = atom_client.base64.b64encode(b"\x1a\x45\xdf\xa3" + b"x" * 12).decode("ascii")
+
+        def require(method, path, payload=None):
+            if path == "/v1/chat/completions":
+                return {"choices": [{"message": {"content": "ready"}}]}
+            if path == "/decide":
+                return {"model": "d1-3b", "status": "completed", "decisions": {"refund": True}}
+            if path == "/extract":
+                return {"model": "nuextract-2.0-2b", "status": "completed", "output": {"data": {"invoice_number": "1042"}}}
+            if path == "/image":
+                return {"profile": "z-image-turbo-q4", "data": [{"b64_json": image}]}
+            if path == "/video":
+                return {"profile": "wan21-t2v-1.3b-q4", "b64_json": video, "fps": 5, "frame_count": 5}
+            self.fail(f"Unexpected request: {method} {path}")
+
+        client = Mock()
+        client.require.side_effect = require
+        return client
+
+    def test_smoke_check_runs_every_capability_and_saves_media(self):
+        output_dir = self.workspace / "smoke"
+        report = atom_client.run_smoke_check(self.smoke_client(), output_dir)
+        self.assertEqual(report["result"], "passed")
+        self.assertEqual(list(report["checks"]), ["code", "decision", "extraction", "image", "video"])
+        self.assertTrue((output_dir / "image.png").is_file())
+        self.assertTrue((output_dir / "video.webm").is_file())
+
+    def test_smoke_command_prints_a_passing_report(self):
+        output_dir = self.workspace / "smoke-command"
+        output = io.StringIO()
+        with patch.object(atom_client, "client_for", return_value=self.smoke_client()), redirect_stdout(output):
+            self.assertEqual(atom_client.main(["smoke", "--output-dir", str(output_dir)]), 0)
+        report = json.loads(output.getvalue())
+        self.assertEqual(report["result"], "passed")
+        self.assertEqual(report["output_dir"], str(output_dir))
+
+    def test_smoke_command_uses_the_default_output_directory(self):
+        client = self.smoke_client()
+        with patch.object(atom_client, "client_for", return_value=client), patch.object(atom_client, "run_smoke_check", return_value={"result": "passed"}) as run:
+            self.assertEqual(atom_client.main(["smoke"]), 0)
+        run.assert_called_once_with(client, Path("atom-smoke"))
 
 
     def test_revoke_client_invalidates_token(self):
@@ -349,6 +393,9 @@ class AtomTestCase(unittest.TestCase):
         self.assertNotIn("Atom 0.1", readme)
         self.assertNotIn("## Test", readme)
         self.assertIn("homebrew-atom", readme)
+        self.assertIn("atom smoke", readme)
+        self.assertIn("runs all five capabilities", readme)
+        self.assertIn("`atom-smoke/`", readme)
 
 
 if __name__ == "__main__":

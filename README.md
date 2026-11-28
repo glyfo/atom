@@ -32,7 +32,15 @@ atom --version
 atom connect
 ```
 
-The current client version is `0.4.0`. To update an installed client, run `brew update` and `brew upgrade glyfo/atom/atom`. Enter the pairing code shown by the Windows node. Atom stores the token in macOS Keychain. `atom connect` checks text and image inference; use the commands below to validate decisions, extraction, and video generation.
+The current client version is `0.4.0`. To update an installed client, run `brew update` and `brew upgrade glyfo/atom/atom`. Enter the pairing code shown by the Windows node. Atom stores the token in macOS Keychain.
+
+To validate a node after setup, run:
+
+```bash
+atom smoke
+```
+
+`atom smoke` runs all five capabilities and saves `image.png` and `video.webm` in `atom-smoke/`. It prints a JSON report and exits with code 2 if a check fails.
 
 ## Use the capabilities
 
