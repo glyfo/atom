@@ -94,7 +94,7 @@ atom connect
 
 For example, enter `192.168.1.50` and the current pairing code when Atom asks. The CLI saves `http://192.168.1.50:9077`. If Atom uses a different port, use `atom connect --host 192.168.1.50 --port 9000`.
 
-To connect another Mac or replace an expired code, run this command in Windows:
+To connect another Mac or replace an expired code, keep Atom running and run this command in Windows:
 
 ```powershell
 atom pair
@@ -135,7 +135,7 @@ atom check
 
 ## Atom CLI on the Mac
 
-The Atom CLI is a Homebrew package for macOS. It has four commands in Atom 0.1:
+The Atom CLI is a Homebrew package for macOS. Its main commands in Atom 0.1 are:
 
 | Command | Effect |
 | --- | --- |
@@ -143,6 +143,7 @@ The Atom CLI is a Homebrew package for macOS. It has four commands in Atom 0.1:
 | `atom setup` | Deploy the approved runtime and model, then start the runtime. |
 | `atom status` | Report Atom, Windows, GPU, and runtime state. |
 | `atom check` | Run a short inference test and report text length and latency. |
+| `atom --version` | Print the installed CLI version. |
 
 The CLI sends only the runtime and model IDs. Atom reads the approved URLs and SHA-256 values from its local registry. This prevents the Mac client from making Atom download an arbitrary executable or model.
 

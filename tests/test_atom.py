@@ -14,6 +14,11 @@ SPEC = importlib.util.spec_from_file_location("atom", MODULE)
 atom = importlib.util.module_from_spec(SPEC)
 assert SPEC.loader is not None
 SPEC.loader.exec_module(atom)
+CLIENT_MODULE = Path(__file__).resolve().parents[1] / "atom_client.py"
+CLIENT_SPEC = importlib.util.spec_from_file_location("atom_client", CLIENT_MODULE)
+atom_client = importlib.util.module_from_spec(CLIENT_SPEC)
+assert CLIENT_SPEC.loader is not None
+CLIENT_SPEC.loader.exec_module(atom_client)
 
 
 class AtomTestCase(unittest.TestCase):
@@ -95,6 +100,12 @@ class AtomTestCase(unittest.TestCase):
         self.token = body["token"]
         self.assertEqual(self.request("GET", "/health")[0], 200)
         self.assertEqual(self.request("POST", "/pair", json.dumps({"code": code, "name": "other"}), token=False)[0], 401)
+
+    def test_mac_client_exchanges_pairing_code(self):
+        code, _ = atom.create_pairing(self.workspace)
+        self.start_server()
+        token = atom_client.pair_node(f"http://127.0.0.1:{self.server.server_port}", "alex-mac", code)
+        self.assertTrue(atom.token_is_valid(atom.load_credentials(self.workspace), token))
 
     def test_revoke_client_invalidates_token(self):
         code, _ = atom.create_pairing(self.workspace)
