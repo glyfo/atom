@@ -19,9 +19,7 @@ irm https://raw.githubusercontent.com/glyfo/atom/main/install.ps1 -OutFile "$env
 atom start
 ```
 
-`atom start` downloads the required models and starts the node. Plan for about 17 GB of disk space.
-
-Use `atom status`, `atom doctor`, and `atom stop` to manage the node. Keep port `9077` on your private network.
+`atom start` installs the required models and starts two local services: llama.cpp for code, decisions, and extraction, and stable-diffusion.cpp for images and video. Plan for about 17 GB of disk space. Use `atom status`, `atom doctor`, and `atom stop` to manage the node. Keep port `9077` on your private network.
 
 ## Connect a Mac
 
