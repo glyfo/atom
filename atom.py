@@ -26,7 +26,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
-VERSION = "0.1.3"
+VERSION = "0.1.5"
 MAX_BODY = 1024 * 1024
 RUNTIME_TIMEOUT = 30
 PAIRING_TTL_SECONDS = 600
@@ -43,6 +43,13 @@ class AtomError(Exception):
     def __init__(self, message: str, status: int = 400, code: str = "invalid_request"):
         super().__init__(message)
         self.status, self.code = status, code
+
+
+def log_event(event: str, **fields: object) -> None:
+    """Write an operational event without exposing credentials or request data."""
+    details = " ".join(f"{key}={value}" for key, value in fields.items())
+    timestamp = time.strftime("%Y-%m-%d %H:%M:%S")
+    print(f"[{timestamp}] {event}" + (f" {details}" if details else ""), flush=True)
 
 
 def default_workspace() -> Path:
@@ -412,10 +419,35 @@ def command_line(pid: int) -> str | None:
     return None
 
 
+def process_executable(pid: int) -> str | None:
+    """Return the Windows executable path for a process owned by this user."""
+    if os.name != "nt":
+        return None
+    process = ctypes.windll.kernel32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+    if not process:
+        return None
+    try:
+        buffer = ctypes.create_unicode_buffer(32768)
+        size = ctypes.c_ulong(len(buffer))
+        if ctypes.windll.kernel32.QueryFullProcessImageNameW(process, 0, buffer, ctypes.byref(size)):
+            return buffer.value
+    finally:
+        ctypes.windll.kernel32.CloseHandle(process)
+    return None
+
+
+def same_path(left: str, right: str) -> bool:
+    return os.path.normcase(os.path.normpath(left)) == os.path.normcase(os.path.normpath(right))
+
+
 def is_owned_process(record: dict | None, pid: int) -> bool:
     if not record or record.get("pid") != pid or not record.get("marker") or not pid_alive(pid): return False
     line = command_line(pid)
-    return bool(line and record["marker"] in line)
+    if line and record["marker"].lower() in line.lower():
+        return True
+    executable = record.get("executable")
+    observed_executable = process_executable(pid)
+    return isinstance(executable, str) and bool(observed_executable) and same_path(executable, observed_executable)
 
 
 def start_managed_runtime(workspace: Path, config: dict, model: str) -> dict:
@@ -433,13 +465,16 @@ def start_managed_runtime(workspace: Path, config: dict, model: str) -> dict:
     log = (logs / "llama-server.log").open("ab")
     creation = subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0
     process = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT, creationflags=creation, cwd=str(workspace))
-    state["runtime_process"] = {"pid": process.pid, "marker": Path(executable).name, "managed": True, "model": model, "started_at": int(time.time())}; save_state(workspace, state)
+    state["runtime_process"] = {"pid": process.pid, "marker": Path(executable).name, "executable": str(Path(executable).resolve()), "managed": True, "model": model, "started_at": int(time.time())}; save_state(workspace, state)
     deadline = time.monotonic() + 20
     while time.monotonic() < deadline:
         if runtime_connected(config): return state["runtime_process"]
         if process.poll() is not None: break
         time.sleep(.25)
-    stop_managed_runtime(workspace)
+    try:
+        stop_managed_runtime(workspace)
+    except AtomError as error:
+        log_event("runtime cleanup skipped", reason=str(error))
     raise AtomError("Managed llama-server did not become ready", 503, "runtime_unavailable")
 
 
@@ -526,6 +561,7 @@ class AtomHandler(BaseHTTPRequestHandler):
             raise AtomError("code and name are required")
         with self.server.pairing_lock:
             token, client = consume_pairing(self.server.workspace, code, name, self.client_address[0])
+        log_event("client paired", client=client["name"], address=self.client_address[0])
         self._json(201, {"token": token, "client": client}, no_store=True)
     def _runtime(self, body: dict) -> None:
         action = body.get("action")
@@ -587,11 +623,10 @@ def mac_connection_urls(config: dict) -> list[str]:
 def server_message(config: dict, workspace: Path, pairing_code: str | None = None) -> str:
     host, port = str(config["host"]), int(config["port"])
     lines = [
-        f"Atom server {VERSION}",
-        "Status: ready",
+        f"Atom {VERSION} ready",
         f"Listening: http://{host}:{port}",
         "",
-        "Connect from the Mac:",
+        "Connect from your Mac:",
     ]
     urls = mac_connection_urls(config)
     if urls:
@@ -603,7 +638,7 @@ def server_message(config: dict, workspace: Path, pairing_code: str | None = Non
         lines.extend([f"Pairing code: {pairing_code}", "The code expires in 10 minutes and works once."])
     else:
         lines.append("Create a code: atom pair")
-    lines.extend(["On the Mac: atom connect", "Authentication: bearer token required"])
+    lines.append("On your Mac: atom connect")
     return "\n".join(lines)
 
 

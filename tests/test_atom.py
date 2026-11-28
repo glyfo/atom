@@ -84,18 +84,21 @@ class AtomTestCase(unittest.TestCase):
         config["port"] = 9077
         with patch.object(atom, "mac_connection_urls", return_value=["http://192.168.1.50:9077"]):
             message = atom.server_message(config, self.workspace)
-        self.assertIn("Atom server 0.1.3", message)
+        self.assertIn("Atom 0.1.5 ready", message)
         self.assertIn("Listening: http://0.0.0.0:9077", message)
         self.assertIn("http://192.168.1.50:9077", message)
         self.assertIn("Create a code: atom pair", message)
+        self.assertNotIn("Authentication:", message)
         self.assertNotIn("Glyfo", message)
 
     def test_pairing_issues_one_client_token(self):
         code, _ = atom.create_pairing(self.workspace)
-        status, body = self.request("POST", "/pair", json.dumps({"code": code, "name": "alex-mac"}), token=False)
+        with patch.object(atom, "log_event") as log:
+            status, body = self.request("POST", "/pair", json.dumps({"code": code, "name": "alex-mac"}), token=False)
         self.assertEqual(status, 201)
         self.assertGreaterEqual(len(body["token"]), 24)
         self.assertEqual(body["client"]["name"], "alex-mac")
+        log.assert_called_once_with("client paired", client="alex-mac", address="127.0.0.1")
         self.assertEqual(self.request("GET", "/health", token=False)[0], 401)
         self.token = body["token"]
         self.assertEqual(self.request("GET", "/health")[0], 200)
@@ -215,6 +218,25 @@ class AtomTestCase(unittest.TestCase):
             self.assertTrue(atom.is_owned_process(record, 77))
         with patch.object(atom, "pid_alive", return_value=True), patch.object(atom, "command_line", return_value="unrelated.exe"):
             self.assertFalse(atom.is_owned_process(record, 77))
+
+    def test_process_ownership_uses_executable_identity(self):
+        record = {"pid": 77, "marker": "llama-server.exe", "executable": r"C:\\Atom\\llama-server.exe"}
+        with patch.object(atom, "pid_alive", return_value=True), patch.object(atom, "command_line", return_value=None), patch.object(atom, "process_executable", return_value=r"C:\\Atom\\llama-server.exe"):
+            self.assertTrue(atom.is_owned_process(record, 77))
+
+    def test_runtime_start_keeps_readiness_error_when_cleanup_fails(self):
+        state = atom.load_state(self.workspace)
+        state["models"]["lfm3-1.7b"] = {"path": str(self.workspace / "model.gguf"), "managed": True}
+        (self.workspace / "model.gguf").write_bytes(b"model")
+        atom.save_state(self.workspace, state)
+
+        class Process:
+            pid = 77
+            def poll(self): return None
+
+        with patch.object(atom, "find_llama_server", return_value=r"C:\\Atom\\llama-server.exe"), patch.object(atom.subprocess, "Popen", return_value=Process()), patch.object(atom, "runtime_connected", return_value=False), patch.object(atom.time, "monotonic", side_effect=[0, 21]), patch.object(atom, "stop_managed_runtime", side_effect=atom.AtomError("Cannot verify runtime process ownership")):
+            with self.assertRaisesRegex(atom.AtomError, "did not become ready"):
+                atom.start_managed_runtime(self.workspace, atom.load_config(self.workspace), "lfm3-1.7b")
 
     def test_installer_safety_and_documented_test_command(self):
         installer = (Path(__file__).resolve().parents[1] / "install.ps1").read_text()

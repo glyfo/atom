@@ -48,26 +48,31 @@ Start the Atom server:
 atom serve
 ```
 
-Atom prints the Windows IPv4 address and a pairing code, for example `http://192.168.1.50:9077` and `N7KDP-4XMZ`. Keep this PowerShell window open. The pairing code expires after 10 minutes and works once. Atom has no runtime or model at this point.
+Atom prints the Windows IPv4 address and a pairing code, for example `http://192.168.1.50:9077` and `N7KDP-4XMZ`. Keep this PowerShell window open. The pairing code expires after 10 minutes and works once. When a Mac pairs, Atom prints a timestamped `client paired` event with its name and IP address. It never prints the pairing token. Atom has no runtime or model at this point.
 
 ## Update an existing Windows node
 
-Run the installer again to update Atom:
+Stop Atom first, then run the installer again:
+
+```powershell
+atom stop
+```
+
+If you started Atom with `atom serve`, press `Ctrl+C` instead. Then run:
 
 ```powershell
 irm https://raw.githubusercontent.com/glyfo/atom/main/install.ps1 -OutFile "$env:TEMP\atom-install.ps1"; & "$env:TEMP\atom-install.ps1"
 ```
 
-You do not need to delete Atom, its runtime, its models, or its credentials. The installer updates `atom.py`, changes the former default port `8090` to `9077`, and changes the former loopback host to `0.0.0.0`. It adds missing approved runtime and model entries. It keeps a port, host, or registry entry that you changed yourself.
+You do not need to delete Atom, its runtime, its models, its credentials, or its configuration. The installer replaces `atom.py`, changes the former default port `8090` to `9077`, and changes the former loopback host to `0.0.0.0`. It adds missing approved runtime and model entries. It keeps a port, host, or registry entry that you changed yourself.
 
-Restart Atom after the installer finishes. If you started the server with `atom start`, run:
+Start Atom after the installer finishes:
 
 ```powershell
-atom stop
 atom start
 ```
 
-If you started the server with `atom serve`, press `Ctrl+C`, then run `atom serve` again. The new program cannot replace a Python process that is already running.
+If you use foreground mode, run `atom serve` again. The new program cannot replace a Python process that is already running.
 
 ## Prepare the node from the Mac
 
