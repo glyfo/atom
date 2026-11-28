@@ -7,7 +7,7 @@ import tempfile
 import threading
 import unittest
 import zipfile
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
@@ -86,7 +86,7 @@ class AtomTestCase(unittest.TestCase):
         config["port"] = 9077
         with patch.object(atom, "mac_connection_urls", return_value=["http://192.168.1.50:9077"]):
             message = atom.server_message(config, self.workspace)
-        self.assertIn("Atom 0.1.8 ready", message)
+        self.assertIn("Atom 0.1.9 ready", message)
         self.assertIn("Listening: http://0.0.0.0:9077", message)
         self.assertIn("http://192.168.1.50:9077", message)
         self.assertIn("Create a code: atom pair", message)
@@ -133,11 +133,17 @@ class AtomTestCase(unittest.TestCase):
                     return {"output": {"text": "pong"}}
                 return {}
 
-        result = atom_client.setup(Client(), "llama.cpp", "lfm3-1.7b")
+        progress = io.StringIO()
+        with redirect_stderr(progress):
+            result = atom_client.setup(Client(), "llama.cpp", "lfm3-1.7b")
         self.assertEqual(result["setup"]["runtime"], "available: llama.cpp")
         self.assertEqual(result["setup"]["model"], "available: lfm3-1.7b")
         self.assertEqual(result["setup"]["llama_server"], "already running")
+        self.assertEqual(result["setup"]["local_api"], "verified")
         self.assertEqual(result["validation"]["result"], "passed")
+        self.assertIn("checking Atom server", progress.getvalue())
+        self.assertIn("verifying local llama-server serves", progress.getvalue())
+        self.assertIn("inference check through Atom", progress.getvalue())
 
 
     def test_revoke_client_invalidates_token(self):

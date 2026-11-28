@@ -17,7 +17,7 @@ from typing import Any, Optional, Tuple
 DEFAULT_PORT = 9077
 DEFAULT_RUNTIME = "llama.cpp"
 DEFAULT_MODEL = "lfm3-1.7b"
-CLIENT_VERSION = "0.1.5"
+CLIENT_VERSION = "0.1.6"
 
 
 class AtomClientError(Exception):
@@ -152,19 +152,24 @@ def wait_for_job(client: AtomClient, job_id: str) -> dict[str, Any]:
 
 
 def setup(client: AtomClient, runtime: str, model: str) -> dict[str, Any]:
+    print("atom: checking Atom server", file=sys.stderr)
     client.require("GET", "/health")
     available: dict[str, str] = {}
     for kind, target in (("runtime", runtime), ("model", model)):
+        print(f"atom: ensuring {kind} is available: {target}", file=sys.stderr)
         job = client.require("POST", "/deploy", {"type": kind, "target": target})
         wait_for_job(client, str(job["job_id"]))
         available[kind] = target
+    print(f"atom: verifying local llama-server serves: {model}", file=sys.stderr)
     runtime_status = client.require("POST", "/runtime", {"action": "start", "model": model})
+    print("atom: sending an inference check through Atom to local llama-server", file=sys.stderr)
     validation = check(client, model)
     return {
         "setup": {
             "runtime": f"available: {available['runtime']}",
             "model": f"available: {available['model']}",
             "llama_server": "already running" if runtime_status.get("runtime", {}).get("reused") else "started",
+            "local_api": "verified",
         },
         "validation": validation,
     }

@@ -26,7 +26,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
-VERSION = "0.1.8"
+VERSION = "0.1.9"
 MAX_BODY = 1024 * 1024
 RUNTIME_TIMEOUT = 30
 PAIRING_TTL_SECONDS = 600
@@ -342,6 +342,7 @@ class DeploymentManager:
 
     def _run(self, job_id: str, kind: str, target: str, definition: dict) -> None:
         self._update(job_id, status="running", started_at=int(time.time()))
+        log_event("deployment started", type=kind, target=target)
         try:
             if kind == "runtime":
                 found = find_llama_server(self.config, self.workspace)
@@ -352,8 +353,10 @@ class DeploymentManager:
             else:
                 self._download_model(target, definition)
             self._update(job_id, status="completed", completed_at=int(time.time()))
+            log_event("deployment completed", type=kind, target=target)
         except Exception as error:
             self._update(job_id, status="failed", completed_at=int(time.time()), error=str(error))
+            log_event("deployment failed", type=kind, target=target, reason=str(error))
 
     def _download(self, definition: dict, target: Path) -> Path:
         url, expected = definition.get("url"), definition.get("sha256")
@@ -457,10 +460,11 @@ def start_managed_runtime(workspace: Path, config: dict, model: str) -> dict:
         if active.get("model") != model:
             raise AtomError(f"Managed llama-server is already serving model: {active.get('model', 'unknown')}", 409, "runtime_busy")
         if runtime_connected(config):
+            log_event("llama-server API verified", model=model, action="reused")
             return {**active, "reused": True}
         try:
             stop_managed_runtime(workspace)
-            log_event("restarting unhealthy managed runtime", model=model)
+            log_event("llama-server API unavailable", model=model, action="restarting")
         except AtomError as error:
             raise AtomError(f"Managed llama-server is running but its API is not ready, and Atom could not restart it: {error}. See logs/llama-server.log.", 503, "runtime_unavailable") from error
     registered = state.get("models", {}).get(model)
@@ -473,17 +477,24 @@ def start_managed_runtime(workspace: Path, config: dict, model: str) -> dict:
     logs = workspace / "logs"; logs.mkdir(exist_ok=True)
     log = (logs / "llama-server.log").open("ab")
     creation = subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0
-    process = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT, creationflags=creation, cwd=str(workspace))
+    log_event("starting llama-server", model=model, endpoint=config["runtime"]["endpoint"])
+    try:
+        process = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT, creationflags=creation, cwd=str(workspace))
+    finally:
+        log.close()
     state["runtime_process"] = {"pid": process.pid, "marker": Path(executable).name, "executable": str(Path(executable).resolve()), "managed": True, "model": model, "started_at": int(time.time())}; save_state(workspace, state)
     deadline = time.monotonic() + 20
     while time.monotonic() < deadline:
-        if runtime_connected(config): return state["runtime_process"]
+        if runtime_connected(config):
+            log_event("llama-server API verified", model=model, action="started")
+            return state["runtime_process"]
         if process.poll() is not None: break
         time.sleep(.25)
     try:
         stop_managed_runtime(workspace)
     except AtomError as error:
         log_event("runtime cleanup skipped", reason=str(error))
+    log_event("llama-server API did not become ready", model=model, log=str(workspace / "logs" / "llama-server.log"))
     raise AtomError("Managed llama-server did not become ready", 503, "runtime_unavailable")
 
 
@@ -588,10 +599,12 @@ class AtomHandler(BaseHTTPRequestHandler):
             raise AtomError("Model is not installed or available from llama-server", 404, "model_not_found")
         payload = {"model": model, "messages": [{"role": "user", "content": input_value["prompt"]}], "stream": False}
         if isinstance(input_value.get("max_tokens"), int) and 1 <= input_value["max_tokens"] <= 8192: payload["max_tokens"] = input_value["max_tokens"]
+        log_event("llama-server inference requested", model=model)
         status, response = runtime_request(self.server.config, "POST", "/v1/chat/completions", payload)
         if status >= 400: self._json(status, response); return
         try: text = response["choices"][0]["message"]["content"]
         except (KeyError, IndexError, TypeError): raise AtomError("Runtime returned an invalid completion", 502, "runtime_response_invalid")
+        log_event("llama-server inference completed", model=model)
         self._json(200, {"model": model, "output": {"text": text}, "status": "completed", "metadata": {"runtime": response}})
 
 
