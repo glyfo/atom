@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Atom v0.1.2, a user-scope llama.cpp management and inference server."""
+"""Atom local inference services and network API."""
 from __future__ import annotations
 
 import argparse
@@ -27,8 +27,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
-VERSION = "0.2.0"
-MAX_BODY = 1024 * 1024
+VERSION = "0.3.0"
+MAX_BODY = 32 * 1024 * 1024
 RUNTIME_TIMEOUT = 30
 PAIRING_TTL_SECONDS = 600
 PAIRING_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
@@ -37,6 +37,7 @@ DEFAULT_CONFIG = {
     "runtime": {"type": "llama.cpp", "executable": "auto", "endpoint": "http://127.0.0.1:8080", "managed": False},
     "image": {"default_profile": "z-image-turbo-q4", "endpoint": "http://127.0.0.1:7861", "profiles": {}},
     "gpu": {"enabled": True, "max_active_runtimes": 1},
+    "models": {"agent": "lfm3-1.7b", "code": "lfm3-1.7b", "decision": ["d1-3b"], "extraction": "nuextract-2.0-2b"},
     "deployments": {"runtimes": {}, "models": {}},
 }
 
@@ -223,14 +224,18 @@ def find_llama_server(config: dict, workspace: Path) -> str | None:
     candidate = config["runtime"].get("executable", "auto")
     if candidate != "auto" and Path(candidate).is_file():
         return str(Path(candidate))
+    runtime_definition = config.get("deployments", {}).get("runtimes", {}).get("llama.cpp", {})
+    version = runtime_definition.get("version") if isinstance(runtime_definition, dict) else None
+    if isinstance(version, str):
+        pinned = workspace / "runtimes" / version
+        for executable in pinned.rglob("llama-server.exe") if pinned.exists() else ():
+            return str(executable)
+        for executable in pinned.rglob("llama-server") if pinned.exists() else ():
+            return str(executable)
     registered = load_state(workspace).get("runtime", {}) or {}
     path = registered.get("executable")
-    if path and Path(path).is_file():
+    if path and Path(path).is_file() and (not version or registered.get("version") == version):
         return path
-    for name in ("llama-server.exe", "llama-server"):
-        located = shutil.which(name)
-        if located:
-            return located
     return None
 
 
@@ -239,7 +244,7 @@ def runtime_request(config: dict, method: str, path: str, payload: dict | None =
     data = json.dumps(payload).encode("utf-8") if payload is not None else None
     request = urllib.request.Request(endpoint, data=data, method=method, headers={"Content-Type": "application/json"} if data else {})
     try:
-        with urllib.request.urlopen(request, timeout=RUNTIME_TIMEOUT) as response:
+        with urllib.request.urlopen(request, timeout=300 if path in ("/v1/chat/completions", "/v1/systemone") else RUNTIME_TIMEOUT) as response:
             body = response.read(MAX_BODY + 1)
             if len(body) > MAX_BODY:
                 raise AtomError("Runtime response exceeds limit", 502, "runtime_response_too_large")
@@ -320,20 +325,35 @@ def image_probe(config: dict) -> dict[str, Any]:
 
 def start_image_runtime(workspace: Path, config: dict, components: dict[str, Path]) -> dict:
     probe = image_probe(config)
-    if probe["model_api"] and probe["models"]:
-        return {"reused": True, "probe": probe}
     state = load_state(workspace)
+    active = state.get("image_process") if isinstance(state.get("image_process"), dict) else None
+    desired_profile = config["image"]["default_profile"]
+    if probe["model_api"] and probe["models"] and active and active.get("profile") == desired_profile:
+        return {"reused": True, "probe": probe}
+    if probe["model_api"] and probe["models"] and active and active.get("profile") != desired_profile:
+        pid = active.get("pid")
+        expected = (state.get("image_runtime") or {}).get("executable")
+        if not isinstance(pid, int) or not is_owned_process(active, pid, expected):
+            raise AtomError("An image server with a different model profile is already running and Atom cannot safely replace it", 409, "image_profile_busy")
+        if os.name == "nt": subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True)
+        else: os.kill(pid, signal.SIGTERM)
+        state["image_process"] = None; save_state(workspace, state)
+    elif probe["model_api"] and probe["models"] and not active:
+        raise AtomError("An unmanaged image server is already using the image endpoint; Atom cannot confirm which profile it loaded", 409, "image_profile_busy")
     runtime = state.get("image_runtime") or {}
     executable = runtime.get("executable")
     if not executable or not Path(executable).is_file():
         raise AtomError("sd-server.exe is not installed", 503, "image_runtime_unavailable")
     endpoint = urllib.parse.urlparse(config["image"]["endpoint"])
-    command = [executable, "--diffusion-model", str(components["diffusion_model"]), "--vae", str(components["vae"]), "--llm", str(components["llm"]), "--listen-ip", "127.0.0.1", "--listen-port", str(endpoint.port or 7861), "--cfg-scale", "1.0", "--steps", "8", "--offload-to-cpu", "--diffusion-fa"]
+    command = [executable, "--diffusion-model", str(components["diffusion_model"]), "--vae", str(components["vae"]), "--listen-ip", "127.0.0.1", "--listen-port", str(endpoint.port or 7861), "--cfg-scale", "1.0", "--steps", "4", "--clip-on-cpu", "--diffusion-fa"]
+    if "clip_l" in components: command.extend(["--clip_l", str(components["clip_l"])])
+    if "t5xxl" in components: command.extend(["--t5xxl", str(components["t5xxl"])])
+    if "llm" in components: command.extend(["--llm", str(components["llm"])])
     log_path = workspace / "logs" / "stable-diffusion.log"; log_path.parent.mkdir(exist_ok=True)
     with log_path.open("ab") as log:
         flags = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0) | getattr(subprocess, "DETACHED_PROCESS", 0) if os.name == "nt" else 0
         process = subprocess.Popen(command, cwd=str(workspace), stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, creationflags=flags)
-    state["image_process"] = {"pid": process.pid, "marker": Path(executable).name, "executable": str(Path(executable).resolve()), "profile": config["image"]["default_profile"], "log": "logs/stable-diffusion.log", "started_at": int(time.time())}; save_state(workspace, state)
+    state["image_process"] = {"pid": process.pid, "marker": Path(executable).name, "executable": str(Path(executable).resolve()), "profile": desired_profile, "log": "logs/stable-diffusion.log", "started_at": int(time.time())}; save_state(workspace, state)
     deadline = time.monotonic() + 180
     while time.monotonic() < deadline:
         probe = image_probe(config)
@@ -431,7 +451,7 @@ class DeploymentManager:
             if kind == "runtime":
                 found = find_llama_server(self.config, self.workspace)
                 if found:
-                    state = load_state(self.workspace); state["runtime"] = {"executable": found, "managed": False}; save_state(self.workspace, state)
+                    state = load_state(self.workspace); state["runtime"] = {"executable": found, "managed": bool(definition.get("version")), "version": definition.get("version")}; save_state(self.workspace, state)
                 else:
                     self._download_runtime(definition)
             else:
@@ -469,8 +489,9 @@ class DeploymentManager:
         if destination.exists() and verify_checksum(destination, definition["sha256"]):
             pass
         else:
-            if shutil.disk_usage(models).free < 2 * 1024 * 1024 * 1024:
-                raise AtomError("Less than 2 GB of free storage", 507, "insufficient_storage")
+            required = int(definition.get("size", 0)) + 128 * 1024 * 1024
+            if shutil.disk_usage(models).free < required:
+                raise AtomError(f"Not enough free storage for {target}; required: {required // (1024 * 1024)} MB including temporary download space", 507, "insufficient_storage")
             self._download(definition, destination)
         if definition.get("validation") == "gguf" and not valid_model_file(destination):
             raise AtomError("Downloaded model failed GGUF validation", 502, "artifact_invalid")
@@ -485,7 +506,7 @@ class DeploymentManager:
         executable = next(runtime_dir.rglob("llama-server.exe"), None)
         if executable is None:
             raise AtomError("Runtime archive contains no llama-server.exe", 502, "artifact_invalid")
-        state = load_state(self.workspace); state["runtime"] = {"executable": str(executable), "managed": True}; save_state(self.workspace, state)
+        state = load_state(self.workspace); state["runtime"] = {"executable": str(executable), "managed": True, "version": definition.get("version")}; save_state(self.workspace, state)
 
     def deploy_image_stack(self) -> dict[str, Path]:
         image = self.config.get("image", {})
@@ -511,8 +532,9 @@ class DeploymentManager:
             if definition.get("validation") == "gguf" and not valid_model_file(destination):
                 raise AtomError(f"Image component is not valid GGUF: {slot}", 502, "artifact_invalid")
             found[slot] = destination
-        if set(found) != {"diffusion_model", "llm", "vae"}:
-            raise AtomError("Image profile must contain diffusion_model, llm, and vae", 500, "image_registry_error")
+        expected = {"diffusion_model", "clip_l", "t5xxl", "vae"} if profile.get("engine") == "flux" else {"diffusion_model", "llm", "vae"}
+        if set(found) != expected:
+            raise AtomError(f"Image profile components must be: {', '.join(sorted(expected))}", 500, "image_registry_error")
         return found
 
     def _download_image_runtime(self, definition: dict) -> Path:
@@ -641,19 +663,27 @@ def start_managed_runtime(workspace: Path, config: dict, model: str) -> dict:
             save_state(workspace, state)
             log_event("stale runtime record ignored", pid=active.get("pid"), model=active.get("model"), reason="local port is closed")
         else:
-            if active.get("model") != model:
-                raise AtomError(f"Managed llama-server is already serving model: {active.get('model', 'unknown')}", 409, "runtime_busy")
             try:
                 stop_managed_runtime(workspace)
-                log_event("llama-server API unavailable", model=model, action="restarting")
+                reason = "model switch" if active.get("model") != model else "unhealthy API"
+                log_event("llama-server restarting", model=model, reason=reason)
             except AtomError as error:
                 log_event("llama-server restart blocked", model=model, pid=active.get("pid"), reason=str(error))
-                raise AtomError(f"llama-server listens on {probe['endpoint']} but did not pass its health check, and Atom could not restart it: {error}. See logs/llama-server.log.", 503, "runtime_unavailable") from error
+                raise AtomError(f"llama-server listens on {probe['endpoint']} but Atom could not safely switch or restart it: {error}. See logs/llama-server.log.", 503, "runtime_unavailable") from error
     registered = state.get("models", {}).get(model)
     executable = find_llama_server(config, workspace)
     if not registered or not Path(registered.get("path", "")).is_file(): raise AtomError("Model is not installed", 404, "model_not_found")
     if not executable: raise AtomError("llama-server is not installed", 503, "runtime_unavailable")
     command = [executable, "-m", registered["path"], "--host", "127.0.0.1", "--port", "8080", "--no-webui", "--name", model]
+    definition = config.get("deployments", {}).get("models", {}).get(model, {})
+    mmproj_name = definition.get("mmproj_model") if isinstance(definition, dict) else None
+    if isinstance(mmproj_name, str):
+        mmproj = load_state(workspace).get("models", {}).get(mmproj_name, {})
+        if not Path(str(mmproj.get("path", ""))).is_file():
+            raise AtomError(f"Required model component is not installed: {mmproj_name}", 503, "model_component_missing")
+        command.extend(["--mmproj", str(mmproj["path"])])
+    if model == "d1-omni-600m":
+        command.extend(["--batch-size", "4096", "--ubatch-size", "4096"])
     if config.get("gpu", {}).get("enabled"):
         command.extend(["--n-gpu-layers", "99"])
     logs = workspace / "logs"; logs.mkdir(exist_ok=True)
@@ -665,7 +695,7 @@ def start_managed_runtime(workspace: Path, config: dict, model: str) -> dict:
     finally:
         log.close()
     state["runtime_process"] = {"pid": process.pid, "marker": Path(executable).name, "executable": str(Path(executable).resolve()), "managed": True, "model": model, "started_at": int(time.time())}; save_state(workspace, state)
-    deadline = time.monotonic() + 20
+    deadline = time.monotonic() + 90
     while time.monotonic() < deadline:
         probe = runtime_probe(config)
         if runtime_ready_for_model(probe, model):
@@ -701,7 +731,7 @@ class AtomHTTPServer(ThreadingHTTPServer):
     daemon_threads = True
     def __init__(self, address: tuple[str, int], workspace: Path):
         self.workspace = workspace; self.config = load_config(workspace); self.credentials = load_credentials(workspace)
-        self.pairing_lock = threading.Lock()
+        self.pairing_lock = threading.Lock(); self.inference_lock = threading.Lock()
         self.deployments = DeploymentManager(workspace, self.config)
         super().__init__(address, AtomHandler)
 
@@ -739,6 +769,8 @@ class AtomHandler(BaseHTTPRequestHandler):
             elif self.path == "/ready": self._json(200, {"bootstrap": load_state(self.server.workspace).get("bootstrap", {"status": "not_started"})})
             elif self.path == "/image/status": self._json(200, image_probe(self.server.config))
             elif self.path == "/models": self._models()
+            elif self.path == "/capabilities": self._capabilities()
+            elif self.path == "/v1/models": self._models_openai()
             elif self.path.startswith("/jobs/"):
                 job = load_state(self.server.workspace).get("jobs", {}).get(self.path[6:])
                 if not job: raise AtomError("Job not found", 404, "job_not_found")
@@ -751,7 +783,13 @@ class AtomHandler(BaseHTTPRequestHandler):
             status, response = runtime_request(self.server.config, "GET", "/v1/models")
             if status < 300: external = response.get("data", [])
         except AtomError: pass
-        self._json(200, {"installed": [{"id": key, **value} for key, value in state.get("models", {}).items()], "available": external, "external": bool(external)})
+        catalog = self.server.config.get("deployments", {}).get("models", {})
+        self._json(200, {"installed": [{"id": key, **value} for key, value in state.get("models", {}).items()], "available": external, "external": bool(external), "catalog": [{"id": key, "role": value.get("role", "text"), "version": value.get("version"), "installed": key in state.get("models", {}), "mmproj_model": value.get("mmproj_model")} for key, value in catalog.items() if isinstance(value, dict) and value.get("role") != "artifact"]})
+    def _capabilities(self) -> None:
+        self._json(200, {"provider": "atom", "api_compatibility": "OpenAI chat completions plus Atom decision, extraction, and image endpoints", "endpoints": {"agent": "POST /v1/chat/completions", "decision": "POST /decide", "extraction": "POST /extract", "image": "POST /image"}, "models": {"agent": self.server.config.get("models", {}).get("agent", self.server.config.get("default_model")), "decision": self.server.config.get("models", {}).get("decision", []), "extraction": self.server.config.get("models", {}).get("extraction")}, "decision_protocol": "System One via llama.cpp /v1/systemone", "image_profile": self.server.config.get("image", {}).get("default_profile")})
+    def _models_openai(self) -> None:
+        models = self.server.config.get("deployments", {}).get("models", {})
+        self._json(200, {"object": "list", "data": [{"id": key, "object": "model", "owned_by": "atom", "role": value.get("role", "text")} for key, value in models.items() if isinstance(value, dict) and value.get("role") != "artifact"]})
     def do_POST(self) -> None:
         try:
             body = self._body()
@@ -763,6 +801,9 @@ class AtomHandler(BaseHTTPRequestHandler):
                 job = self.server.deployments.start(body.get("type"), body.get("target")); self._json(202, {"job_id": job["id"], "status": job["status"]})
             elif self.path == "/runtime": self._runtime(body)
             elif self.path == "/run": self._run(body)
+            elif self.path == "/v1/chat/completions": self._openai_chat(body)
+            elif self.path == "/decide": self._decide(body)
+            elif self.path == "/extract": self._extract(body)
             elif self.path == "/image": self._image(body)
             else: raise AtomError("Endpoint not found", 404, "not_found")
         except AtomError as error: self._error(error)
@@ -780,8 +821,13 @@ class AtomHandler(BaseHTTPRequestHandler):
         elif action == "stop": self._json(200, {"status": "stopped", "stopped": stop_managed_runtime(self.server.workspace)})
         else: raise AtomError("action must be start or stop")
     def _run(self, body: dict) -> None:
-        model, input_value = body.get("model"), body.get("input")
-        if not isinstance(model, str) or not isinstance(input_value, dict) or not isinstance(input_value.get("prompt"), str): raise AtomError("model and input.prompt are required")
+        model, input_value = body.get("model", self.server.config.get("models", {}).get("code", self.server.config["default_model"])), body.get("input")
+        if not isinstance(model, str) or not isinstance(input_value, dict) or not isinstance(input_value.get("prompt"), str): raise AtomError("input.prompt is required")
+        if model in self.server.config.get("deployments", {}).get("models", {}):
+            with self.server.inference_lock:
+                self._load_registered_model(model)
+                self._run_loaded(model, input_value)
+            return
         if not runtime_connected(self.server.config): raise AtomError("llama-server is unavailable", 503, "runtime_unavailable")
         installed = load_state(self.server.workspace).get("models", {})
         status, models = runtime_request(self.server.config, "GET", "/v1/models")
@@ -797,6 +843,93 @@ class AtomHandler(BaseHTTPRequestHandler):
         except (KeyError, IndexError, TypeError): raise AtomError("Runtime returned an invalid completion", 502, "runtime_response_invalid")
         log_event("llama-server inference completed", model=model)
         self._json(200, {"model": model, "output": {"text": text}, "status": "completed", "metadata": {"runtime": response}})
+    def _openai_chat(self, body: dict) -> None:
+        model = body.get("model", self.server.config.get("models", {}).get("code", self.server.config["default_model"]))
+        messages = body.get("messages")
+        if not isinstance(model, str) or not isinstance(messages, list) or not messages:
+            raise AtomError("model and nonempty messages are required")
+        prompt_parts = []
+        for message in messages:
+            if not isinstance(message, dict) or not isinstance(message.get("content"), str):
+                raise AtomError("messages must contain text content")
+            prompt_parts.append(f"{message.get('role', 'user')}: {message['content']}")
+        prompt = "\n".join(prompt_parts)
+        if not prompt.strip():
+            raise AtomError("messages must contain nonempty text content")
+        with self.server.inference_lock:
+            self._load_registered_model(model)
+            text = self._infer_loaded(model, {"prompt": prompt, "max_tokens": body.get("max_tokens", 1024)})
+        self._json(200, {"id": "chatcmpl-" + uuid.uuid4().hex[:16], "object": "chat.completion", "created": int(time.time()), "model": model, "choices": [{"index": 0, "message": {"role": "assistant", "content": text}, "finish_reason": "stop"}], "usage": {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}})
+    def _load_registered_model(self, model: str) -> None:
+        config = self.server.config
+        definition = config.get("deployments", {}).get("models", {}).get(model)
+        if not isinstance(definition, dict) or definition.get("role") == "artifact":
+            raise AtomError(f"Model is not available for inference: {model}", 404, "model_not_found")
+        manager = self.server.deployments
+        state = load_state(self.server.workspace)
+        names = [definition.get("mmproj_model"), model]
+        for name in names:
+            if not isinstance(name, str):
+                continue
+            installed = load_state(self.server.workspace).get("models", {}).get(name, {})
+            path = Path(str(installed.get("path", "")))
+            registered = config.get("deployments", {}).get("models", {}).get(name, {})
+            if not path.is_file() or not verify_checksum(path, str(registered.get("sha256", ""))):
+                job = manager.start("model", name)
+                wait_for_deployment(self.server.workspace, str(job["id"]))
+        start_managed_runtime(self.server.workspace, config, model)
+    def _run_loaded(self, model: str, input_value: dict) -> None:
+        text = self._infer_loaded(model, input_value)
+        self._json(200, {"model": model, "output": {"text": text}, "status": "completed"})
+    def _infer_loaded(self, model: str, input_value: dict) -> str:
+        prompt = input_value.get("prompt")
+        if not isinstance(prompt, str) or not prompt.strip():
+            raise AtomError("input.prompt is required")
+        payload = {"model": model, "messages": [{"role": "user", "content": prompt}], "stream": False}
+        if isinstance(input_value.get("max_tokens"), int) and 1 <= input_value["max_tokens"] <= 8192:
+            payload["max_tokens"] = input_value["max_tokens"]
+        if isinstance(input_value.get("temperature"), (int, float)):
+            payload["temperature"] = max(0.0, min(2.0, float(input_value["temperature"])))
+        status, response = runtime_request(self.server.config, "POST", "/v1/chat/completions", payload)
+        if status >= 400:
+            raise AtomError(f"Model inference failed: {response}", 502, "runtime_inference_failed")
+        try:
+            return str(response["choices"][0]["message"]["content"])
+        except (KeyError, IndexError, TypeError):
+            raise AtomError("Runtime returned an invalid completion", 502, "runtime_response_invalid")
+    def _decide(self, body: dict) -> None:
+        model = body.get("model", self.server.config.get("models", {}).get("decision", ["d1-3b"])[0])
+        if not isinstance(model, str) or model not in self.server.config.get("models", {}).get("decision", []):
+            raise AtomError("model must be one of the registered decision models", 400, "invalid_model")
+        if "questions" not in body or not isinstance(body.get("questions"), dict) or not body["questions"]:
+            raise AtomError("questions must be a nonempty object with typed System One questions")
+        payload = {key: value for key, value in body.items() if key in ("state", "questions", "images", "files")}
+        if "state" not in payload:
+            payload["state"] = None
+        with self.server.inference_lock:
+            self._load_registered_model(model)
+            status, response = runtime_request(self.server.config, "POST", "/v1/systemone", payload)
+        if status >= 400:
+            self._json(status, response); return
+        self._json(200, {"model": model, "status": "completed", "decisions": response})
+    def _extract(self, body: dict) -> None:
+        document, template = body.get("document"), body.get("template")
+        model = body.get("model", self.server.config.get("models", {}).get("extraction"))
+        if not isinstance(document, str) or not document.strip() or len(document) > 100000:
+            raise AtomError("document must contain 1 to 100000 characters")
+        if not isinstance(template, dict) or not template:
+            raise AtomError("template must be a nonempty JSON object describing the fields to extract")
+        if model != self.server.config.get("models", {}).get("extraction"):
+            raise AtomError("model must be the configured NuExtract profile", 400, "invalid_model")
+        prompt = "# Template:\n" + json.dumps(template, ensure_ascii=False, indent=2) + "\n" + document.strip()
+        with self.server.inference_lock:
+            self._load_registered_model(model)
+            text = self._infer_loaded(model, {"prompt": prompt, "max_tokens": 2048, "temperature": 0.0})
+        try:
+            extracted = json.loads(text)
+        except json.JSONDecodeError:
+            self._json(200, {"model": model, "status": "completed_with_parse_warning", "output": {"raw_text": text}}); return
+        self._json(200, {"model": model, "status": "completed", "output": {"data": extracted}})
     def _image(self, body: dict) -> None:
         prompt = body.get("prompt")
         width, height, steps = body.get("width", 1024), body.get("height", 1024), body.get("steps", 8)
@@ -955,13 +1088,16 @@ def cli_status(workspace: Path) -> int:
     config = load_config(workspace); state = load_state(workspace)
     probe = runtime_probe(config)
     model = str(config["default_model"])
-    llama_status = "ready" if runtime_ready_for_model(probe, model) else ("unhealthy" if probe["port_open"] else "stopped")
+    active_runtime = state.get("runtime_process") if isinstance(state.get("runtime_process"), dict) else {}
+    active_model = active_runtime.get("model")
+    llama_status = "ready" if probe["port_open"] and probe["health"] and probe["models"] else ("unhealthy" if probe["port_open"] else "stopped")
     image = image_probe(config)
     image["status"] = "ready" if image["model_api"] and image["models"] else ("unhealthy" if image["port_open"] else "stopped")
     image["profile"] = config["image"]["default_profile"]
     report = {
         "atom": {"status": "running" if server_running(config) else "stopped", "listening": f"http://{config['host']}:{config['port']}", "mac_connection_urls": mac_connection_urls(config)},
-        "llama_server": {"status": llama_status, "endpoint": probe["endpoint"], "port_open": probe["port_open"], "health": probe["health"], "model_api": probe["models"], "models": probe["model_ids"], "default_model": model},
+        "llama_server": {"status": llama_status, "endpoint": probe["endpoint"], "port_open": probe["port_open"], "health": probe["health"], "model_api": probe["models"], "models": probe["model_ids"], "active_model": active_model, "default_model": model},
+        "capabilities": {"agent": config.get("models", {}).get("agent", model), "decision": config.get("models", {}).get("decision", []), "extraction": config.get("models", {}).get("extraction"), "image_profile": config.get("image", {}).get("default_profile")},
         "bootstrap": state.get("bootstrap", {"status": "not_started"}),
         "image_server": image,
     }

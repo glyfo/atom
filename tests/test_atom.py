@@ -86,7 +86,7 @@ class AtomTestCase(unittest.TestCase):
         config["port"] = 9077
         with patch.object(atom, "mac_connection_urls", return_value=["http://192.168.1.50:9077"]):
             message = atom.server_message(config, self.workspace)
-        self.assertIn("Atom 0.2.0 ready", message)
+        self.assertIn("Atom 0.3.0 ready", message)
         self.assertIn("Listening: http://0.0.0.0:9077", message)
         self.assertIn("http://192.168.1.50:9077", message)
         self.assertIn("Create a code: atom pair", message)
@@ -180,7 +180,7 @@ class AtomTestCase(unittest.TestCase):
         state["models"]["lfm3-1.7b"] = {"path": "C:/model.gguf", "managed": True}
         atom.save_state(self.workspace, state)
         response = {"choices": [{"message": {"content": "Hello from llama"}}]}
-        with patch.object(atom, "runtime_connected", return_value=True), patch.object(atom, "runtime_request", return_value=(200, response)) as request:
+        with patch.object(atom.AtomHandler, "_load_registered_model"), patch.object(atom, "runtime_request", return_value=(200, response)) as request:
             status, body = self.request("POST", "/run", b'{"model":"lfm3-1.7b","input":{"prompt":"Hello","max_tokens":12}}')
         self.assertEqual(status, 200)
         self.assertEqual(body["output"]["text"], "Hello from llama")
@@ -265,7 +265,8 @@ class AtomTestCase(unittest.TestCase):
             pid = 77
             def poll(self): return None
 
-        with patch.object(atom, "find_llama_server", return_value=r"C:\\Atom\\llama-server.exe"), patch.object(atom.subprocess, "Popen", return_value=Process()), patch.object(atom, "runtime_connected", return_value=False), patch.object(atom.time, "monotonic", side_effect=[0, 21]), patch.object(atom, "stop_managed_runtime", side_effect=atom.AtomError("Cannot verify runtime process ownership")):
+        unavailable = {"endpoint": "127.0.0.1:8080", "port_open": False, "health": False, "models": False, "model_ids": [], "error": "connection refused"}
+        with patch.object(atom, "find_llama_server", return_value=r"C:\\Atom\\llama-server.exe"), patch.object(atom.subprocess, "Popen", return_value=Process()), patch.object(atom, "runtime_probe", return_value=unavailable), patch.object(atom.time, "monotonic", side_effect=[0, 91]), patch.object(atom, "stop_managed_runtime", side_effect=atom.AtomError("Cannot verify runtime process ownership")):
             with self.assertRaisesRegex(atom.AtomError, "did not become ready"):
                 atom.start_managed_runtime(self.workspace, atom.load_config(self.workspace), "lfm3-1.7b")
 
@@ -303,7 +304,7 @@ class AtomTestCase(unittest.TestCase):
 
         unavailable = {"endpoint": "127.0.0.1:8080", "port_open": False, "health": False, "models": False, "model_ids": [], "error": "connection refused"}
         ready = {"endpoint": "127.0.0.1:8080", "port_open": True, "health": True, "models": True, "model_ids": ["lfm3-1.7b"], "error": None}
-        with patch.object(atom, "pid_alive", return_value=True), patch.object(atom, "runtime_probe", side_effect=[unavailable, ready]), patch.object(atom, "stop_managed_runtime") as stop, patch.object(atom.subprocess, "Popen", return_value=Process()) as popen:
+        with patch.object(atom, "pid_alive", return_value=True), patch.object(atom, "runtime_probe", side_effect=[unavailable, ready]), patch.object(atom, "find_llama_server", return_value=r"C:\\Atom\\llama-server.exe"), patch.object(atom, "stop_managed_runtime") as stop, patch.object(atom.subprocess, "Popen", return_value=Process()) as popen:
             runtime = atom.start_managed_runtime(self.workspace, atom.load_config(self.workspace), "lfm3-1.7b")
         stop.assert_not_called()
         popen.assert_called_once()

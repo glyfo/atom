@@ -61,6 +61,9 @@ if (-not (Test-Path $config)) {
     if (-not $configValue.PSObject.Properties.Match("default_model")) {
         $configValue | Add-Member -NotePropertyName "default_model" -NotePropertyValue "lfm3-1.7b"
         $changed = $true
+    } elseif ($configValue.default_model -eq "qwen3-4b") {
+        $configValue.default_model = "lfm3-1.7b"
+        $changed = $true
     }
     if (-not $configValue.deployments) {
         $configValue | Add-Member -NotePropertyName "deployments" -NotePropertyValue ([PSCustomObject]@{})
@@ -75,8 +78,24 @@ if (-not (Test-Path $config)) {
             if ($configValue.deployments.$artifactType.PSObject.Properties.Name -notcontains $artifact.Name) {
                 $configValue.deployments.$artifactType | Add-Member -NotePropertyName $artifact.Name -NotePropertyValue $artifact.Value
                 $changed = $true
+            } elseif (($artifactType -eq "runtimes" -and (($artifact.Name -eq "llama.cpp" -and $configValue.deployments.$artifactType.($artifact.Name).version -eq "b12496") -or ($artifact.Name -eq "stable-diffusion.cpp" -and $configValue.deployments.$artifactType.($artifact.Name).version -eq "master-1147-3b0426f"))) -or ($artifactType -eq "models" -and $artifact.Name -in @("lfm3-1.7b", "d1-3b", "d1-3b-mmproj", "nuextract-2.0-2b", "nuextract-2.0-2b-mmproj"))) {
+                $configValue.deployments.$artifactType.($artifact.Name) = $artifact.Value
+                $changed = $true
             }
         }
+    }
+    foreach ($obsoleteModel in @("clef-flash", "clef-flash-mmproj", "qwen3-4b")) {
+        if ($configValue.deployments.models.PSObject.Properties.Match($obsoleteModel)) {
+            $configValue.deployments.models.PSObject.Properties.Remove($obsoleteModel)
+            $changed = $true
+        }
+    }
+    if (-not $configValue.models) {
+        $configValue | Add-Member -NotePropertyName "models" -NotePropertyValue $registryValue.models
+        $changed = $true
+    } elseif ($configValue.models.code -eq "qwen3-4b" -or $configValue.models.decision -contains "d1-omni-600m" -or $configValue.models.decision -contains "clef-flash") {
+        $configValue.models = $registryValue.models
+        $changed = $true
     }
     if (-not $configValue.image) {
         $configValue | Add-Member -NotePropertyName "image" -NotePropertyValue $registryValue.image
@@ -91,9 +110,17 @@ if (-not (Test-Path $config)) {
         if (-not $configValue.image.profiles) {
             $configValue.image | Add-Member -NotePropertyName "profiles" -NotePropertyValue $registryValue.image.profiles
             $changed = $true
-        } elseif (-not $configValue.image.profiles.PSObject.Properties.Match("z-image-turbo-q4")) {
-            $configValue.image.profiles | Add-Member -NotePropertyName "z-image-turbo-q4" -NotePropertyValue $registryValue.image.profiles.'z-image-turbo-q4'
-            $changed = $true
+        } else {
+            foreach ($profile in $registryValue.image.profiles.PSObject.Properties) {
+                if (-not $configValue.image.profiles.PSObject.Properties.Match($profile.Name)) {
+                    $configValue.image.profiles | Add-Member -NotePropertyName $profile.Name -NotePropertyValue $profile.Value
+                    $changed = $true
+                }
+            }
+            if ($configValue.image.default_profile -eq "flux1-schnell-q4") {
+                $configValue.image.default_profile = $registryValue.image.default_profile
+                $changed = $true
+            }
         }
     }
     if ($changed) {

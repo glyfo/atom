@@ -19,7 +19,7 @@ from typing import Any, Optional, Tuple
 DEFAULT_PORT = 9077
 DEFAULT_RUNTIME = "llama.cpp"
 DEFAULT_MODEL = "lfm3-1.7b"
-CLIENT_VERSION = "0.2.0"
+CLIENT_VERSION = "0.3.0"
 READY_TIMEOUT_SECONDS = 600
 
 
@@ -80,8 +80,8 @@ class AtomClient:
         data = json.dumps(payload).encode("utf-8") if payload is not None else None
         request = urllib.request.Request(self.base_url + path, data=data, method=method, headers={"Authorization": "Bearer " + self.token, "Content-Type": "application/json"})
         try:
-            with urllib.request.urlopen(request, timeout=300 if path == "/image" else 30) as response:
-                return response.status, json.loads(response.read() or b"{}")
+            with urllib.request.urlopen(request, timeout=300 if path in ("/image", "/decide", "/run", "/v1/chat/completions") else 30) as response:
+                return response.status, json.loads(response.read(32 * 1024 * 1024 + 1) or b"{}")
         except urllib.error.HTTPError as error:
             try:
                 return error.code, json.loads(error.read() or b"{}")
@@ -189,6 +189,31 @@ def generate_image(client: AtomClient, prompt: str, output: Path, width: int = 1
     return {"result": "saved", "profile": response.get("profile"), "file": str(output), "bytes": len(image_data)}
 
 
+def generate_code(client: AtomClient, prompt: str, model: str = DEFAULT_MODEL) -> dict[str, Any]:
+    if not prompt.strip():
+        raise AtomClientError("A code-generation prompt is required")
+    response = client.require("POST", "/v1/chat/completions", {"model": model, "messages": [{"role": "user", "content": prompt}], "stream": False})
+    try:
+        text = response["choices"][0]["message"]["content"]
+    except (KeyError, IndexError, TypeError) as error:
+        raise AtomClientError("Atom returned an invalid code-generation response") from error
+    return {"model": model, "output": {"text": text}, "status": "completed"}
+
+
+def decide(client: AtomClient, state: str, questions: dict[str, Any], model: str = "d1-3b") -> dict[str, Any]:
+    if not questions:
+        raise AtomClientError("Decision questions must be a nonempty JSON object")
+    return client.require("POST", "/decide", {"model": model, "state": state, "questions": questions})
+
+
+def extract(client: AtomClient, document: str, template: dict[str, Any]) -> dict[str, Any]:
+    if not document.strip():
+        raise AtomClientError("An extraction document is required")
+    if not template:
+        raise AtomClientError("An extraction template is required")
+    return client.require("POST", "/extract", {"document": document, "template": template})
+
+
 def wait_until_ready(client: AtomClient, timeout_seconds: int = READY_TIMEOUT_SECONDS) -> dict[str, Any]:
     deadline = time.monotonic() + timeout_seconds
     last = "starting"
@@ -215,6 +240,9 @@ def main(argv: Optional[list[str]] = None) -> int:
     status = sub.add_parser("status"); status.add_argument("name", nargs="?")
     check_parser = sub.add_parser("check"); check_parser.add_argument("name", nargs="?"); check_parser.add_argument("--model", default=DEFAULT_MODEL)
     image = sub.add_parser("image"); image.add_argument("prompt"); image.add_argument("--name"); image.add_argument("--output", type=Path, default=Path("atom-image.png")); image.add_argument("--width", type=int, default=1024); image.add_argument("--height", type=int, default=1024); image.add_argument("--steps", type=int, default=8)
+    code = sub.add_parser("code"); code.add_argument("prompt"); code.add_argument("--name"); code.add_argument("--model", default=DEFAULT_MODEL)
+    decision = sub.add_parser("decide"); decision.add_argument("state"); decision.add_argument("--questions", required=True, help="JSON object with System One typed questions"); decision.add_argument("--model", default="d1-3b"); decision.add_argument("--name")
+    extraction = sub.add_parser("extract"); extraction.add_argument("document"); extraction.add_argument("--template", required=True, help="JSON object describing the fields to extract"); extraction.add_argument("--name")
     sub.add_parser("version")
     args = parser.parse_args(argv)
     try:
@@ -232,6 +260,17 @@ def main(argv: Optional[list[str]] = None) -> int:
             client = client_for(args.name)
             if args.command == "status": output = client.require("GET", "/system")
             elif args.command == "image": output = generate_image(client, args.prompt, args.output, args.width, args.height, args.steps)
+            elif args.command == "code": output = generate_code(client, args.prompt, args.model)
+            elif args.command == "decide":
+                try: questions = json.loads(args.questions)
+                except json.JSONDecodeError as error: raise AtomClientError("--questions must be valid JSON") from error
+                if not isinstance(questions, dict): raise AtomClientError("--questions must be a JSON object")
+                output = decide(client, args.state, questions, args.model)
+            elif args.command == "extract":
+                try: template = json.loads(args.template)
+                except json.JSONDecodeError as error: raise AtomClientError("--template must be valid JSON") from error
+                if not isinstance(template, dict): raise AtomClientError("--template must be a JSON object")
+                output = extract(client, args.document, template)
             else: output = check(client, args.model)
         print(json.dumps(output, indent=2)); return 0
     except AtomClientError as error:

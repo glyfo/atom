@@ -3,6 +3,7 @@
   "host": "0.0.0.0",
   "port": 9077,
   "default_model": "lfm3-1.7b",
+  "models": {"agent": "lfm3-1.7b", "code": "lfm3-1.7b", "decision": ["d1-3b"], "extraction": "nuextract-2.0-2b"},
   "runtime": {
     "type": "llama.cpp",
     "executable": "auto",
@@ -16,9 +17,9 @@
       "z-image-turbo-q4": {
         "license": "Apache-2.0",
         "components": {
-          "diffusion_model": {"url": "https://huggingface.co/leejet/Z-Image-Turbo-GGUF/resolve/main/z_image_turbo-Q4_0.gguf", "sha256": "2bc57986874c84f7ec6d02d9d7070a53b0029954a0e38a6e1342eb91095572f5", "size": 3683370944, "destination": "models/diffusion_models/z_image_turbo-Q4_0.gguf", "validation": "gguf"},
-          "llm": {"url": "https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF/resolve/main/Qwen3-4B-Instruct-2507-Q4_K_M.gguf", "sha256": "3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597", "size": 2497281120, "destination": "models/text_encoders/Qwen3-4B-Instruct-2507-Q4_K_M.gguf", "validation": "gguf"},
-          "vae": {"url": "https://huggingface.co/Comfy-Org/z_image_turbo/resolve/main/split_files/vae/ae.safetensors", "sha256": "afc8e28272cd15db3919bacdb6918ce9c1ed22e96cb12c4d5ed0fba823529e38", "size": 335304388, "destination": "models/vae/ae.safetensors", "validation": "nonempty"}
+          "diffusion_model": {"url": "https://huggingface.co/leejet/Z-Image-Turbo-GGUF/resolve/c61c0e422dc8b541b7548cf33a4ef8302b0f8085/z_image_turbo-Q4_0.gguf", "sha256": "2bc57986874c84f7ec6d02d9d7070a53b0029954a0e38a6e1342eb91095572f5", "size": 3683370944, "destination": "models/diffusion_models/z_image_turbo-Q4_0.gguf", "validation": "gguf"},
+          "llm": {"url": "https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF/resolve/a06e946bb6b655725eafa393f4a9745d460374c9/Qwen3-4B-Instruct-2507-Q4_K_M.gguf", "sha256": "3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597", "size": 2497281120, "destination": "models/text_encoders/Qwen3-4B-Instruct-2507-Q4_K_M.gguf", "validation": "gguf"},
+          "vae": {"url": "https://huggingface.co/Comfy-Org/z_image_turbo/resolve/6fc90a3b1b653e935a0d175e260736de25b84df5/split_files/vae/ae.safetensors", "sha256": "afc8e28272cd15db3919bacdb6918ce9c1ed22e96cb12c4d5ed0fba823529e38", "size": 335304388, "destination": "models/vae/ae.safetensors", "validation": "nonempty"}
         }
       }
     }
@@ -28,27 +29,75 @@
     "runtimes": {
       "stable-diffusion.cpp": {
         "artifact_type": "runtime",
-        "version": "master-1147-3b0426f",
-        "url": "https://github.com/leejet/stable-diffusion.cpp/releases/download/master-1147-3b0426f/sd-master-3b0426f-bin-win-cuda12-x64.zip",
-        "sha256": "cd62cb294132e175ca17024d997b8925888438c2d4bdb72968f61935dcdab68e",
-        "destination": "runtimes/sd-master-3b0426f.zip"
+        "version": "master-1154-3d0df00",
+        "url": "https://github.com/leejet/stable-diffusion.cpp/releases/download/master-1154-3d0df00/sd-master-3d0df00-bin-win-cuda12-x64.zip",
+        "sha256": "2b9a7c1e5ae7592e80a2928c92f26be31507dad35c2665d9fb3f6f0a9d84bced",
+        "destination": "runtimes/sd-master-3d0df00.zip"
       },
       "llama.cpp": {
         "artifact_type": "runtime",
-        "version": "b12496",
-        "url": "https://github.com/ggml-org/llama.cpp/releases/download/b12496/llama-b12496-bin-win-cuda-12.4-x64.zip",
-        "sha256": "c2b67744c1dfff626c94f847563faa31b81dad05c5436c68aa79cb6c8c35f396",
-        "destination": "runtimes/llama-b12496.zip"
+        "version": "b12835",
+        "url": "https://github.com/ggml-org/llama.cpp/releases/download/b12835/llama-b12835-bin-win-cuda-12.4-x64.zip",
+        "sha256": "8876727d558ac10bf73c46a0da08d2051d358de9aa273560dde6df72d89ed65e",
+        "destination": "runtimes/llama-b12835.zip"
       }
     },
     "models": {
       "lfm3-1.7b": {
         "artifact_type": "model",
-        "version": "b3f2ae5",
-        "url": "https://huggingface.co/LiquidAI/LFM3-1.7B-GGUF/resolve/main/LFM3-1.7B-QAD-Q4_0.gguf",
+        "version": "cd0c74c",
+        "url": "https://huggingface.co/LiquidAI/LFM3-1.7B-GGUF/resolve/cd0c74c575b5c416f3011b5b4c298077f26ca8c2/LFM3-1.7B-QAD-Q4_0.gguf",
         "sha256": "43a7d09a0e9cba91b63eb7052488b9564569bddfd65754d2e426465e572a7452",
         "destination": "models/LFM3-1.7B-QAD-Q4_0.gguf",
-        "validation": "gguf"
+        "validation": "gguf",
+        "size": 1049615680,
+        "role": "agent",
+        "license": "LFM-Open-License-1.0",
+        "commercial_use_threshold_usd": 10000000
+      },
+      "d1-3b": {
+        "artifact_type": "model",
+        "version": "bb1e436",
+        "url": "https://huggingface.co/LiquidAI/d1-3B-GGUF/resolve/bb1e436ea78eb96a3f1acb6da865f70c2fbeb563/d1-3B-Q4_K_M.gguf",
+        "sha256": "16aff27ea2eefdc32b9897f43854a5d3170c1dc8dccb9c756905af30a4e22402",
+        "destination": "models/d1-3B-Q4_K_M.gguf",
+        "validation": "gguf",
+        "size": 1674456672,
+        "role": "decision",
+        "mmproj_model": "d1-3b-mmproj",
+        "license": "LFM-Open-License-1.0",
+        "commercial_use_threshold_usd": 10000000
+      },
+      "d1-3b-mmproj": {
+        "artifact_type": "model",
+        "version": "bb1e436",
+        "url": "https://huggingface.co/LiquidAI/d1-3B-GGUF/resolve/bb1e436ea78eb96a3f1acb6da865f70c2fbeb563/mmproj-d1-3B-Q8_0.gguf",
+        "sha256": "2505920ce464b7c54acd8b7b74a931c0c671f06d0c8833760b2fbceeb253e92a",
+        "destination": "models/mmproj-d1-3B-Q8_0.gguf",
+        "validation": "gguf",
+        "size": 583109728,
+        "role": "artifact"
+      },
+      "nuextract-2.0-2b": {
+        "artifact_type": "model",
+        "version": "d038fea",
+        "url": "https://huggingface.co/numind/NuExtract-2.0-2B-GGUF/resolve/d038fea37fabeac3b790964dd3d2a5061dcbb110/NuExtract-2.0-2B-Q4_K_M.gguf",
+        "sha256": "4725ac4d8437b8657005de6c5fb2de8dea186e654e9331a092f1c1146bc9582e",
+        "destination": "models/NuExtract-2.0-2B-Q4_K_M.gguf",
+        "validation": "gguf",
+        "size": 986051360,
+        "role": "extraction",
+        "mmproj_model": "nuextract-2.0-2b-mmproj",
+        "license": "MIT"
+      },
+      "nuextract-2.0-2b-mmproj": {
+        "artifact_type": "model",
+        "version": "d038fea",
+        "url": "https://huggingface.co/numind/NuExtract-2.0-2B-GGUF/resolve/d038fea37fabeac3b790964dd3d2a5061dcbb110/mmproj-BF16.gguf",
+        "sha256": "1dfecc4a9a2ed38443a746df8d5a120d8240bef3dfd535d462548c43a366a8fc",
+        "validation": "gguf",
+        "size": 1334666560,
+        "role": "artifact"
       }
     }
   }
