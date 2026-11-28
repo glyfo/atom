@@ -72,11 +72,19 @@ atom check
 
 ## Image generation
 
-Image generation will use stable-diffusion.cpp and an image profile selected by Atom. It does not include video generation.
+Image generation will use stable-diffusion.cpp and the public `z-image-turbo-q4` profile. It does not include video generation.
 
 `atom start` will install and validate a public image profile by default. It will download the runtime and model components, start the local image API, and verify that the API can generate an image. No Hugging Face account or token will be required for that default profile.
 
-Atom will choose the newest public profile that passes these checks:
+The default profile contains these verified public artifacts:
+
+| Component | Source | SHA-256 |
+| --- | --- | --- |
+| Diffusion model | `leejet/Z-Image-Turbo-GGUF:z_image_turbo-Q4_0.gguf` | `2bc57986874c84f7ec6d02d9d7070a53b0029954a0e38a6e1342eb91095572f5` |
+| Text encoder | `unsloth/Qwen3-4B-Instruct-2507-GGUF:Qwen3-4B-Instruct-2507-Q4_K_M.gguf` | `3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597` |
+| VAE | `Comfy-Org/z_image_turbo:split_files/vae/ae.safetensors` | `afc8e28272cd15db3919bacdb6918ce9c1ed22e96cb12c4d5ed0fba823529e38` |
+
+Atom can add a newer public profile only when it passes these checks:
 
 - It runs on the supported stable-diffusion.cpp release.
 - Every required component has a public upstream source and a SHA-256 checksum.
