@@ -190,7 +190,7 @@ Atom verifies the checksum of every downloaded artifact. It writes incomplete do
 
 ## Pairing security in Atom 0.1
 
-Pairing removes the need to copy a permanent token. Atom uses HTTP in Atom 0.1, so it does not encrypt the pairing code or the issued client token. Run Atom only on a trusted private network. Configure Windows Firewall to allow port `9077` only from the approved Mac addresses. Transport encryption is planned for the next version.
+Pairing removes the need to copy a permanent token. Atom uses HTTP in Atom 0.1, so it does not encrypt the pairing code or the issued client token. Run Atom only on a trusted private network. Configure Windows Firewall to allow port `9077` only from the approved Mac addresses. [GitHub issue 1](https://github.com/glyfo/atom/issues/1) tracks transport encryption for the next version.
 
 ## Required Atom release configuration
 
