@@ -1,11 +1,13 @@
 import http.client
 import importlib.util
+import io
 import json
 import socket
 import tempfile
 import threading
 import unittest
 import zipfile
+from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
@@ -84,7 +86,7 @@ class AtomTestCase(unittest.TestCase):
         config["port"] = 9077
         with patch.object(atom, "mac_connection_urls", return_value=["http://192.168.1.50:9077"]):
             message = atom.server_message(config, self.workspace)
-        self.assertIn("Atom 0.1.5 ready", message)
+        self.assertIn("Atom 0.1.6 ready", message)
         self.assertIn("Listening: http://0.0.0.0:9077", message)
         self.assertIn("http://192.168.1.50:9077", message)
         self.assertIn("Create a code: atom pair", message)
@@ -223,6 +225,30 @@ class AtomTestCase(unittest.TestCase):
         record = {"pid": 77, "marker": "llama-server.exe", "executable": r"C:\\Atom\\llama-server.exe"}
         with patch.object(atom, "pid_alive", return_value=True), patch.object(atom, "command_line", return_value=None), patch.object(atom, "process_executable", return_value=r"C:\\Atom\\llama-server.exe"):
             self.assertTrue(atom.is_owned_process(record, 77))
+
+    def test_doctor_reports_server_runtime_and_default_model_state(self):
+        model = self.workspace / "model.gguf"
+        model.write_bytes(b"model")
+        state = atom.load_state(self.workspace)
+        state["models"]["lfm3-1.7b"] = {"path": str(model), "managed": True}
+        atom.save_state(self.workspace, state)
+        system = {
+            "gpu": {"available": True, "name": "Test GPU", "memory_total_mb": 8192},
+            "software": {
+                "python": {"available": True},
+                "llama-server": {"available": True, "path": r"C:\\Atom\\llama-server.exe"},
+                "runtime": {"connected": True},
+            },
+        }
+        output = io.StringIO()
+        with patch.object(atom, "discover_system", return_value=system), patch.object(atom, "server_running", return_value=True), patch.object(atom, "mac_connection_urls", return_value=["http://192.168.1.50:9077"]), redirect_stdout(output):
+            self.assertEqual(atom.cli_doctor(self.workspace), 0)
+        report = output.getvalue()
+        self.assertIn("Server\n  state: running", report)
+        self.assertIn("llama-server: installed", report)
+        self.assertIn("Runtime API: reachable", report)
+        self.assertIn("Default model (lfm3-1.7b): installed", report)
+        self.assertIn("Ready. On the Mac, run: atom check", report)
 
     def test_runtime_start_keeps_readiness_error_when_cleanup_fails(self):
         state = atom.load_state(self.workspace)

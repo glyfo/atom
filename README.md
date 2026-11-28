@@ -50,6 +50,8 @@ atom serve
 
 Atom prints the Windows IPv4 address and a pairing code, for example `http://192.168.1.50:9077` and `N7KDP-4XMZ`. Keep this PowerShell window open. The pairing code expires after 10 minutes and works once. When a Mac pairs, Atom prints a timestamped `client paired` event with its name and IP address. It never prints the pairing token. Atom has no runtime or model at this point.
 
+Run `atom doctor` at any time for a local readiness report. It separately shows whether the Atom server is running, whether `llama-server` is installed and its API answers, whether the default model file exists, and the next command to run. A newly installed server normally reports that the runtime and model are not installed. After pairing, run `atom setup` on the Mac to install and start them.
+
 ## Update an existing Windows node
 
 Stop Atom first, then run the installer again:

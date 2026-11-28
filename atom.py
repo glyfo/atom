@@ -26,7 +26,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
-VERSION = "0.1.5"
+VERSION = "0.1.6"
 MAX_BODY = 1024 * 1024
 RUNTIME_TIMEOUT = 30
 PAIRING_TTL_SECONDS = 600
@@ -690,11 +690,45 @@ def cli_status(workspace: Path) -> int:
 
 
 def cli_doctor(workspace: Path) -> int:
-    config = load_config(workspace); system = discover_system(config, workspace); gpu = system["gpu"]; software = system["software"]
-    rows = [("Windows", os.name == "nt"), ("Python 3.10+", software["python"]["available"]), ("NVIDIA GPU", gpu["available"]), ("GPU memory", gpu["memory_total_mb"] is not None), ("llama-server", software["llama-server"]["available"]), ("Workspace", workspace.is_dir()), ("Configuration", True)]
-    print(f"Atom {VERSION}\n")
-    for label, available in rows: print(f"[{'OK' if available else 'INFO'}] {label}")
-    print("\nAtom is ready." if software["python"]["available"] and workspace.is_dir() else "\nAtom needs Python 3.10 or later.")
+    config = load_config(workspace)
+    state = load_state(workspace)
+    system = discover_system(config, workspace)
+    gpu, software = system["gpu"], system["software"]
+    server_is_running = server_running(config)
+    runtime = state.get("runtime_process") if isinstance(state.get("runtime_process"), dict) else None
+    runtime_is_running = bool(runtime and isinstance(runtime.get("pid"), int) and is_owned_process(runtime, runtime["pid"]))
+    default_model = str(config["default_model"])
+    model = state.get("models", {}).get(default_model)
+    model_is_installed = isinstance(model, dict) and Path(str(model.get("path", ""))).is_file()
+    urls = mac_connection_urls(config)
+
+    print(f"Atom {VERSION} doctor\n")
+    print("Server")
+    print(f"  state: {'running' if server_is_running else 'stopped'}")
+    print(f"  listening: http://{config['host']}:{config['port']}")
+    if urls:
+        print(f"  Mac address: {urls[0]}")
+    print("\nRuntime")
+    executable = software["llama-server"].get("path")
+    print(f"  llama-server: {'installed' if executable else 'not installed'}" + (f" ({executable})" if executable else ""))
+    print(f"  managed process: {'running' if runtime_is_running else 'not running'}" + (f" (PID {runtime['pid']})" if runtime_is_running else ""))
+    print(f"  Runtime API: {'reachable' if software['runtime']['connected'] else 'not reachable'}")
+    print("\nModels")
+    print(f"  Default model ({default_model}): {'installed' if model_is_installed else 'not installed'}" + (f" ({model['path']})" if model_is_installed else ""))
+    print(f"  installed models: {sum(1 for value in state.get('models', {}).values() if isinstance(value, dict) and Path(str(value.get('path', ''))).is_file())}")
+    print("\nSystem")
+    print(f"  Python 3.10+: {'ready' if software['python']['available'] else 'missing'}")
+    print(f"  workspace: {workspace}")
+    print(f"  NVIDIA GPU: {gpu['name'] if gpu['available'] else 'not detected'}")
+    print(f"  free disk: {system.get('disk_free_mb', 'unknown')} MB")
+
+    if not server_is_running:
+        next_step = "Start Atom: atom serve"
+    elif not executable or not model_is_installed or not software["runtime"]["connected"]:
+        next_step = "On the Mac, run: atom setup"
+    else:
+        next_step = "Ready. On the Mac, run: atom check"
+    print(f"\n{next_step}")
     return 0
 
 
