@@ -189,9 +189,32 @@ Pairing removes the need to copy a permanent token. Atom uses HTTP in Atom 0.1, 
 
 ## Image generation status
 
-Atom 0.2 provides text inference with llama.cpp. It does not yet install or expose stable-diffusion.cpp, Z-Image-Turbo, or video generation. The image-node onboarding starts with a Hugging Face account and explicit approval for every gated model artifact. Atom must verify that authorization before `atom start` downloads or starts the image profile. The implementation plan is in `docs/superpowers/plans/2026-11-28-current-image-profile-and-user-service.md`.
+Atom 0.2 provides text inference with llama.cpp. It does not yet install or expose stable-diffusion.cpp, Z-Image-Turbo, or video generation. Do not expect `atom start` to generate images in this release.
 
-The official Z-Image-Turbo VAE download requires Hugging Face access approval. Atom will store the user token in the Windows user credential store, not in `atom.json`, command history, or logs. Atom will not substitute an unverified third-party copy.
+The image-node release will use a Hugging Face account as the first setup requirement. Before starting an image node, you will do the following:
+
+1. Create a Hugging Face account.
+2. Open the model page and accept the license or access terms for each gated artifact.
+3. Create a read token with access to the accepted repositories.
+4. Save the token with the future `atom authorize-huggingface` command. Atom will verify access without writing the token to `atom.json`, command history, or logs.
+5. Run `atom start`. Atom will download only the selected, verified image profile and then start stable-diffusion.cpp on the Windows node.
+6. Run `atom connect` on the Mac. The client will wait for Atom to validate the image API and run a small image request before it reports success.
+
+The first image profile will target [Z-Image-Turbo](https://huggingface.co/Tongyi-MAI/Z-Image-Turbo) with stable-diffusion.cpp. It uses a diffusion model, a VAE, and a text encoder. Atom will pin every component to an upstream URL, version, SHA-256 value, license, disk size, and GPU requirement. It will not replace a configured profile with a newer model without your selection.
+
+## Use current image models safely
+
+Image models change often. Atom will treat a model as a versioned profile, not as a permanent default. A profile can become available only when it meets all of these conditions:
+
+- The model is supported by the installed stable-diffusion.cpp release.
+- The upstream source and license are known.
+- Atom can verify every downloaded artifact with SHA-256.
+- The Windows node has the profile's required disk space and GPU memory.
+- The Hugging Face account has accepted any gated artifact terms.
+
+When a newer profile passes these checks, Atom can add it to the registry. You choose the profile explicitly. Existing nodes keep their selected profile until you change it. This lets you use current Hugging Face models without silently changing image quality, hardware use, or license terms.
+
+The official Z-Image-Turbo VAE is gated. Atom will not substitute an unverified third-party copy to bypass that access requirement. The implementation work is tracked in `docs/superpowers/plans/2026-11-28-current-image-profile-and-user-service.md`.
 
 ## Required Atom release configuration
 
