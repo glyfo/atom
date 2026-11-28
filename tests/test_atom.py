@@ -86,7 +86,7 @@ class AtomTestCase(unittest.TestCase):
         config["port"] = 9077
         with patch.object(atom, "mac_connection_urls", return_value=["http://192.168.1.50:9077"]):
             message = atom.server_message(config, self.workspace)
-        self.assertIn("Atom 0.1.9 ready", message)
+        self.assertIn("Atom 0.1.10 ready", message)
         self.assertIn("Listening: http://0.0.0.0:9077", message)
         self.assertIn("http://192.168.1.50:9077", message)
         self.assertIn("Create a code: atom pair", message)
@@ -252,6 +252,11 @@ class AtomTestCase(unittest.TestCase):
         record = {"pid": 77, "marker": "llama-server.exe", "executable": r"C:\\Atom\\llama-server.exe"}
         with patch.object(atom, "pid_alive", return_value=True), patch.object(atom, "command_line", return_value=None), patch.object(atom, "process_executable", return_value=r"C:\\Atom\\llama-server.exe"):
             self.assertTrue(atom.is_owned_process(record, 77))
+
+    def test_process_ownership_uses_registered_runtime_for_legacy_record(self):
+        record = {"pid": 77, "marker": "llama-server.exe"}
+        with patch.object(atom, "pid_alive", return_value=True), patch.object(atom, "command_line", return_value=None), patch.object(atom, "process_executable", return_value=r"C:\\Atom\\llama-server.exe"):
+            self.assertTrue(atom.is_owned_process(record, 77, r"C:\\Atom\\llama-server.exe"))
 
     def test_doctor_reports_server_runtime_and_default_model_state(self):
         model = self.workspace / "model.gguf"

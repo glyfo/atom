@@ -26,7 +26,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
-VERSION = "0.1.9"
+VERSION = "0.1.10"
 MAX_BODY = 1024 * 1024
 RUNTIME_TIMEOUT = 30
 PAIRING_TTL_SECONDS = 600
@@ -443,12 +443,12 @@ def same_path(left: str, right: str) -> bool:
     return os.path.normcase(os.path.normpath(left)) == os.path.normcase(os.path.normpath(right))
 
 
-def is_owned_process(record: dict | None, pid: int) -> bool:
+def is_owned_process(record: dict | None, pid: int, expected_executable: str | None = None) -> bool:
     if not record or record.get("pid") != pid or not record.get("marker") or not pid_alive(pid): return False
     line = command_line(pid)
     if line and record["marker"].lower() in line.lower():
         return True
-    executable = record.get("executable")
+    executable = record.get("executable") or expected_executable
     observed_executable = process_executable(pid)
     return isinstance(executable, str) and bool(observed_executable) and same_path(executable, observed_executable)
 
@@ -466,6 +466,7 @@ def start_managed_runtime(workspace: Path, config: dict, model: str) -> dict:
             stop_managed_runtime(workspace)
             log_event("llama-server API unavailable", model=model, action="restarting")
         except AtomError as error:
+            log_event("llama-server restart blocked", model=model, pid=active.get("pid"), reason=str(error))
             raise AtomError(f"Managed llama-server is running but its API is not ready, and Atom could not restart it: {error}. See logs/llama-server.log.", 503, "runtime_unavailable") from error
     registered = state.get("models", {}).get(model)
     executable = find_llama_server(config, workspace)
@@ -502,8 +503,10 @@ def stop_managed_runtime(workspace: Path) -> bool:
     state = load_state(workspace); record = state.get("runtime_process")
     if not record: return False
     pid = record.get("pid")
-    # The executable filename marker is verified on Windows. Never stop a process if it cannot be verified.
-    if not is_owned_process(record, pid): raise AtomError("Cannot verify runtime process ownership", 409, "process_not_owned")
+    runtime = state.get("runtime") if isinstance(state.get("runtime"), dict) else {}
+    expected_executable = runtime.get("executable") if isinstance(runtime.get("executable"), str) else None
+    # Older Atom records did not store an executable path. Compare the live process to the registered runtime before stopping it.
+    if not is_owned_process(record, pid, expected_executable): raise AtomError("Cannot verify runtime process ownership", 409, "process_not_owned")
     if os.name == "nt": subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True)
     else: os.kill(pid, signal.SIGTERM)
     state["runtime_process"] = None; save_state(workspace, state); return True
