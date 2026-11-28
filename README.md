@@ -189,9 +189,9 @@ Pairing removes the need to copy a permanent token. Atom uses HTTP in Atom 0.1, 
 
 ## Image generation status
 
-Atom 0.2 provides text inference with llama.cpp. It does not yet install or expose stable-diffusion.cpp, Z-Image-Turbo, or video generation. The next image profile uses Z-Image-Turbo with stable-diffusion.cpp, three SHA-256-verified components, a local image API probe, and a Mac validation request. The implementation plan is in `docs/superpowers/plans/2026-11-28-current-image-profile-and-user-service.md`.
+Atom 0.2 provides text inference with llama.cpp. It does not yet install or expose stable-diffusion.cpp, Z-Image-Turbo, or video generation. The image-node onboarding starts with a Hugging Face account and explicit approval for every gated model artifact. Atom must verify that authorization before `atom start` downloads or starts the image profile. The implementation plan is in `docs/superpowers/plans/2026-11-28-current-image-profile-and-user-service.md`.
 
-The official Z-Image-Turbo VAE download requires Hugging Face access approval. Atom will not substitute an unverified third-party copy. Register the approved VAE artifact and its hash before enabling automatic image-profile deployment.
+The official Z-Image-Turbo VAE download requires Hugging Face access approval. Atom will store the user token in the Windows user credential store, not in `atom.json`, command history, or logs. Atom will not substitute an unverified third-party copy.
 
 ## Required Atom release configuration
 
