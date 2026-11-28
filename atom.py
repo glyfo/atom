@@ -26,7 +26,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
-VERSION = "0.1.10"
+VERSION = "0.1.12"
 MAX_BODY = 1024 * 1024
 RUNTIME_TIMEOUT = 30
 PAIRING_TTL_SECONDS = 600
@@ -427,15 +427,20 @@ def process_executable(pid: int) -> str | None:
     if os.name != "nt":
         return None
     process = ctypes.windll.kernel32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
-    if not process:
-        return None
-    try:
-        buffer = ctypes.create_unicode_buffer(32768)
-        size = ctypes.c_ulong(len(buffer))
-        if ctypes.windll.kernel32.QueryFullProcessImageNameW(process, 0, buffer, ctypes.byref(size)):
-            return buffer.value
-    finally:
-        ctypes.windll.kernel32.CloseHandle(process)
+    if process:
+        try:
+            buffer = ctypes.create_unicode_buffer(32768)
+            size = ctypes.c_ulong(len(buffer))
+            if ctypes.windll.kernel32.QueryFullProcessImageNameW(process, 0, buffer, ctypes.byref(size)):
+                return buffer.value
+        finally:
+            ctypes.windll.kernel32.CloseHandle(process)
+    code, output = run_command(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", f"(Get-Process -Id {pid}).Path"])
+    if code == 0 and output:
+        return output.strip()
+    code, output = run_command(["wmic", "process", "where", f"processid={pid}", "get", "ExecutablePath", "/value"])
+    if code == 0 and "ExecutablePath=" in output:
+        return output.split("ExecutablePath=", 1)[1].strip()
     return None
 
 
@@ -506,7 +511,10 @@ def stop_managed_runtime(workspace: Path) -> bool:
     runtime = state.get("runtime") if isinstance(state.get("runtime"), dict) else {}
     expected_executable = runtime.get("executable") if isinstance(runtime.get("executable"), str) else None
     # Older Atom records did not store an executable path. Compare the live process to the registered runtime before stopping it.
-    if not is_owned_process(record, pid, expected_executable): raise AtomError("Cannot verify runtime process ownership", 409, "process_not_owned")
+    observed_executable = process_executable(pid) if isinstance(pid, int) else None
+    if not is_owned_process(record, pid, expected_executable):
+        log_event("runtime ownership verification failed", pid=pid, expected=expected_executable or "unknown", observed=observed_executable or "unavailable")
+        raise AtomError("Cannot verify runtime process ownership", 409, "process_not_owned")
     if os.name == "nt": subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True)
     else: os.kill(pid, signal.SIGTERM)
     state["runtime_process"] = None; save_state(workspace, state); return True
@@ -667,17 +675,24 @@ def server_message(config: dict, workspace: Path, pairing_code: str | None = Non
     return "\n".join(lines)
 
 
-def serve(workspace: Path, pairing_code: str | None = None) -> None:
+def serve(workspace: Path, pairing_code: str | None = None, marker: str | None = None) -> None:
     config = load_config(workspace)
     pairing_code = pairing_code or os.environ.pop("ATOM_PAIRING_CODE", None)
     if not pairing_code:
         pairing_code, _ = create_pairing(workspace)
+    state = load_state(workspace)
+    state["server"] = {"pid": os.getpid(), "marker": marker or str(Path(__file__).resolve()), "started_at": int(time.time())}
+    save_state(workspace, state)
     server = AtomHTTPServer((config["host"], int(config["port"])), workspace)
     print(server_message(config, workspace, pairing_code))
     try:
         server.serve_forever()
     finally:
         server.server_close()
+        state = load_state(workspace)
+        if state.get("server", {}).get("pid") == os.getpid():
+            state["server"] = None
+            save_state(workspace, state)
 
 
 def cli_start(workspace: Path) -> int:
@@ -688,7 +703,10 @@ def cli_start(workspace: Path) -> int:
     log = (logs / "atom.log").open("ab")
     creation = subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0
     environment = os.environ.copy(); environment["ATOM_PAIRING_CODE"] = pairing_code
-    process = subprocess.Popen([sys.executable, str(Path(__file__).resolve()), "--workspace", str(workspace), "--marker", marker, "serve"], stdout=log, stderr=subprocess.STDOUT, creationflags=creation, env=environment)
+    try:
+        process = subprocess.Popen([sys.executable, str(Path(__file__).resolve()), "--workspace", str(workspace), "--marker", marker, "serve"], stdout=log, stderr=subprocess.STDOUT, creationflags=creation, env=environment)
+    finally:
+        log.close()
     state = load_state(workspace); state["server"] = {"pid": process.pid, "marker": marker, "started_at": int(time.time())}; save_state(workspace, state)
     for _ in range(40):
         if server_running(config): print(server_message(config, workspace, pairing_code)); return 0
@@ -776,7 +794,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "revoke":
         if not args.identifier: parser.error("revoke requires a client name or ID")
         return cli_revoke(args.workspace, args.identifier)
-    if args.command == "serve": return serve(args.workspace)
+    if args.command == "serve": return serve(args.workspace, marker=args.marker)
     return {"doctor": cli_doctor, "pair": cli_pair, "start": cli_start, "stop": cli_stop, "status": cli_status}[args.command](args.workspace)
 
 

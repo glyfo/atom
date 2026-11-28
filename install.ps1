@@ -29,6 +29,20 @@ if ($versionOutput -notmatch 'Python 3\.(1[0-9]|[2-9][0-9])') {
 
 $workspace = Join-Path $env:LOCALAPPDATA "GlyfoLabs\Atom"
 New-Item -ItemType Directory -Force -Path $workspace, (Join-Path $workspace "runtimes"), (Join-Path $workspace "models"), (Join-Path $workspace "logs") | Out-Null
+$atomScript = Join-Path $workspace "atom.py"
+
+function Stop-AtomServer {
+    $scriptPattern = [regex]::Escape($atomScript)
+    $servers = @(Get-CimInstance Win32_Process | Where-Object {
+        $_.CommandLine -and $_.CommandLine -match $scriptPattern -and $_.CommandLine -match '(^|\s)serve(\s|$)'
+    })
+    foreach ($server in $servers) {
+        & taskkill.exe /PID $server.ProcessId /T /F 2>$null | Out-Null
+    }
+}
+
+# Stop only Atom processes launched from this user's Atom workspace. Credentials and data remain untouched.
+Stop-AtomServer
 $drive = Get-PSDrive -Name ([IO.Path]::GetPathRoot($workspace).TrimEnd(':','\'))
 if ($drive.Free -lt 2GB) {
     Write-Warning "Less than 2 GB is free on the Atom drive. The management API can run, but the registered model cannot be deployed until you free storage."
@@ -104,5 +118,6 @@ if (-not (Get-Command llama-server -ErrorAction SilentlyContinue)) { Write-Host 
 & $launcher doctor
 Write-Host ""
 Write-Host "Atom files are up to date."
-Write-Host "If Atom is running in the background, run: atom stop; atom start"
-Write-Host "If Atom is running in this PowerShell window, press Ctrl+C, then run: atom serve"
+& $launcher start
+if ($LASTEXITCODE -ne 0) { throw "Atom did not start after installation. See $workspace\logs\atom.log." }
+Write-Host "Atom started in the background. Existing Mac connections were kept."

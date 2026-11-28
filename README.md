@@ -54,13 +54,7 @@ Run `atom doctor` at any time for a local readiness report. It separately shows 
 
 ## Update an existing Windows node
 
-Stop Atom first, then run the installer again:
-
-```powershell
-atom stop
-```
-
-If you started Atom with `atom serve`, press `Ctrl+C` instead. Then run:
+Run the installer again to update Atom:
 
 ```powershell
 irm https://raw.githubusercontent.com/glyfo/atom/main/install.ps1 -OutFile "$env:TEMP\atom-install.ps1"; & "$env:TEMP\atom-install.ps1"
@@ -68,13 +62,7 @@ irm https://raw.githubusercontent.com/glyfo/atom/main/install.ps1 -OutFile "$env
 
 You do not need to delete Atom, its runtime, its models, its credentials, or its configuration. The installer replaces `atom.py`, changes the former default port `8090` to `9077`, and changes the former loopback host to `0.0.0.0`. It adds missing approved runtime and model entries. It keeps a port, host, or registry entry that you changed yourself.
 
-Start Atom after the installer finishes:
-
-```powershell
-atom start
-```
-
-If you use foreground mode, run `atom serve` again. The new program cannot replace a Python process that is already running.
+The installer stops only Atom processes launched from its workspace, updates Atom, and starts it again in the background. It preserves `credentials.json`, so the Mac keeps its saved bearer token and does not need `atom connect` again. It also preserves runtime files, models, and configuration.
 
 ## Prepare the node from the Mac
 

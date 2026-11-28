@@ -86,7 +86,7 @@ class AtomTestCase(unittest.TestCase):
         config["port"] = 9077
         with patch.object(atom, "mac_connection_urls", return_value=["http://192.168.1.50:9077"]):
             message = atom.server_message(config, self.workspace)
-        self.assertIn("Atom 0.1.10 ready", message)
+        self.assertIn("Atom 0.1.12 ready", message)
         self.assertIn("Listening: http://0.0.0.0:9077", message)
         self.assertIn("http://192.168.1.50:9077", message)
         self.assertIn("Create a code: atom pair", message)
@@ -333,6 +333,9 @@ class AtomTestCase(unittest.TestCase):
         self.assertIn("$configValue.port = 9077", installer)
         self.assertIn("$registryValue", installer)
         self.assertIn("The installer adds only missing registry entries", installer)
+        self.assertIn("function Stop-AtomServer", installer)
+        self.assertIn("& $launcher start", installer)
+        self.assertIn("Existing Mac connections were kept", installer)
         self.assertNotIn("ExecutionPolicy Bypass", installer)
         self.assertIn("python -m unittest discover -s tests", readme)
 
