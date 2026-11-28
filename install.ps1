@@ -29,6 +29,15 @@ if ($versionOutput -notmatch 'Python 3\.(1[0-9]|[2-9][0-9])') {
 
 $workspace = Join-Path $env:LOCALAPPDATA "GlyfoLabs\Atom"
 New-Item -ItemType Directory -Force -Path $workspace, (Join-Path $workspace "runtimes"), (Join-Path $workspace "models"), (Join-Path $workspace "logs") | Out-Null
+$existingLauncher = Join-Path $workspace "atom.cmd"
+if (Test-Path $existingLauncher) {
+    Write-Host "Stopping the existing Atom services before updating the runtime."
+    & $existingLauncher stop
+    if ($LASTEXITCODE -ne 0) {
+        Write-Error "Atom could not safely stop its existing services. No files were updated. Run atom stop, then run the installer again."
+        exit 1
+    }
+}
 $drive = Get-PSDrive -Name ([IO.Path]::GetPathRoot($workspace).TrimEnd(':','\'))
 if ($drive.Free -lt 2GB) {
     Write-Warning "Less than 2 GB is free on the Atom drive. The management API can run, but the registered model cannot be deployed until you free storage."
