@@ -30,6 +30,17 @@ atom start
 
 The installer downloads the current bootstrap from `main`, then installs the pinned server release. `atom start` prepares the required models and services in the background. Use `atom status` to see whether code, decision, extraction, image, and video are ready. The only address for Macs is Atom's address on port `9077`; llama.cpp stays internal to the Windows node. Use `atom --version` to confirm `atom-server 0.4.5`. Keep port `9077` on your private network.
 
+## Troubleshoot startup
+
+If a service is blocked or `atom connect` reports that llama-server did not become ready, copy these logs from Windows:
+
+```powershell
+Get-Content "$env:LOCALAPPDATA\GlyfoLabs\Atom\logs\bootstrap.log" -Tail 120
+Get-Content "$env:LOCALAPPDATA\GlyfoLabs\Atom\logs\llama-server.log" -Tail 120
+```
+
+`bootstrap.log` shows model and service preparation. `llama-server.log` shows why text inference did not start.
+
 ## Connect a Mac
 
 Install the client from the [Homebrew Atom tap](https://github.com/glyfo/homebrew-atom):
