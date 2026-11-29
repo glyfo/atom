@@ -25,7 +25,7 @@ DEFAULT_PORT = 9077
 DEFAULT_RUNTIME = "llama.cpp"
 DEFAULT_MODEL = "lfm3-1.7b"
 CLIENT_PACKAGE = "atom-cli"
-CLIENT_VERSION = "0.5.18"
+CLIENT_VERSION = "0.5.19"
 READY_TIMEOUT_SECONDS = 7200
 MEDIA_RESPONSE_LIMIT = 96 * 1024 * 1024
 SMOKE_PROFILES = {
@@ -365,6 +365,7 @@ def evaluate_smoke_output(capability: str, result: dict[str, Any]) -> dict[str, 
             source = value.strip() if isinstance(value, str) else ""
             if source.startswith("```"):
                 source = source.split("\n", 1)[-1].rsplit("```", 1)[0]
+            source = source.strip()
             try:
                 tree = ast.parse(source)
                 functions = [node for node in tree.body if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))]
@@ -426,10 +427,14 @@ def run_smoke_check(client: AtomClient, output_dir: Path, runs: int = 3, progres
             result = operation()
             evaluation = evaluator(result) if evaluator else {"passed": True, "checks": {"request_succeeded": True}}
             if not evaluation["passed"]:
-                raise AtomClientError(f"{capability} output failed deterministic validation")
+                failed_checks = [name for name, passed in evaluation["checks"].items() if not passed]
+                raise AtomClientError(f"{capability} output failed deterministic validation: {', '.join(failed_checks)}")
         except Exception as error:
             ended_operation_ns = time.time_ns()
-            spans.append(trace_span(trace_id, uuid.uuid4().hex[:16], root_span_id, f"gen_ai.{capability}", started_operation_ns, ended_operation_ns, {**attributes, "atom.capability": capability, "atom.validation.status": "failed"}, error))
+            failure_attributes = {**attributes, "atom.capability": capability, "atom.validation.status": "failed"}
+            if "evaluation" in locals():
+                failure_attributes["atom.validation.checks"] = json.dumps(evaluation.get("checks", {}), sort_keys=True)
+            spans.append(trace_span(trace_id, uuid.uuid4().hex[:16], root_span_id, f"gen_ai.{capability}", started_operation_ns, ended_operation_ns, failure_attributes, error))
             write_smoke_trace(output_dir, trace_id, root_span_id, started_ns, ended_operation_ns, profile_name, client, spans, error)
             write_smoke_failure_manifest(output_dir, profile_name, trace_id, error)
             raise
@@ -454,7 +459,7 @@ def run_smoke_check(client: AtomClient, output_dir: Path, runs: int = 3, progres
         if progress:
             progress(f"  Text generation passed  {format_elapsed_ms(elapsed_ms)}")
 
-        code_prompt = "Write a Python function that returns the square of a number."
+        code_prompt = "Return only Python code. Define a function named square(number) that returns number * number."
         code, elapsed_ms, evaluation = measure("chat", lambda: generate_code(client, code_prompt), {"gen_ai.operation.name": "chat", "gen_ai.request.model": DEFAULT_MODEL, "gen_ai.input.messages": code_prompt, "atom.smoke.run": number}, lambda result: evaluate_smoke_output("code", result))
         code_text = code.get("output", {}).get("text")
         checks["code"] = {"elapsed_ms": elapsed_ms, **evaluation}

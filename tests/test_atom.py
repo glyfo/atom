@@ -142,7 +142,7 @@ class AtomTestCase(unittest.TestCase):
         def require(method, path, payload=None):
             if path == "/v1/chat/completions":
                 prompt = payload["messages"][0]["content"]
-                content = "ready" if prompt.startswith("Reply") else "def square(number):\n    return number * number"
+                content = "ready" if prompt.startswith("Reply") else "```python\ndef square(number):\n    return number * number\n```"
                 return {"choices": [{"message": {"content": content}}]}
             if path == "/decide":
                 return {"model": "d1-3b", "status": "completed", "decisions": {"refund": False}}
@@ -249,6 +249,8 @@ class AtomTestCase(unittest.TestCase):
         code = atom_client.evaluate_smoke_output("code", {"output": {"text": "def square(value):\n    return value + value"}})
         self.assertFalse(code["passed"])
         self.assertFalse(code["checks"]["square_example"])
+        fenced_code = atom_client.evaluate_smoke_output("code", {"output": {"text": "```python\ndef square(x):\n    return x ** 2\n```"}})
+        self.assertTrue(fenced_code["passed"])
         extraction = atom_client.evaluate_smoke_output("extraction", {"status": "completed", "output": {"data": {"invoice_number": "1042", "vendor": "Acme", "total": 84}}})
         self.assertFalse(extraction["passed"])
         self.assertFalse(extraction["checks"]["total"])
