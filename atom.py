@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import Any
 
 SERVER_PACKAGE = "atom-server"
-SERVER_VERSION = "0.4.9"
+SERVER_VERSION = "0.4.10"
 MAX_BODY = 32 * 1024 * 1024
 MAX_MEDIA_RESPONSE = 96 * 1024 * 1024
 RUNTIME_TIMEOUT = 30
@@ -103,7 +103,16 @@ def initialize_workspace(workspace: Path) -> None:
 def load_config(workspace: Path) -> dict:
     initialize_workspace(workspace)
     try:
-        return merge_defaults(json.loads((workspace / "atom.json").read_text(encoding="utf-8")), DEFAULT_CONFIG)
+        defaults = bundled_config()
+        config = merge_defaults(json.loads((workspace / "atom.json").read_text(encoding="utf-8")), defaults)
+        for kind in ("image", "video"):
+            configured = config.get(kind, {})
+            profiles = configured.get("profiles", {})
+            default_profile = configured.get("default_profile")
+            fallback = defaults.get(kind, {}).get("default_profile")
+            if default_profile not in profiles and fallback in profiles:
+                configured["default_profile"] = fallback
+        return config
     except (OSError, json.JSONDecodeError) as error:
         raise AtomError(f"Cannot read atom.json: {error}", 500, "configuration_error") from error
 
@@ -1233,8 +1242,10 @@ def cli_start(workspace: Path) -> int:
         finally:
             log.close()
         state = load_state(workspace); state["bootstrap"] = {"status": "starting", "pid": process.pid, "marker": marker, "started_at": int(time.time()), "log": "logs/bootstrap.log"}; save_state(workspace, state)
-    print(f"Pairing code: {pairing_code}\nThe code expires in 10 minutes and works once.\nAtom is starting.\nOn your Mac: atom connect")
-    return cli_status(workspace)
+    addresses = mac_connection_urls(config)
+    address = addresses[0] if addresses else f"http://WINDOWS-IP:{config['port']}"
+    print(f"Atom is starting.\nConnect from your Mac: {address}\nPairing code: {pairing_code}\nThe code expires in 10 minutes and works once.\nOn your Mac: atom connect")
+    return 0
 
 
 def cli_stop(workspace: Path) -> int:
@@ -1286,20 +1297,20 @@ def cli_status(workspace: Path) -> int:
     video_state = state.get("video_profile") if isinstance(state.get("video_profile"), dict) else {}
     video_ready = bool(video_state.get("ready")) and all(Path(str(path)).is_file() for path in video_state.get("components", {}).values())
     video = status_entry(video_ready, bootstrap, "Video generation is not installed.")
+    capabilities = {
+        "code": capability_status(text, "text"),
+        "decision": capability_status(text, "text"),
+        "extraction": capability_status(text, "text"),
+        "image": capability_status(image, "image"),
+        "video": capability_status(video, "video"),
+    }
     addresses = mac_connection_urls(config)
     report = {
-        "server": {"status": "ready" if server_running(config) else "stopped", "package": SERVER_PACKAGE, "version": SERVER_VERSION, "address": addresses[0] if addresses else None},
-        "services": {"text": text, "image": image, "video": video},
-        "capabilities": {
-            "code": capability_status(text, "text"),
-            "decision": capability_status(text, "text"),
-            "extraction": capability_status(text, "text"),
-            "image": capability_status(image, "image"),
-            "video": capability_status(video, "video"),
-        },
-        "bootstrap": {key: value for key, value in bootstrap.items() if key in ("status", "detail", "log")},
+        "server": {"status": "ready" if server_running(config) else "stopped", "version": SERVER_VERSION, "address": addresses[0] if addresses else None},
+        "capabilities": {name: capability["status"] for name, capability in capabilities.items()},
     }
-    print(json.dumps(report, indent=2)); return 0
+    print(json.dumps(report, indent=2))
+    return 0
 
 
 def cli_doctor(workspace: Path) -> int:

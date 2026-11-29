@@ -1,7 +1,7 @@
 # Atom installer. Runs in the current user's profile without elevation.
 [CmdletBinding()]
 param(
-    [string]$Version = "server-v0.4.9",
+    [string]$Version = "server-v0.4.10",
     [string]$Repository = "https://raw.githubusercontent.com/glyfo/atom"
 )
 
@@ -129,7 +129,7 @@ if (-not (Test-Path $config)) {
                 $changed = $true
             }
         }
-        if (-not $configValue.image.profiles) {
+        if (-not $configValue.image.PSObject.Properties.Match("profiles")) {
             $configValue.image | Add-Member -NotePropertyName "profiles" -NotePropertyValue $registryValue.image.profiles
             $changed = $true
         } else {
@@ -139,7 +139,7 @@ if (-not (Test-Path $config)) {
                     $changed = $true
                 }
             }
-            if ($configValue.image.default_profile -eq "flux1-schnell-q4") {
+            if ($configValue.image.profiles.PSObject.Properties.Name -notcontains $configValue.image.default_profile) {
                 $configValue.image.default_profile = $registryValue.image.default_profile
                 $changed = $true
             }
@@ -160,6 +160,10 @@ if (-not (Test-Path $config)) {
                 $configValue.video.profiles | Add-Member -NotePropertyName $profile.Name -NotePropertyValue $profile.Value
                 $changed = $true
             }
+        }
+        if ($configValue.video.profiles.PSObject.Properties.Name -notcontains $configValue.video.default_profile) {
+            $configValue.video.default_profile = $registryValue.video.default_profile
+            $changed = $true
         }
     }
     if ($changed) {
