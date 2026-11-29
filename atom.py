@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import Any
 
 SERVER_PACKAGE = "atom-server"
-SERVER_VERSION = "0.4.4"
+SERVER_VERSION = "0.4.5"
 MAX_BODY = 32 * 1024 * 1024
 MAX_MEDIA_RESPONSE = 96 * 1024 * 1024
 RUNTIME_TIMEOUT = 30
@@ -1242,25 +1242,47 @@ def cli_stop(workspace: Path) -> int:
     state["server"] = None; save_state(workspace, state); print("Atom stopped."); return 0
 
 
+def status_entry(ready: bool, bootstrap: dict, detail: str) -> dict[str, str]:
+    if ready:
+        return {"status": "ready"}
+    state = str(bootstrap.get("status", "not_started"))
+    if state in ("starting", "running"):
+        return {"status": "starting", "detail": "Atom is preparing this service."}
+    if state == "failed":
+        return {"status": "failed", "detail": str(bootstrap.get("detail", detail))}
+    return {"status": "stopped", "detail": detail}
+
+
+def capability_status(service: dict[str, str], name: str) -> dict[str, str]:
+    if service["status"] == "ready":
+        return {"status": "ready"}
+    if service["status"] == "starting":
+        return {"status": "starting", "detail": "Atom is preparing the required service."}
+    return {"status": "blocked", "detail": service.get("detail", f"The {name} service is not ready.")}
+
+
 def cli_status(workspace: Path) -> int:
     config = load_config(workspace); state = load_state(workspace)
+    bootstrap = state.get("bootstrap") if isinstance(state.get("bootstrap"), dict) else {"status": "not_started"}
     probe = runtime_probe(config)
-    model = str(config["default_model"])
-    active_runtime = state.get("runtime_process") if isinstance(state.get("runtime_process"), dict) else {}
-    active_model = active_runtime.get("model")
-    llama_status = "ready" if probe["port_open"] and probe["health"] and probe["models"] else ("unhealthy" if probe["port_open"] else "stopped")
-    image = image_probe(config)
-    image["status"] = "ready" if image["model_api"] and image["models"] else ("unhealthy" if image["port_open"] else "stopped")
-    image["profile"] = config["image"]["default_profile"]
-    video = state.get("video_profile", {"id": config.get("video", {}).get("default_profile"), "ready": False})
-    video["status"] = "ready" if video.get("ready") and all(Path(str(path)).is_file() for path in video.get("components", {}).values()) else "missing"
+    text = status_entry(bool(probe["port_open"] and probe["health"] and probe["models"]), bootstrap, "Text generation is not running.")
+    image_probe_result = image_probe(config)
+    image = status_entry(bool(image_probe_result["model_api"] and image_probe_result["models"]), bootstrap, "Image generation is not running.")
+    video_state = state.get("video_profile") if isinstance(state.get("video_profile"), dict) else {}
+    video_ready = bool(video_state.get("ready")) and all(Path(str(path)).is_file() for path in video_state.get("components", {}).values())
+    video = status_entry(video_ready, bootstrap, "Video generation is not installed.")
+    addresses = mac_connection_urls(config)
     report = {
-        "atom": {"status": "running" if server_running(config) else "stopped", "package": SERVER_PACKAGE, "version": SERVER_VERSION, "listening": f"http://{config['host']}:{config['port']}", "mac_connection_urls": mac_connection_urls(config)},
-        "llama_server": {"status": llama_status, "endpoint": probe["endpoint"], "port_open": probe["port_open"], "health": probe["health"], "model_api": probe["models"], "models": probe["model_ids"], "active_model": active_model, "default_model": model},
-        "capabilities": {"agent": config.get("models", {}).get("agent", model), "decision": config.get("models", {}).get("decision", []), "extraction": config.get("models", {}).get("extraction"), "image_profile": config.get("image", {}).get("default_profile"), "video_profile": config.get("video", {}).get("default_profile")},
-        "bootstrap": state.get("bootstrap", {"status": "not_started"}),
-        "image_server": image,
-        "video_model": video,
+        "server": {"status": "ready" if server_running(config) else "stopped", "package": SERVER_PACKAGE, "version": SERVER_VERSION, "address": addresses[0] if addresses else None},
+        "services": {"text": text, "image": image, "video": video},
+        "capabilities": {
+            "code": capability_status(text, "text"),
+            "decision": capability_status(text, "text"),
+            "extraction": capability_status(text, "text"),
+            "image": capability_status(image, "image"),
+            "video": capability_status(video, "video"),
+        },
+        "bootstrap": {key: value for key, value in bootstrap.items() if key in ("status", "detail", "log")},
     }
     print(json.dumps(report, indent=2)); return 0
 

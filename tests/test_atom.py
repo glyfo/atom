@@ -86,7 +86,7 @@ class AtomTestCase(unittest.TestCase):
         config["port"] = 9077
         with patch.object(atom, "mac_connection_urls", return_value=["http://192.168.1.50:9077"]):
             message = atom.server_message(config, self.workspace)
-        self.assertIn("Atom server 0.4.4 ready", message)
+        self.assertIn("Atom server 0.4.5 ready", message)
         self.assertIn("Listening: http://0.0.0.0:9077", message)
         self.assertIn("http://192.168.1.50:9077", message)
         self.assertIn("Create a code: atom pair", message)
@@ -200,7 +200,7 @@ class AtomTestCase(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(body["status"], "ok")
         self.assertEqual(body["package"], "atom-server")
-        self.assertEqual(body["version"], "0.4.4")
+        self.assertEqual(body["version"], "0.4.5")
 
     def test_system_and_unknown_endpoint(self):
         with patch.object(atom, "runtime_connected", return_value=False):
@@ -372,30 +372,48 @@ class AtomTestCase(unittest.TestCase):
         popen.assert_called_once()
         self.assertEqual(runtime["pid"], 78)
 
-    def test_status_reports_atom_and_local_llama_services(self):
+    def test_status_reports_ready_services_and_capabilities(self):
         probe = {"endpoint": "127.0.0.1:8080", "port_open": True, "health": True, "models": True, "model_ids": ["lfm3-1.7b"], "error": None}
+        image = {"port_open": True, "model_api": True, "models": True}
+        state = atom.load_state(self.workspace)
+        state["video_profile"] = {"ready": True, "components": {}}
+        state["bootstrap"] = {"status": "ready"}
+        atom.save_state(self.workspace, state)
         output = io.StringIO()
-        with patch.object(atom, "server_running", return_value=True), patch.object(atom, "runtime_probe", return_value=probe), redirect_stdout(output):
+        with patch.object(atom, "server_running", return_value=True), patch.object(atom, "runtime_probe", return_value=probe), patch.object(atom, "image_probe", return_value=image), patch.object(atom, "mac_connection_urls", return_value=["http://192.168.1.50:9077"]), redirect_stdout(output):
             self.assertEqual(atom.cli_status(self.workspace), 0)
         status = json.loads(output.getvalue())
-        self.assertEqual(status["atom"]["status"], "running")
-        self.assertEqual(status["atom"]["package"], "atom-server")
-        self.assertEqual(status["atom"]["version"], "0.4.4")
-        self.assertEqual(status["llama_server"]["status"], "ready")
-        self.assertTrue(status["llama_server"]["health"])
+        self.assertEqual(status["server"], {"status": "ready", "package": "atom-server", "version": "0.4.5", "address": "http://192.168.1.50:9077"})
+        self.assertEqual(status["services"], {"text": {"status": "ready"}, "image": {"status": "ready"}, "video": {"status": "ready"}})
+        self.assertEqual({name: value["status"] for name, value in status["capabilities"].items()}, {"code": "ready", "decision": "ready", "extraction": "ready", "image": "ready", "video": "ready"})
+        self.assertNotIn("127.0.0.1", output.getvalue())
+
+    def test_status_blocks_capabilities_after_bootstrap_failure(self):
+        state = atom.load_state(self.workspace)
+        state["bootstrap"] = {"status": "failed", "detail": "Managed llama-server did not become ready", "log": "logs/bootstrap.log"}
+        atom.save_state(self.workspace, state)
+        stopped = {"port_open": False, "health": False, "models": False, "model_ids": [], "error": "connection refused"}
+        image = {"port_open": False, "model_api": False, "models": False}
+        output = io.StringIO()
+        with patch.object(atom, "server_running", return_value=True), patch.object(atom, "runtime_probe", return_value=stopped), patch.object(atom, "image_probe", return_value=image), redirect_stdout(output):
+            self.assertEqual(atom.cli_status(self.workspace), 0)
+        status = json.loads(output.getvalue())
+        self.assertEqual(status["services"]["text"]["status"], "failed")
+        self.assertEqual(status["capabilities"]["code"]["status"], "blocked")
+        self.assertEqual(status["capabilities"]["video"]["detail"], "Managed llama-server did not become ready")
 
     def test_version_reports_the_node_version(self):
         output = io.StringIO()
         with redirect_stdout(output):
             self.assertEqual(atom.main(["--workspace", str(self.workspace), "version"]), 0)
-        self.assertEqual(output.getvalue().strip(), "atom-server 0.4.4")
+        self.assertEqual(output.getvalue().strip(), "atom-server 0.4.5")
 
     def test_version_flag_reports_the_node_version(self):
         output = io.StringIO()
         with redirect_stdout(output), self.assertRaises(SystemExit) as result:
             atom.main(["--version"])
         self.assertEqual(result.exception.code, 0)
-        self.assertEqual(output.getvalue().strip(), "atom-server 0.4.4")
+        self.assertEqual(output.getvalue().strip(), "atom-server 0.4.5")
 
     def test_start_launches_background_preparation_when_model_is_installed(self):
         class Process:
@@ -414,7 +432,7 @@ class AtomTestCase(unittest.TestCase):
         readme = (Path(__file__).resolve().parents[1] / "README.md").read_text()
         self.assertIn('"User"', installer)
         self.assertIn("https://raw.githubusercontent.com/glyfo/atom", installer)
-        self.assertIn('[string]$Version = "server-v0.4.4"', installer)
+        self.assertIn('[string]$Version = "server-v0.4.5"', installer)
         self.assertNotIn('[string]$Version = "main"', installer)
         self.assertIn("Installed server package: atom-server", installer)
         self.assertIn("if (-not (Test-Path $config))", installer)
