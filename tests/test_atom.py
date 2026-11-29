@@ -498,6 +498,7 @@ class AtomTestCase(unittest.TestCase):
     def test_installer_safety_and_concise_readme(self):
         installer = (Path(__file__).resolve().parents[1] / "install.ps1").read_text()
         readme = (Path(__file__).resolve().parents[1] / "README.md").read_text()
+        homebrew_validation = (Path(__file__).resolve().parents[1] / "scripts" / "validate-homebrew-link.sh").read_text()
         self.assertIn('"User"', installer)
         self.assertIn("https://raw.githubusercontent.com/glyfo/atom", installer)
         self.assertIn('[string]$Version = "server-v0.4.15"', installer)
@@ -525,6 +526,9 @@ class AtomTestCase(unittest.TestCase):
         self.assertIn("`atom-cli`", readme)
         self.assertIn("`atom-server`", readme)
         self.assertIn("Apache License 2.0", readme)
+        self.assertIn('brew install "$formula"', homebrew_validation)
+        self.assertIn('test "$binary" = "$expected_binary"', homebrew_validation)
+        self.assertIn('test "$(atom --version)" = "atom-cli $expected_version"', homebrew_validation)
         self.assertEqual((Path(__file__).resolve().parents[1] / "NOTICE").read_text().strip(), "Atom\nCopyright 2026 GLYFO LABS LLC")
         self.assertIn("Apache License", (Path(__file__).resolve().parents[1] / "LICENSE").read_text())
 

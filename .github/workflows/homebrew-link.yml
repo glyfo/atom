@@ -1,0 +1,14 @@
+name: Validate Homebrew link
+
+on:
+  workflow_dispatch:
+
+jobs:
+  install-and-link:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the published formula and validate the command
+        run: |
+          brew tap glyfo/atom https://github.com/glyfo/homebrew-atom
+          ./scripts/validate-homebrew-link.sh
