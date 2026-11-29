@@ -4,7 +4,7 @@ Atom 0.4.2 runs five local inference capabilities on a Windows node and serves t
 
 ## Current release
 
-- Release: `v0.4.2`
+- Release: [`v0.4.2`](https://github.com/glyfo/atom/releases/tag/v0.4.2)
 - Client and node version: `0.4.2`
 - Homebrew: `glyfo/atom/atom` downloads `v0.4.2` and verifies its SHA-256 checksum.
 - `atom smoke` is included in `v0.4.2`.
