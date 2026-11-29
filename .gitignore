@@ -5,3 +5,4 @@ runtimes/
 models/
 __pycache__/
 tests/__pycache__/
+atom-smoke/

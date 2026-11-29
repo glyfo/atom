@@ -178,6 +178,21 @@ class AtomTestCase(unittest.TestCase):
         for summary in report["summary"].values():
             self.assertLessEqual(summary["min_elapsed_ms"], summary["median_elapsed_ms"])
             self.assertLessEqual(summary["median_elapsed_ms"], summary["max_elapsed_ms"])
+        manifest = json.loads((output_dir / "manifest.json").read_text())
+        self.assertEqual(manifest["schema"], "atom.smoke.manifest/v1")
+        self.assertEqual(manifest["result"], "passed")
+        self.assertEqual(manifest["trace"]["path"], "trace.json")
+        self.assertEqual(len(manifest["runs"]), 3)
+        self.assertEqual(manifest["runs"][0]["artifacts"]["image"]["path"], "run-1/image.png")
+        self.assertEqual(len(manifest["runs"][0]["artifacts"]["video"]["sha256"]), 64)
+        trace = json.loads((output_dir / "trace.json").read_text())
+        spans = trace["resourceSpans"][0]["scopeSpans"][0]["spans"]
+        self.assertEqual(spans[0]["name"], "atom.smoke")
+        self.assertEqual(spans[0]["status"]["code"], 1)
+        self.assertEqual(len(spans), 19)
+        self.assertTrue(all(span["traceId"] == report["trace_id"] for span in spans))
+        self.assertTrue(all(span["status"]["code"] == 1 for span in spans[1:]))
+        self.assertIn("atom.output.sha256", {attribute["key"] for attribute in spans[5]["attributes"]})
         decision_calls = [call for call in client.require.call_args_list if call.args[1] == "/decide"]
         self.assertEqual(decision_calls[0].args[2]["questions"]["refund"]["type"], "noul")
         image_call = next(call for call in client.require.call_args_list if call.args[1] == "/image")
@@ -196,6 +211,7 @@ class AtomTestCase(unittest.TestCase):
         self.assertIn("Validating inference capabilities with 3 quick runs.", output.getvalue())
         self.assertIn("Inference validation passed", output.getvalue())
         self.assertIn(f"Test outputs: {output_dir}/run-1 through run-3", output.getvalue())
+        self.assertIn(f"Manifest: {output_dir}/manifest.json", output.getvalue())
 
     def test_smoke_command_uses_the_default_output_directory(self):
         client = self.smoke_client()
@@ -222,6 +238,21 @@ class AtomTestCase(unittest.TestCase):
     def test_smoke_check_rejects_an_invalid_run_count(self):
         with self.assertRaisesRegex(atom_client.AtomClientError, "between 1 and 10"):
             atom_client.run_smoke_check(self.smoke_client(), self.workspace / "smoke", 0)
+
+    def test_smoke_check_writes_a_trace_and_manifest_when_a_check_fails(self):
+        output_dir = self.workspace / "failed-smoke"
+        client = self.smoke_client()
+        client.require.side_effect = atom_client.AtomClientError("text runtime unavailable")
+        with self.assertRaisesRegex(atom_client.AtomClientError, "text runtime unavailable"):
+            atom_client.run_smoke_check(client, output_dir, runs=1)
+        manifest = json.loads((output_dir / "manifest.json").read_text())
+        self.assertEqual(manifest["schema"], "atom.smoke.manifest/v1")
+        self.assertEqual(manifest["result"], "failed")
+        self.assertEqual(manifest["error"]["message"], "text runtime unavailable")
+        trace = json.loads((output_dir / "trace.json").read_text())
+        spans = trace["resourceSpans"][0]["scopeSpans"][0]["spans"]
+        self.assertEqual(spans[0]["status"]["code"], 2)
+        self.assertEqual(spans[1]["status"]["code"], 2)
 
 
     def test_revoke_client_invalidates_token(self):

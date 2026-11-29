@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import base64
 import os
@@ -14,7 +15,9 @@ import subprocess
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
+import uuid
 from pathlib import Path
 from typing import Any, Callable, Optional, Tuple
 
@@ -22,7 +25,7 @@ DEFAULT_PORT = 9077
 DEFAULT_RUNTIME = "llama.cpp"
 DEFAULT_MODEL = "lfm3-1.7b"
 CLIENT_PACKAGE = "atom-cli"
-CLIENT_VERSION = "0.5.15"
+CLIENT_VERSION = "0.5.16"
 READY_TIMEOUT_SECONDS = 7200
 MEDIA_RESPONSE_LIMIT = 96 * 1024 * 1024
 SMOKE_PROFILES = {
@@ -244,6 +247,112 @@ def extract(client: AtomClient, document: str, template: dict[str, Any]) -> dict
     return client.require("POST", "/extract", {"document": document, "template": template})
 
 
+def otlp_attribute(key: str, value: Any) -> dict[str, Any]:
+    if isinstance(value, bool): encoded = {"boolValue": value}
+    elif isinstance(value, int): encoded = {"intValue": str(value)}
+    elif isinstance(value, float): encoded = {"doubleValue": value}
+    else: encoded = {"stringValue": str(value)}
+    return {"key": key, "value": encoded}
+
+
+def trace_span(trace_id: str, span_id: str, parent_span_id: str, name: str, start_ns: int, end_ns: int, attributes: dict[str, Any], error: Optional[Exception] = None) -> dict[str, Any]:
+    if error:
+        attributes = {**attributes, "error.type": type(error).__name__, "error.message": str(error)}
+    return {
+        "traceId": trace_id, "spanId": span_id, "parentSpanId": parent_span_id, "name": name, "kind": 3,
+        "startTimeUnixNano": str(start_ns), "endTimeUnixNano": str(end_ns),
+        "attributes": [otlp_attribute(key, value) for key, value in attributes.items()],
+        "status": {"code": 2 if error else 1, "message": str(error) if error else ""},
+    }
+
+
+def write_smoke_trace(output_dir: Path, trace_id: str, root_span_id: str, started_ns: int, ended_ns: int, profile_name: str, client: AtomClient, spans: list[dict[str, Any]], error: Optional[Exception] = None) -> Path:
+    base_url = getattr(client, "base_url", "")
+    endpoint = urllib.parse.urlparse(base_url if isinstance(base_url, str) else "")
+    root_attributes = {
+        "gen_ai.provider.name": "atom", "gen_ai.operation.name": "smoke", "atom.smoke.profile": profile_name,
+        "atom.result": "failed" if error else "passed", "server.address": endpoint.hostname or "", "server.port": endpoint.port or 80,
+    }
+    root = trace_span(trace_id, root_span_id, "", "atom.smoke", started_ns, ended_ns, root_attributes, error)
+    document = {
+        "resourceSpans": [{
+            "resource": {"attributes": [otlp_attribute("service.name", "atom-cli"), otlp_attribute("service.version", CLIENT_VERSION)]},
+            "scopeSpans": [{"scope": {"name": "atom.smoke", "version": "1.0"}, "spans": [root, *spans]}],
+        }],
+        "atom": {"trace_format": "otlp-json", "trace_id": trace_id, "profile": profile_name},
+    }
+    path = output_dir / "trace.json"
+    path.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
+    return path
+
+
+def artifact_metadata(path: Path, output_dir: Path) -> dict[str, Any]:
+    return {
+        "path": str(path.relative_to(output_dir)),
+        "bytes": path.stat().st_size,
+        "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+    }
+
+
+def write_smoke_manifest(output_dir: Path, report: dict[str, Any]) -> Path:
+    runs = []
+    for iteration in report["iterations"]:
+        run_number = iteration["run"]
+        run_dir = output_dir / f"run-{run_number}"
+        runs.append({
+            "id": f"run-{run_number}",
+            "status": "passed",
+            "checks": iteration["checks"],
+            "artifacts": {
+                "image": artifact_metadata(run_dir / "image.png", output_dir),
+                "video": artifact_metadata(run_dir / "video.webm", output_dir),
+            },
+        })
+    document = {
+        "schema": "atom.smoke.manifest/v1",
+        "result": report["result"],
+        "profile": report["profile"],
+        "runs": runs,
+        "summary": report["summary"],
+        "total_elapsed_ms": report["total_elapsed_ms"],
+        "trace": {"format": "otlp-json", "path": "trace.json", "trace_id": report["trace_id"]},
+    }
+    path = output_dir / "manifest.json"
+    path.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
+    return path
+
+
+def write_smoke_failure_manifest(output_dir: Path, profile_name: str, trace_id: str, error: Exception) -> Path:
+    document = {
+        "schema": "atom.smoke.manifest/v1",
+        "result": "failed",
+        "profile": profile_name,
+        "runs": [],
+        "error": {"type": type(error).__name__, "message": str(error)},
+        "trace": {"format": "otlp-json", "path": "trace.json", "trace_id": trace_id},
+    }
+    path = output_dir / "manifest.json"
+    path.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
+    return path
+
+
+def artifact_trace_attributes(result: dict[str, Any]) -> dict[str, Any]:
+    attributes: dict[str, Any] = {}
+    output = result.get("output") if isinstance(result.get("output"), dict) else {}
+    if isinstance(output.get("text"), str):
+        attributes["gen_ai.output.messages"] = output["text"][:512]
+    if isinstance(result.get("model"), str): attributes["gen_ai.response.model"] = result["model"]
+    if isinstance(result.get("profile"), str): attributes["gen_ai.response.model"] = result["profile"]
+    file_name = result.get("file")
+    if isinstance(file_name, str):
+        artifact = Path(file_name)
+        if artifact.is_file():
+            attributes["atom.output.path"] = str(artifact)
+            attributes["atom.output.bytes"] = artifact.stat().st_size
+            attributes["atom.output.sha256"] = hashlib.sha256(artifact.read_bytes()).hexdigest()
+    return attributes
+
+
 def format_elapsed_ms(elapsed_ms: int | float) -> str:
     seconds = elapsed_ms / 1000
     if seconds < 1:
@@ -261,12 +370,26 @@ def run_smoke_check(client: AtomClient, output_dir: Path, runs: int = 3, progres
     if not profile:
         raise AtomClientError("Smoke profile must be quick or benchmark")
     started = time.monotonic()
+    started_ns = time.time_ns()
     output_dir.mkdir(parents=True, exist_ok=True)
+    trace_id, root_span_id = uuid.uuid4().hex, uuid.uuid4().hex[:16]
+    spans: list[dict[str, Any]] = []
 
-    def measure(operation: Any) -> tuple[dict[str, Any], int]:
+    def measure(capability: str, operation: Any, attributes: dict[str, Any]) -> tuple[dict[str, Any], int]:
         operation_started = time.monotonic()
-        result = operation()
-        return result, round((time.monotonic() - operation_started) * 1000)
+        started_operation_ns = time.time_ns()
+        try:
+            result = operation()
+        except Exception as error:
+            ended_operation_ns = time.time_ns()
+            spans.append(trace_span(trace_id, uuid.uuid4().hex[:16], root_span_id, f"gen_ai.{capability}", started_operation_ns, ended_operation_ns, {**attributes, "atom.capability": capability}, error))
+            write_smoke_trace(output_dir, trace_id, root_span_id, started_ns, ended_operation_ns, profile_name, client, spans, error)
+            write_smoke_failure_manifest(output_dir, profile_name, trace_id, error)
+            raise
+        ended_operation_ns = time.time_ns()
+        elapsed_ms = round((time.monotonic() - operation_started) * 1000)
+        spans.append(trace_span(trace_id, uuid.uuid4().hex[:16], root_span_id, f"gen_ai.{capability}", started_operation_ns, ended_operation_ns, {**attributes, "atom.capability": capability, "atom.elapsed_ms": elapsed_ms, **artifact_trace_attributes(result)}))
+        return result, elapsed_ms
 
     iterations = []
     previous_video_elapsed_ms: Optional[int] = None
@@ -275,7 +398,8 @@ def run_smoke_check(client: AtomClient, output_dir: Path, runs: int = 3, progres
         run_dir = output_dir / f"run-{number}"
         if progress:
             progress(f"Run {number}/{runs}")
-        text_result, elapsed_ms = measure(lambda: generate_text(client, "Reply with the word: ready"))
+        text_prompt = "Reply with the word: ready"
+        text_result, elapsed_ms = measure("chat", lambda: generate_text(client, text_prompt), {"gen_ai.operation.name": "chat", "gen_ai.request.model": DEFAULT_MODEL, "gen_ai.input.messages": text_prompt, "atom.smoke.run": number})
         text = text_result.get("output", {}).get("text")
         if not isinstance(text, str) or not text.strip():
             raise AtomClientError("Text check returned no output")
@@ -283,7 +407,8 @@ def run_smoke_check(client: AtomClient, output_dir: Path, runs: int = 3, progres
         if progress:
             progress(f"  Text generation passed  {format_elapsed_ms(elapsed_ms)}")
 
-        code, elapsed_ms = measure(lambda: generate_code(client, "Write a Python function that returns the square of a number."))
+        code_prompt = "Write a Python function that returns the square of a number."
+        code, elapsed_ms = measure("chat", lambda: generate_code(client, code_prompt), {"gen_ai.operation.name": "chat", "gen_ai.request.model": DEFAULT_MODEL, "gen_ai.input.messages": code_prompt, "atom.smoke.run": number})
         code_text = code.get("output", {}).get("text")
         if not isinstance(code_text, str) or not code_text.strip():
             raise AtomClientError("Code check returned no output")
@@ -291,18 +416,22 @@ def run_smoke_check(client: AtomClient, output_dir: Path, runs: int = 3, progres
         if progress:
             progress(f"  Code generation passed  {format_elapsed_ms(elapsed_ms)}")
 
-        decision, elapsed_ms = measure(lambda: decide(client, "A customer reports a duplicate charge.", {
-            "refund": {"type": "noul", "instructions": "Is the customer asking for a refund?"},
-        }))
+        decision_state = "A customer reports a duplicate charge."
+        decision_questions = {"refund": {"type": "noul", "instructions": "Is the customer asking for a refund?"}}
+        decision, elapsed_ms = measure(
+            "decision",
+            lambda: decide(client, decision_state, decision_questions),
+            {"gen_ai.operation.name": "decision", "gen_ai.request.model": "d1-3b", "gen_ai.input.messages": decision_state, "atom.smoke.run": number},
+        )
         if decision.get("status") != "completed":
             raise AtomClientError("Decision check did not complete")
         checks["decision"] = {"elapsed_ms": elapsed_ms}
         if progress:
             progress(f"  Decision        passed  {format_elapsed_ms(elapsed_ms)}")
 
-        extraction, elapsed_ms = measure(lambda: extract(client, "Invoice 1042 from Acme, total $85.00.", {
-            "invoice_number": "string", "vendor": "string", "total": "number",
-        }))
+        extraction_document = "Invoice 1042 from Acme, total $85.00."
+        extraction_template = {"invoice_number": "string", "vendor": "string", "total": "number"}
+        extraction, elapsed_ms = measure("extract", lambda: extract(client, extraction_document, extraction_template), {"gen_ai.operation.name": "extract", "gen_ai.request.model": "nuextract-2.0-2b", "gen_ai.input.messages": extraction_document, "atom.smoke.run": number})
         data = extraction.get("output", {}).get("data")
         if extraction.get("status") != "completed" or not isinstance(data, dict):
             raise AtomClientError("Extraction check returned invalid output")
@@ -311,7 +440,7 @@ def run_smoke_check(client: AtomClient, output_dir: Path, runs: int = 3, progres
             progress(f"  Extraction      passed  {format_elapsed_ms(elapsed_ms)}")
 
         image_workload = profile["image"]
-        _, elapsed_ms = measure(lambda: generate_image(client, SMOKE_IMAGE_PROMPT, run_dir / "image.png", image_workload["width"], image_workload["height"], image_workload["steps"]))
+        _, elapsed_ms = measure("generate_image", lambda: generate_image(client, SMOKE_IMAGE_PROMPT, run_dir / "image.png", image_workload["width"], image_workload["height"], image_workload["steps"]), {"gen_ai.operation.name": "generate_image", "gen_ai.input.messages": SMOKE_IMAGE_PROMPT, "gen_ai.output.type": "image", "atom.smoke.run": number, "atom.image.width": image_workload["width"], "atom.image.height": image_workload["height"], "atom.sample.steps": image_workload["steps"]})
         checks["image"] = {"elapsed_ms": elapsed_ms}
         if progress:
             progress(f"  Image           passed  {format_elapsed_ms(elapsed_ms)}")
@@ -322,7 +451,7 @@ def run_smoke_check(client: AtomClient, output_dir: Path, runs: int = 3, progres
             else:
                 progress(f"  Video           running. Estimated time: {format_elapsed_ms(previous_video_elapsed_ms)}")
         video_workload = profile["video"]
-        _, video_elapsed_ms = measure(lambda: generate_video(client, SMOKE_VIDEO_PROMPT, run_dir / "video.webm", video_workload["width"], video_workload["height"], video_workload["frames"], video_workload["fps"], video_workload["steps"], announce=False))
+        _, video_elapsed_ms = measure("generate_video", lambda: generate_video(client, SMOKE_VIDEO_PROMPT, run_dir / "video.webm", video_workload["width"], video_workload["height"], video_workload["frames"], video_workload["fps"], video_workload["steps"], announce=False), {"gen_ai.operation.name": "generate_video", "gen_ai.input.messages": SMOKE_VIDEO_PROMPT, "gen_ai.output.type": "video", "atom.smoke.run": number, "atom.video.width": video_workload["width"], "atom.video.height": video_workload["height"], "atom.video.frames": video_workload["frames"], "atom.video.fps": video_workload["fps"], "atom.sample.steps": video_workload["steps"]})
         checks["video"] = {"elapsed_ms": video_elapsed_ms}
         if progress:
             progress(f"  Video           passed  {format_elapsed_ms(video_elapsed_ms)}")
@@ -341,7 +470,12 @@ def run_smoke_check(client: AtomClient, output_dir: Path, runs: int = 3, progres
         "image": f"mountain sunrise, {image_workload['width']}x{image_workload['height']}, {image_workload['steps']} steps",
         "video": f"mountain sunrise with moving clouds, {video_workload['width']}x{video_workload['height']}, {video_workload['frames']} frames, {video_workload['steps']} steps",
     }
-    return {"result": "passed", "profile": profile_name, "profile_description": profile["description"], "workloads": workloads, "runs": runs, "output_dir": str(output_dir), "total_elapsed_ms": round((time.monotonic() - started) * 1000), "summary": summary, "iterations": iterations}
+    ended_ns = time.time_ns()
+    trace_path = write_smoke_trace(output_dir, trace_id, root_span_id, started_ns, ended_ns, profile_name, client, spans)
+    report = {"result": "passed", "profile": profile_name, "profile_description": profile["description"], "workloads": workloads, "runs": runs, "output_dir": str(output_dir), "trace_file": str(trace_path), "trace_id": trace_id, "total_elapsed_ms": round((time.monotonic() - started) * 1000), "summary": summary, "iterations": iterations}
+    manifest_path = write_smoke_manifest(output_dir, report)
+    report["manifest_file"] = str(manifest_path)
+    return report
 
 
 def smoke_summary(report: dict[str, Any]) -> str:
@@ -359,7 +493,7 @@ def smoke_summary(report: dict[str, Any]) -> str:
             range_text = f"{format_elapsed_ms(timing['min_elapsed_ms'])}–{format_elapsed_ms(timing['max_elapsed_ms'])}"
             lines.append(f"  {labels[name]:<15} passed  median {format_elapsed_ms(timing['median_elapsed_ms'])}  range {range_text}")
         output_text = f"Test outputs: {report['output_dir']}/run-1 through run-{report['runs']}"
-    lines.extend(["", output_text])
+    lines.extend(["", output_text, f"Manifest: {report['manifest_file']}", f"Trace: {report['trace_file']}"])
     lines.append("Workloads: " + "; ".join(f"{name} {workload}" for name, workload in report["workloads"].items()))
     return "\n".join(lines)
 

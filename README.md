@@ -55,6 +55,8 @@ atom smoke
 
 `atom smoke` is the only validation command. It runs all six capabilities three times with small verification workloads, shows each result and its request time, then prints a pass or fail summary. It saves each image and video under `atom-smoke/run-1/` through `atom-smoke/run-3/`.
 
+It also writes `manifest.json` and an OTLP JSON trace for automated review. See [Review smoke results](docs/smoke-traces.md).
+
 To measure representative image and video workloads, run:
 
 ```bash
