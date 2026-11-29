@@ -7,7 +7,7 @@ Atom has two packages: a Windows inference server and a macOS client.
 | Package | Version | Release tag | Lifecycle |
 | --- | --- | --- | --- |
 | `atom-cli` | `0.5.1` | [`cli-v0.5.1`](https://github.com/glyfo/atom/releases/tag/cli-v0.5.1) | Homebrew distributes and updates the macOS client. |
-| `atom-server` | `0.4.10` | `server-v0.4.10` | The Windows installer downloads and updates the inference server. |
+| `atom-server` | `0.4.10` | [`server-v0.4.10`](https://github.com/glyfo/atom/releases/tag/server-v0.4.10) | The Windows installer downloads and updates the inference server. |
 
 The packages can release independently. Update the client with Homebrew. Update the server with its Windows installer.
 
