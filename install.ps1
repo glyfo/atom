@@ -1,7 +1,7 @@
 # Atom installer. Runs in the current user's profile without elevation.
 [CmdletBinding()]
 param(
-    [string]$Version = "server-v0.4.7",
+    [string]$Version = "server-v0.4.8",
     [string]$Repository = "https://raw.githubusercontent.com/glyfo/atom"
 )
 
@@ -181,13 +181,5 @@ if ($pathParts -notcontains $workspace) {
 }
 if (($env:Path -split ';') -notcontains $workspace) { $env:Path = "$workspace;$env:Path" }
 
-$nvidia = Get-Command nvidia-smi -ErrorAction SilentlyContinue
-if ($nvidia) { & $nvidia.Source --query-gpu=name,driver_version --format=csv,noheader 2>$null } else { Write-Host "NVIDIA GPU or nvidia-smi was not detected. Atom management remains available." }
-if (-not (Get-Command llama-server -ErrorAction SilentlyContinue)) { Write-Host "llama-server was not found. Atom can start its management API and can reuse a runtime after you install or register one." }
-
-& $launcher doctor
-Write-Host ""
-Write-Host "Atom files are up to date."
-Write-Host "Installed server package: atom-server $($Version -replace '^server-v', '')"
-Write-Host "Run: atom stop; atom status; atom start"
-Write-Host "Existing Mac connections were kept."
+Write-Host "Atom server $($Version -replace '^server-v', '') is installed."
+Write-Host "Run: atom start"
