@@ -1,7 +1,9 @@
 # Atom installer. Runs in the current user's profile without elevation.
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 GLYFO LABS LLC
 [CmdletBinding()]
 param(
-    [string]$Version = "server-v0.4.12",
+    [string]$Version = "server-v0.4.13",
     [string]$Repository = "https://raw.githubusercontent.com/glyfo/atom"
 )
 

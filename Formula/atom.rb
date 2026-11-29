@@ -4,7 +4,7 @@ class Atom < Formula
   url "https://github.com/glyfo/atom/archive/refs/tags/cli-v0.5.6.tar.gz"
   sha256 "3ed38ab7c83c719cc5f025d97d9868ff10561fdabc8c436a48d692be83e8116b"
   version "0.5.6"
-  license "MIT"
+  license "Apache-2.0"
 
   def install
     libexec.install "atom_client.py"

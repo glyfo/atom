@@ -66,7 +66,7 @@ atom logs
 
 ## License
 
-Atom source code uses the [MIT License](LICENSE).
+Atom source code uses the [Apache License 2.0](LICENSE). [NOTICE](NOTICE) identifies GLYFO LABS LLC as the copyright holder.
 
 - LFM3-1.7B and d1-3B use the Liquid LFM Open License. Companies with annual revenue of US$10 million or more need a commercial license from Liquid AI.
 - NuExtract 2.0 uses MIT.
