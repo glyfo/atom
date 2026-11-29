@@ -22,7 +22,7 @@ DEFAULT_PORT = 9077
 DEFAULT_RUNTIME = "llama.cpp"
 DEFAULT_MODEL = "lfm3-1.7b"
 CLIENT_PACKAGE = "atom-cli"
-CLIENT_VERSION = "0.5.14"
+CLIENT_VERSION = "0.5.15"
 READY_TIMEOUT_SECONDS = 7200
 MEDIA_RESPONSE_LIMIT = 96 * 1024 * 1024
 SMOKE_PROFILES = {
@@ -34,11 +34,11 @@ SMOKE_PROFILES = {
     "benchmark": {
         "description": "representative inference workloads",
         "image": {"width": 512, "height": 512, "steps": 8},
-        "video": {"width": 512, "height": 288, "frames": 17, "fps": 8, "steps": 8},
+        "video": {"width": 512, "height": 288, "frames": 33, "fps": 16, "steps": 20},
     },
 }
 SMOKE_IMAGE_PROMPT = "A cinematic mountain landscape at sunrise, snow-covered peaks, warm golden light, realistic detail."
-SMOKE_VIDEO_PROMPT = "A cinematic mountain landscape at sunrise. Clouds drift slowly above snow-covered peaks. Static camera, natural motion, realistic detail."
+SMOKE_VIDEO_PROMPT = "A cinematic aerial camera slowly pushes forward toward a mountain landscape at sunrise. Clouds sweep visibly across snow-covered peaks and wind lifts snow from the ridges. Continuous natural motion, realistic detail."
 
 
 class AtomClientError(Exception):

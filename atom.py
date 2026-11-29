@@ -30,7 +30,7 @@ from pathlib import Path
 from typing import Any
 
 SERVER_PACKAGE = "atom-server"
-SERVER_VERSION = "0.4.17"
+SERVER_VERSION = "0.4.18"
 MAX_BODY = 32 * 1024 * 1024
 MAX_MEDIA_RESPONSE = 96 * 1024 * 1024
 RUNTIME_TIMEOUT = 30
@@ -1048,9 +1048,12 @@ class AtomHandler(BaseHTTPRequestHandler):
         self._json(200, {"model": model, "status": "completed", "output": {"data": extracted}})
     def _image(self, body: dict) -> None:
         prompt = body.get("prompt")
+        negative_prompt = body.get("negative_prompt", "static shot, still image, frozen frame, no motion, camera locked, blurry, low quality, text, watermark")
         width, height, steps = body.get("width", 1024), body.get("height", 1024), body.get("steps", 8)
         if not isinstance(prompt, str) or not prompt.strip() or len(prompt) > 2000:
             raise AtomError("prompt must contain 1 to 2000 characters")
+        if not isinstance(negative_prompt, str) or len(negative_prompt) > 2000:
+            raise AtomError("negative_prompt must contain at most 2000 characters")
         if any(not isinstance(value, int) or value < 256 or value > 2048 or value % 64 for value in (width, height)):
             raise AtomError("width and height must be multiples of 64 between 256 and 2048")
         if not isinstance(steps, int) or not 1 <= steps <= 30:
@@ -1127,11 +1130,11 @@ class AtomHandler(BaseHTTPRequestHandler):
         model_files = self._profile_model_files("video")
         profile = self.server.config["video"]["default_profile"]
         payload = {
-            "prompt": prompt.strip(), "negative_prompt": "",
+            "prompt": prompt.strip(), "negative_prompt": negative_prompt.strip(),
             "width": width, "height": height, "video_frames": frames, "fps": fps,
             "seed": -1, "output_format": "webm",
             "sample_params": {"scheduler": "discrete", "sample_method": "euler", "sample_steps": steps,
-                              "guidance": {"txt_cfg": 5.0, "img_cfg": 5.0, "distilled_guidance": 3.5}},
+                              "guidance": {"txt_cfg": 6.0, "img_cfg": 5.0, "distilled_guidance": 3.5}},
             "model": {"recipe": "wan21-t2v", "models": model_files}
         }
         log_event("video generation requested", profile=profile, frames=frames, resolution=f"{width}x{height}")

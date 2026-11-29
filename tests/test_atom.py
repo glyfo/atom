@@ -183,7 +183,7 @@ class AtomTestCase(unittest.TestCase):
         image_call = next(call for call in client.require.call_args_list if call.args[1] == "/image")
         video_call = next(call for call in client.require.call_args_list if call.args[1] == "/video")
         self.assertIn("mountain landscape", image_call.args[2]["prompt"])
-        self.assertIn("Clouds drift slowly", video_call.args[2]["prompt"])
+        self.assertIn("Clouds sweep visibly", video_call.args[2]["prompt"])
         self.assertEqual(sum("first run establishes" in message for message in progress), 1)
         self.assertIn("Run 3/3", progress)
         self.assertIn("Inference validation passed", atom_client.smoke_summary(report))
@@ -210,11 +210,11 @@ class AtomTestCase(unittest.TestCase):
         client = self.smoke_client()
         report = atom_client.run_smoke_check(client, self.workspace / "benchmark", runs=1, profile_name="benchmark")
         self.assertEqual(report["workloads"]["image"], "mountain sunrise, 512x512, 8 steps")
-        self.assertEqual(report["workloads"]["video"], "mountain sunrise with moving clouds, 512x288, 17 frames, 8 steps")
+        self.assertEqual(report["workloads"]["video"], "mountain sunrise with moving clouds, 512x288, 33 frames, 20 steps")
         image_call = next(call for call in client.require.call_args_list if call.args[1] == "/image")
         video_call = next(call for call in client.require.call_args_list if call.args[1] == "/video")
         self.assertEqual(image_call.args[2]["width"], 512)
-        self.assertEqual(video_call.args[2]["video_frames"], 17)
+        self.assertEqual(video_call.args[2]["video_frames"], 33)
         summary = atom_client.smoke_summary(report)
         self.assertIn("Single end-to-end measurement.", summary)
         self.assertNotIn("median", summary)
@@ -245,7 +245,7 @@ class AtomTestCase(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(body["status"], "ok")
         self.assertEqual(body["package"], "atom-server")
-        self.assertEqual(body["version"], "0.4.17")
+        self.assertEqual(body["version"], "0.4.18")
 
     def test_logs_requires_authentication_and_returns_tails(self):
         (self.workspace / "logs" / "bootstrap.log").write_text("\n".join(f"line {number}" for number in range(150)), encoding="utf-8")
@@ -464,7 +464,7 @@ class AtomTestCase(unittest.TestCase):
         with patch.object(atom, "server_running", return_value=True), patch.object(atom, "runtime_probe", return_value=probe), patch.object(atom, "image_probe", return_value=image), patch.object(atom, "mac_connection_urls", return_value=["http://192.168.1.50:9077"]), redirect_stdout(output):
             self.assertEqual(atom.cli_status(self.workspace), 0)
         status = json.loads(output.getvalue())
-        self.assertEqual(status, {"server": {"status": "running", "version": "0.4.17", "address": "http://192.168.1.50:9077"}, "capabilities": {"text": "ready", "code": "ready", "decision": "ready", "extraction": "ready", "image": "ready", "video": "ready"}})
+        self.assertEqual(status, {"server": {"status": "running", "version": "0.4.18", "address": "http://192.168.1.50:9077"}, "capabilities": {"text": "ready", "code": "ready", "decision": "ready", "extraction": "ready", "image": "ready", "video": "ready"}})
 
     def test_status_blocks_capabilities_after_bootstrap_failure(self):
         state = atom.load_state(self.workspace)
@@ -476,7 +476,7 @@ class AtomTestCase(unittest.TestCase):
         with patch.object(atom, "server_running", return_value=True), patch.object(atom, "runtime_probe", return_value=stopped), patch.object(atom, "image_probe", return_value=image), patch.object(atom, "mac_connection_urls", return_value=[]), redirect_stdout(output):
             self.assertEqual(atom.cli_status(self.workspace), 0)
         status = json.loads(output.getvalue())
-        self.assertEqual(status["server"], {"status": "running", "version": "0.4.17", "address": None})
+        self.assertEqual(status["server"], {"status": "running", "version": "0.4.18", "address": None})
         self.assertEqual(status["capabilities"], {"text": "blocked", "code": "blocked", "decision": "blocked", "extraction": "blocked", "image": "blocked", "video": "blocked"})
 
     def test_load_config_falls_back_when_a_saved_profile_is_not_registered(self):
@@ -491,14 +491,14 @@ class AtomTestCase(unittest.TestCase):
         output = io.StringIO()
         with redirect_stdout(output):
             self.assertEqual(atom.main(["--workspace", str(self.workspace), "version"]), 0)
-        self.assertEqual(output.getvalue().strip(), "atom-server 0.4.17")
+        self.assertEqual(output.getvalue().strip(), "atom-server 0.4.18")
 
     def test_version_flag_reports_the_node_version(self):
         output = io.StringIO()
         with redirect_stdout(output), self.assertRaises(SystemExit) as result:
             atom.main(["--version"])
         self.assertEqual(result.exception.code, 0)
-        self.assertEqual(output.getvalue().strip(), "atom-server 0.4.17")
+        self.assertEqual(output.getvalue().strip(), "atom-server 0.4.18")
 
     def test_stop_removes_a_stale_server_record(self):
         state = atom.load_state(self.workspace)
@@ -532,7 +532,7 @@ class AtomTestCase(unittest.TestCase):
         homebrew_validation = (Path(__file__).resolve().parents[1] / "scripts" / "validate-homebrew-link.sh").read_text()
         self.assertIn('"User"', installer)
         self.assertIn("https://raw.githubusercontent.com/glyfo/atom", installer)
-        self.assertIn('[string]$Version = "server-v0.4.17"', installer)
+        self.assertIn('[string]$Version = "server-v0.4.18"', installer)
         self.assertIn("function Clear-StaleAtomServerRecord", installer)
         self.assertIn("function Stop-AtomServices", installer)
         self.assertIn('Join-Path $env:LOCALAPPDATA "Atom"', installer)
