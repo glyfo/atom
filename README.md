@@ -6,7 +6,7 @@ Atom has two packages: a Windows inference server and a macOS client.
 
 | Package | Version | Release tag | Lifecycle |
 | --- | --- | --- | --- |
-| `atom-cli` | `0.5.1` | [`cli-v0.5.1`](https://github.com/glyfo/atom/releases/tag/cli-v0.5.1) | Homebrew distributes and updates the macOS client. |
+| `atom-cli` | `0.5.2` | `cli-v0.5.2` | Homebrew distributes and updates the macOS client. |
 | `atom-server` | `0.4.12` | [`server-v0.4.12`](https://github.com/glyfo/atom/releases/tag/server-v0.4.12) | The Windows installer downloads and updates the inference server. |
 
 The packages can release independently. Update the client with Homebrew. Update the server with its Windows installer.
@@ -52,7 +52,7 @@ atom --version
 atom connect
 ```
 
-The current client version is `0.5.1`. To update it, run `brew update` and `brew upgrade glyfo/atom/atom`. `atom --version` prints `atom-cli 0.5.1`. Enter the pairing code shown by the Windows node. Atom stores the token in macOS Keychain.
+The current client version is `0.5.2`. To update it, run `brew update` and `brew upgrade glyfo/atom/atom`. `atom --version` prints `atom-cli 0.5.2`. Enter the pairing code shown by the Windows node. Atom stores the token in macOS Keychain. `atom connect` pairs and waits for the node; use `atom smoke` to run generation checks.
 
 To validate a node after setup, run:
 

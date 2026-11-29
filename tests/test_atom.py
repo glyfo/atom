@@ -110,6 +110,22 @@ class AtomTestCase(unittest.TestCase):
         token = atom_client.pair_node(f"http://127.0.0.1:{self.server.server_port}", "alex-mac", code)
         self.assertTrue(atom.token_is_valid(atom.load_credentials(self.workspace), token))
 
+    def test_connect_waits_for_readiness_without_running_generation(self):
+        client = Mock()
+        connections = {"default": None, "nodes": {}}
+        output = io.StringIO()
+        with patch.object(atom_client, "connection_url", return_value="http://192.168.1.50:9077"), patch.object(atom_client, "pair_node", return_value="token"), patch.object(atom_client, "AtomClient", return_value=client), patch.object(atom_client, "keychain_store"), patch.object(atom_client, "load_connections", return_value=connections), patch.object(atom_client, "save_connections"), patch.object(atom_client, "wait_until_ready"), patch.object(atom_client, "check") as check, patch.object(atom_client, "check_image") as check_image, redirect_stdout(output):
+            self.assertEqual(atom_client.main(["connect", "alex-mac", "--code", "ABCDE-12345", "--host", "192.168.1.50"]), 0)
+        self.assertEqual(json.loads(output.getvalue()), {"connected": "alex-mac", "url": "http://192.168.1.50:9077", "default": "alex-mac", "status": "ready"})
+        check.assert_not_called()
+        check_image.assert_not_called()
+
+    def test_check_explains_an_empty_text_response(self):
+        client = Mock()
+        client.require.side_effect = [{}, {"installed": [{"id": "lfm3-1.7b"}], "available": []}, {"output": {}}]
+        with self.assertRaisesRegex(atom_client.AtomClientError, "run: atom smoke"):
+            atom_client.check(client, "lfm3-1.7b")
+
     def test_client_uses_windows_ip_and_automatic_mac_name(self):
         with patch("builtins.input", return_value="192.168.1.50"):
             self.assertEqual(atom_client.connection_url(None, None, 9077), "http://192.168.1.50:9077")

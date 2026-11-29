@@ -21,7 +21,7 @@ DEFAULT_PORT = 9077
 DEFAULT_RUNTIME = "llama.cpp"
 DEFAULT_MODEL = "lfm3-1.7b"
 CLIENT_PACKAGE = "atom-cli"
-CLIENT_VERSION = "0.5.1"
+CLIENT_VERSION = "0.5.2"
 READY_TIMEOUT_SECONDS = 7200
 MEDIA_RESPONSE_LIMIT = 96 * 1024 * 1024
 
@@ -163,7 +163,7 @@ def check(client: AtomClient, model: str) -> dict[str, Any]:
     response = client.require("POST", "/run", {"model": model, "input": {"prompt": "Reply with pong", "max_tokens": 16}})
     text = response.get("output", {}).get("text")
     if not isinstance(text, str) or not text:
-        raise AtomClientError("Atom returned no output text")
+        raise AtomClientError("Text generation returned an empty response. The node is connected; run: atom smoke")
     return {"result": "passed", "model": model, "latency_ms": round((time.monotonic() - started) * 1000), "text_length": len(text)}
 
 
@@ -328,7 +328,7 @@ def main(argv: Optional[list[str]] = None) -> int:
             client = AtomClient(url, token); client.require("GET", "/health")
             keychain_store(name, token); connections = load_connections(); connections["nodes"][name] = {"url": url.rstrip("/")}; connections["default"] = name; save_connections(connections)
             wait_until_ready(client)
-            output: dict[str, Any] = {"connected": name, "url": url.rstrip("/"), "default": name, "validation": {"text": check(client, DEFAULT_MODEL), "image": check_image(client)}}
+            output: dict[str, Any] = {"connected": name, "url": url.rstrip("/"), "default": name, "status": "ready"}
         elif args.command == "version":
             print(f"{CLIENT_PACKAGE} {CLIENT_VERSION}"); return 0
         else:
