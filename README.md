@@ -1,6 +1,6 @@
 # Atom
 
-Atom 0.4.0 runs five local inference capabilities on a Windows node and serves them to paired Macs on a private network.
+Atom 0.4.1 runs five local inference capabilities on a Windows node and serves them to paired Macs on a private network.
 
 | Capability | Model | Mac command | API |
 | --- | --- | --- | --- |
@@ -32,7 +32,7 @@ atom --version
 atom connect
 ```
 
-The current client version is `0.4.0`. To update an installed client, run `brew update` and `brew upgrade glyfo/atom/atom`. Enter the pairing code shown by the Windows node. Atom stores the token in macOS Keychain.
+The current client version is `0.4.1`. To update an installed client, run `brew update` and `brew upgrade glyfo/atom/atom`. Enter the pairing code shown by the Windows node. Atom stores the token in macOS Keychain.
 
 To validate a node after setup, run:
 
