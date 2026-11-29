@@ -27,7 +27,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
-VERSION = "0.4.1"
+VERSION = "0.4.2"
 MAX_BODY = 32 * 1024 * 1024
 MAX_MEDIA_RESPONSE = 96 * 1024 * 1024
 RUNTIME_TIMEOUT = 30
@@ -1254,7 +1254,7 @@ def cli_status(workspace: Path) -> int:
     video = state.get("video_profile", {"id": config.get("video", {}).get("default_profile"), "ready": False})
     video["status"] = "ready" if video.get("ready") and all(Path(str(path)).is_file() for path in video.get("components", {}).values()) else "missing"
     report = {
-        "atom": {"status": "running" if server_running(config) else "stopped", "listening": f"http://{config['host']}:{config['port']}", "mac_connection_urls": mac_connection_urls(config)},
+        "atom": {"status": "running" if server_running(config) else "stopped", "version": VERSION, "listening": f"http://{config['host']}:{config['port']}", "mac_connection_urls": mac_connection_urls(config)},
         "llama_server": {"status": llama_status, "endpoint": probe["endpoint"], "port_open": probe["port_open"], "health": probe["health"], "model_api": probe["models"], "models": probe["model_ids"], "active_model": active_model, "default_model": model},
         "capabilities": {"agent": config.get("models", {}).get("agent", model), "decision": config.get("models", {}).get("decision", []), "extraction": config.get("models", {}).get("extraction"), "image_profile": config.get("image", {}).get("default_profile"), "video_profile": config.get("video", {}).get("default_profile")},
         "bootstrap": state.get("bootstrap", {"status": "not_started"}),
@@ -1325,18 +1325,23 @@ def cli_revoke(workspace: Path, identifier: str) -> int:
     return 0
 
 
+def cli_version(workspace: Path) -> int:
+    print(f"Atom server {VERSION}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="atom"); parser.add_argument("--workspace", type=Path, default=default_workspace()); parser.add_argument("--marker", help=argparse.SUPPRESS)
-    parser.add_argument("command", metavar="COMMAND", help="doctor, pair, revoke, start, stop, or status"); parser.add_argument("identifier", nargs="?"); args = parser.parse_args(argv)
+    parser.add_argument("command", metavar="COMMAND", help="doctor, pair, revoke, start, status, stop, or version"); parser.add_argument("identifier", nargs="?"); args = parser.parse_args(argv)
     initialize_workspace(args.workspace)
-    if args.command not in {"doctor", "pair", "revoke", "start", "stop", "status", "__serve", "__prepare"}:
+    if args.command not in {"doctor", "pair", "revoke", "start", "stop", "status", "version", "__serve", "__prepare"}:
         parser.error(f"unknown command: {args.command}")
     if args.command == "revoke":
         if not args.identifier: parser.error("revoke requires a client name or ID")
         return cli_revoke(args.workspace, args.identifier)
     if args.command == "__serve": return serve(args.workspace, marker=args.marker)
     if args.command == "__prepare": prepare_services(args.workspace); return 0
-    return {"doctor": cli_doctor, "pair": cli_pair, "start": cli_start, "stop": cli_stop, "status": cli_status}[args.command](args.workspace)
+    return {"doctor": cli_doctor, "pair": cli_pair, "start": cli_start, "stop": cli_stop, "status": cli_status, "version": cli_version}[args.command](args.workspace)
 
 
 if __name__ == "__main__":

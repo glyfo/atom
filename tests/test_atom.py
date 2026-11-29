@@ -86,7 +86,7 @@ class AtomTestCase(unittest.TestCase):
         config["port"] = 9077
         with patch.object(atom, "mac_connection_urls", return_value=["http://192.168.1.50:9077"]):
             message = atom.server_message(config, self.workspace)
-        self.assertIn("Atom 0.4.1 ready", message)
+        self.assertIn("Atom 0.4.2 ready", message)
         self.assertIn("Listening: http://0.0.0.0:9077", message)
         self.assertIn("http://192.168.1.50:9077", message)
         self.assertIn("Create a code: atom pair", message)
@@ -377,8 +377,15 @@ class AtomTestCase(unittest.TestCase):
             self.assertEqual(atom.cli_status(self.workspace), 0)
         status = json.loads(output.getvalue())
         self.assertEqual(status["atom"]["status"], "running")
+        self.assertEqual(status["atom"]["version"], "0.4.2")
         self.assertEqual(status["llama_server"]["status"], "ready")
         self.assertTrue(status["llama_server"]["health"])
+
+    def test_version_reports_the_node_version(self):
+        output = io.StringIO()
+        with redirect_stdout(output):
+            self.assertEqual(atom.main(["--workspace", str(self.workspace), "version"]), 0)
+        self.assertEqual(output.getvalue().strip(), "Atom server 0.4.2")
 
     def test_start_launches_background_preparation_when_model_is_installed(self):
         class Process:

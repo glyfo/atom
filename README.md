@@ -1,13 +1,13 @@
 # Atom
 
-Atom 0.4.1 runs five local inference capabilities on a Windows node and serves them to paired Macs on a private network.
+Atom 0.4.2 runs five local inference capabilities on a Windows node and serves them to paired Macs on a private network.
 
 ## Current release
 
-- Release: [`v0.4.1`](https://github.com/glyfo/atom/releases/tag/v0.4.1)
-- Client and node version: `0.4.1`
-- Homebrew: `glyfo/atom/atom` downloads `v0.4.1` and verifies its SHA-256 checksum.
-- `atom smoke` is included in `v0.4.1`.
+- Release: `v0.4.2`
+- Client and node version: `0.4.2`
+- Homebrew: `glyfo/atom/atom` downloads `v0.4.2` and verifies its SHA-256 checksum.
+- `atom smoke` is included in `v0.4.2`.
 
 | Capability | Model | Mac command | API |
 | --- | --- | --- | --- |
@@ -26,7 +26,7 @@ irm https://raw.githubusercontent.com/glyfo/atom/main/install.ps1 -OutFile "$env
 atom start
 ```
 
-`atom start` installs the required models and starts two local services: llama.cpp for code, decisions, and extraction, and stable-diffusion.cpp for images and video. Plan for about 17 GB of disk space. Use `atom status`, `atom doctor`, and `atom stop` to manage the node. Keep port `9077` on your private network.
+`atom start` installs the required models and starts two local services: llama.cpp for code, decisions, and extraction, and stable-diffusion.cpp for images and video. Plan for about 17 GB of disk space. Use `atom version` to confirm the installed node version. Use `atom status`, `atom doctor`, and `atom stop` to manage the node. Keep port `9077` on your private network.
 
 ## Connect a Mac
 
