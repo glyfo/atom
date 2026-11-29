@@ -117,7 +117,7 @@ class AtomTestCase(unittest.TestCase):
         client.require.side_effect = [{"status": "ok"}, {"bootstrap": {"status": "starting"}}]
         with patch.object(atom_client, "connection_url", return_value="http://192.168.1.50:9077"), patch.object(atom_client, "pair_node", return_value="token"), patch.object(atom_client, "AtomClient", return_value=client), patch.object(atom_client, "keychain_store"), patch.object(atom_client, "load_connections", return_value=connections), patch.object(atom_client, "save_connections"), patch.object(atom_client, "check") as check, patch.object(atom_client, "check_image") as check_image, redirect_stdout(output):
             self.assertEqual(atom_client.main(["connect", "alex-mac", "--code", "ABCDE-12345", "--host", "192.168.1.50"]), 0)
-        self.assertEqual(json.loads(output.getvalue()), {"connected": "alex-mac", "url": "http://192.168.1.50:9077", "default": "alex-mac", "status": "preparing", "next": "atom check"})
+        self.assertEqual(output.getvalue(), "Connected to Atom at http://192.168.1.50:9077.\nNode setup continues in the background.\nNext: atom check\n")
         check.assert_not_called()
         check_image.assert_not_called()
 
@@ -132,6 +132,12 @@ class AtomTestCase(unittest.TestCase):
         client.require.side_effect = [{}, {"installed": [], "available": []}]
         with self.assertRaisesRegex(atom_client.AtomClientError, "may still be preparing"):
             atom_client.check(client, "lfm3-1.7b")
+
+    def test_check_prints_a_clear_success_message(self):
+        output = io.StringIO()
+        with patch.object(atom_client, "client_for", return_value=Mock()), patch.object(atom_client, "check", return_value={"latency_ms": 42}), redirect_stdout(output):
+            self.assertEqual(atom_client.main(["check"]), 0)
+        self.assertEqual(output.getvalue(), "Text check passed in 42 ms.\nFor all capabilities and performance: atom smoke\n")
 
     def test_client_uses_windows_ip_and_automatic_mac_name(self):
         with patch("builtins.input", return_value="192.168.1.50"):

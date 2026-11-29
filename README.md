@@ -6,7 +6,7 @@ Atom has two packages: a Windows inference server and a macOS client.
 
 | Package | Version | Release tag | Lifecycle |
 | --- | --- | --- | --- |
-| `atom-cli` | `0.5.3` | [`cli-v0.5.3`](https://github.com/glyfo/atom/releases/tag/cli-v0.5.3) | Homebrew distributes and updates the macOS client. |
+| `atom-cli` | `0.5.4` | `cli-v0.5.4` | Homebrew distributes and updates the macOS client. |
 | `atom-server` | `0.4.12` | [`server-v0.4.12`](https://github.com/glyfo/atom/releases/tag/server-v0.4.12) | The Windows installer downloads and updates the inference server. |
 
 The packages can release independently. Update the client with Homebrew. Update the server with its Windows installer.
@@ -52,7 +52,14 @@ atom --version
 atom connect
 ```
 
-The current client version is `0.5.3`. To update it, run `brew update` and `brew upgrade glyfo/atom/atom`. `atom --version` prints `atom-cli 0.5.3`. Enter the pairing code shown by the Windows node. Atom stores the token in macOS Keychain. `atom connect` pairs quickly and reports whether preparation is still running. Then run `atom check` for a text-only check, or `atom smoke` for all five capabilities.
+The current client version is `0.5.4`. To update it, run `brew update` and `brew upgrade glyfo/atom/atom`. `atom --version` prints `atom-cli 0.5.4`. Enter the pairing code shown by the Windows node. Atom stores the token in macOS Keychain. `atom connect` confirms the connection and tells you the next step in plain language.
+
+After connecting, use one of these checks:
+
+```bash
+atom check  # Fast: confirms text generation only.
+atom smoke  # Complete: runs text, decision, extraction, image, and video three times.
+```
 
 To validate a node after setup, run:
 

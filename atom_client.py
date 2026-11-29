@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import base64
 import json
 import base64
 import os
@@ -21,7 +20,7 @@ DEFAULT_PORT = 9077
 DEFAULT_RUNTIME = "llama.cpp"
 DEFAULT_MODEL = "lfm3-1.7b"
 CLIENT_PACKAGE = "atom-cli"
-CLIENT_VERSION = "0.5.3"
+CLIENT_VERSION = "0.5.4"
 MEDIA_RESPONSE_LIMIT = 96 * 1024 * 1024
 
 
@@ -293,8 +292,8 @@ def main(argv: Optional[list[str]] = None) -> int:
     connect = sub.add_parser("connect"); connect.add_argument("name", nargs="?"); connect.add_argument("--url"); connect.add_argument("--host"); connect.add_argument("--port", type=int, default=DEFAULT_PORT); connect.add_argument("--code")
     status = sub.add_parser("status"); status.add_argument("name", nargs="?")
     logs = sub.add_parser("logs", help="Fetch diagnostic logs from the Windows node"); logs.add_argument("name", nargs="?")
-    check_parser = sub.add_parser("check"); check_parser.add_argument("name", nargs="?"); check_parser.add_argument("--model", default=DEFAULT_MODEL)
-    smoke = sub.add_parser("smoke", help="Run every Atom capability and save generated media"); smoke.add_argument("--name"); smoke.add_argument("--output-dir", type=Path, default=Path("atom-smoke")); smoke.add_argument("--runs", type=int, default=3)
+    check_parser = sub.add_parser("check", help="Verify text generation"); check_parser.add_argument("name", nargs="?"); check_parser.add_argument("--model", default=DEFAULT_MODEL)
+    smoke = sub.add_parser("smoke", help="Verify all capabilities and measure performance"); smoke.add_argument("--name"); smoke.add_argument("--output-dir", type=Path, default=Path("atom-smoke")); smoke.add_argument("--runs", type=int, default=3)
     image = sub.add_parser("image"); image.add_argument("prompt"); image.add_argument("--name"); image.add_argument("--output", type=Path, default=Path("atom-image.png")); image.add_argument("--width", type=int, default=1024); image.add_argument("--height", type=int, default=1024); image.add_argument("--steps", type=int, default=8)
     video = sub.add_parser("video"); video.add_argument("prompt"); video.add_argument("--name"); video.add_argument("--output", type=Path, default=Path("atom-video.webm")); video.add_argument("--width", type=int, default=832); video.add_argument("--height", type=int, default=480); video.add_argument("--frames", type=int, default=33); video.add_argument("--fps", type=int, default=16); video.add_argument("--steps", type=int, default=20)
     code = sub.add_parser("code"); code.add_argument("prompt"); code.add_argument("--name"); code.add_argument("--model", default=DEFAULT_MODEL)
@@ -313,7 +312,14 @@ def main(argv: Optional[list[str]] = None) -> int:
             ready = client.require("GET", "/ready")
             bootstrap = ready.get("bootstrap", {}) if isinstance(ready, dict) else {}
             status = str(bootstrap.get("status", "preparing")) if isinstance(bootstrap, dict) else "preparing"
-            output: dict[str, Any] = {"connected": name, "url": url.rstrip("/"), "default": name, "status": "ready" if status == "ready" else "preparing", "next": "atom check"}
+            print(f"Connected to Atom at {url.rstrip('/')}.")
+            if status == "ready":
+                print("Node setup is complete.\nNext: atom check")
+            elif status == "failed":
+                print("Node setup needs attention.\nRun: atom logs")
+            else:
+                print("Node setup continues in the background.\nNext: atom check")
+            return 0
         elif args.command == "version":
             print(f"{CLIENT_PACKAGE} {CLIENT_VERSION}"); return 0
         else:
@@ -334,7 +340,10 @@ def main(argv: Optional[list[str]] = None) -> int:
                 except json.JSONDecodeError as error: raise AtomClientError("--template must be valid JSON") from error
                 if not isinstance(template, dict): raise AtomClientError("--template must be a JSON object")
                 output = extract(client, args.document, template)
-            else: output = check(client, args.model)
+            else:
+                result = check(client, args.model)
+                print(f"Text check passed in {result['latency_ms']} ms.\nFor all capabilities and performance: atom smoke")
+                return 0
         print(json.dumps(output, indent=2)); return 0
     except AtomClientError as error:
         print(f"atom: {error}", file=sys.stderr); return 2
