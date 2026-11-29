@@ -22,7 +22,7 @@ DEFAULT_PORT = 9077
 DEFAULT_RUNTIME = "llama.cpp"
 DEFAULT_MODEL = "lfm3-1.7b"
 CLIENT_PACKAGE = "atom-cli"
-CLIENT_VERSION = "0.5.7"
+CLIENT_VERSION = "0.5.8"
 READY_TIMEOUT_SECONDS = 7200
 MEDIA_RESPONSE_LIMIT = 96 * 1024 * 1024
 
@@ -246,7 +246,7 @@ def run_smoke_check(client: AtomClient, output_dir: Path, runs: int = 3) -> dict
         checks = {"code": {"elapsed_ms": elapsed_ms}}
 
         decision, elapsed_ms = measure(lambda: decide(client, "A customer reports a duplicate charge.", {
-            "refund": {"type": "bool", "instructions": "Is the customer asking for a refund?"},
+            "refund": {"type": "noul", "instructions": "Is the customer asking for a refund?"},
         }))
         if decision.get("status") != "completed":
             raise AtomClientError("Decision check did not complete")

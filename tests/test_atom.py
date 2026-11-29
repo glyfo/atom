@@ -156,7 +156,8 @@ class AtomTestCase(unittest.TestCase):
 
     def test_smoke_check_runs_every_capability_and_saves_media(self):
         output_dir = self.workspace / "smoke"
-        report = atom_client.run_smoke_check(self.smoke_client(), output_dir)
+        client = self.smoke_client()
+        report = atom_client.run_smoke_check(client, output_dir)
         self.assertEqual(report["result"], "passed")
         self.assertEqual(report["runs"], 3)
         self.assertIsInstance(report["total_elapsed_ms"], (int, float))
@@ -173,6 +174,8 @@ class AtomTestCase(unittest.TestCase):
         for summary in report["summary"].values():
             self.assertLessEqual(summary["min_elapsed_ms"], summary["median_elapsed_ms"])
             self.assertLessEqual(summary["median_elapsed_ms"], summary["max_elapsed_ms"])
+        decision_calls = [call for call in client.require.call_args_list if call.args[1] == "/decide"]
+        self.assertEqual(decision_calls[0].args[2]["questions"]["refund"]["type"], "noul")
 
     def test_smoke_command_prints_a_passing_report(self):
         output_dir = self.workspace / "smoke-command"
