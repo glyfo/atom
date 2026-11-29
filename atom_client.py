@@ -297,9 +297,7 @@ def wait_until_ready(client: AtomClient, timeout_seconds: int = READY_TIMEOUT_SE
         if status == "ready":
             return ready
         if status == "failed":
-            detail = bootstrap.get("detail", "Service preparation failed")
-            log = bootstrap.get("log", "logs/bootstrap.log")
-            raise AtomClientError(f"Atom could not prepare llama-server: {detail}. Run: atom logs")
+            raise AtomClientError("Atom setup failed. Run: atom logs")
         last = str(status or "starting")
         time.sleep(1)
     raise AtomClientError(f"Atom is still preparing services ({last}). Run: atom logs")

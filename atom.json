@@ -109,6 +109,7 @@
         "version": "d038fea",
         "url": "https://huggingface.co/numind/NuExtract-2.0-2B-GGUF/resolve/d038fea37fabeac3b790964dd3d2a5061dcbb110/mmproj-BF16.gguf",
         "sha256": "1dfecc4a9a2ed38443a746df8d5a120d8240bef3dfd535d462548c43a366a8fc",
+        "destination": "models/mmproj-NuExtract-2.0-2B-BF16.gguf",
         "validation": "gguf",
         "size": 1334666560,
         "role": "artifact"

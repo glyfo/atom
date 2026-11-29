@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import Any
 
 SERVER_PACKAGE = "atom-server"
-SERVER_VERSION = "0.4.8"
+SERVER_VERSION = "0.4.9"
 MAX_BODY = 32 * 1024 * 1024
 MAX_MEDIA_RESPONSE = 96 * 1024 * 1024
 RUNTIME_TIMEOUT = 30
@@ -1233,7 +1233,7 @@ def cli_start(workspace: Path) -> int:
         finally:
             log.close()
         state = load_state(workspace); state["bootstrap"] = {"status": "starting", "pid": process.pid, "marker": marker, "started_at": int(time.time()), "log": "logs/bootstrap.log"}; save_state(workspace, state)
-    print(f"Pairing code: {pairing_code}\nThe code expires in 10 minutes and works once.\nPreparing all model services in the background. Check atom status; logs are in logs/bootstrap.log.")
+    print(f"Pairing code: {pairing_code}\nThe code expires in 10 minutes and works once.\nAtom is starting.\nOn your Mac: atom connect")
     return cli_status(workspace)
 
 
