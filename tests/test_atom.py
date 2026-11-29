@@ -180,6 +180,10 @@ class AtomTestCase(unittest.TestCase):
             self.assertLessEqual(summary["median_elapsed_ms"], summary["max_elapsed_ms"])
         decision_calls = [call for call in client.require.call_args_list if call.args[1] == "/decide"]
         self.assertEqual(decision_calls[0].args[2]["questions"]["refund"]["type"], "noul")
+        image_call = next(call for call in client.require.call_args_list if call.args[1] == "/image")
+        video_call = next(call for call in client.require.call_args_list if call.args[1] == "/video")
+        self.assertIn("mountain landscape", image_call.args[2]["prompt"])
+        self.assertIn("Clouds drift slowly", video_call.args[2]["prompt"])
         self.assertEqual(sum("first run establishes" in message for message in progress), 1)
         self.assertIn("Run 3/3", progress)
         self.assertIn("Inference validation passed", atom_client.smoke_summary(report))
@@ -205,8 +209,8 @@ class AtomTestCase(unittest.TestCase):
     def test_smoke_benchmark_uses_representative_media_workloads(self):
         client = self.smoke_client()
         report = atom_client.run_smoke_check(client, self.workspace / "benchmark", runs=1, profile_name="benchmark")
-        self.assertEqual(report["workloads"]["image"], "512x512, 8 steps")
-        self.assertEqual(report["workloads"]["video"], "512x288, 17 frames, 8 steps")
+        self.assertEqual(report["workloads"]["image"], "mountain sunrise, 512x512, 8 steps")
+        self.assertEqual(report["workloads"]["video"], "mountain sunrise with moving clouds, 512x288, 17 frames, 8 steps")
         image_call = next(call for call in client.require.call_args_list if call.args[1] == "/image")
         video_call = next(call for call in client.require.call_args_list if call.args[1] == "/video")
         self.assertEqual(image_call.args[2]["width"], 512)

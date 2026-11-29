@@ -22,7 +22,7 @@ DEFAULT_PORT = 9077
 DEFAULT_RUNTIME = "llama.cpp"
 DEFAULT_MODEL = "lfm3-1.7b"
 CLIENT_PACKAGE = "atom-cli"
-CLIENT_VERSION = "0.5.12"
+CLIENT_VERSION = "0.5.13"
 READY_TIMEOUT_SECONDS = 7200
 MEDIA_RESPONSE_LIMIT = 96 * 1024 * 1024
 SMOKE_PROFILES = {
@@ -37,6 +37,8 @@ SMOKE_PROFILES = {
         "video": {"width": 512, "height": 288, "frames": 17, "fps": 8, "steps": 8},
     },
 }
+SMOKE_IMAGE_PROMPT = "A cinematic mountain landscape at sunrise, snow-covered peaks, warm golden light, realistic detail."
+SMOKE_VIDEO_PROMPT = "A cinematic mountain landscape at sunrise. Clouds drift slowly above snow-covered peaks. Static camera, natural motion, realistic detail."
 
 
 class AtomClientError(Exception):
@@ -307,7 +309,7 @@ def run_smoke_check(client: AtomClient, output_dir: Path, runs: int = 3, progres
             progress(f"  Extraction      passed  {format_elapsed_ms(elapsed_ms)}")
 
         image_workload = profile["image"]
-        _, elapsed_ms = measure(lambda: generate_image(client, "A simple blue square on a clean white background", run_dir / "image.png", image_workload["width"], image_workload["height"], image_workload["steps"]))
+        _, elapsed_ms = measure(lambda: generate_image(client, SMOKE_IMAGE_PROMPT, run_dir / "image.png", image_workload["width"], image_workload["height"], image_workload["steps"]))
         checks["image"] = {"elapsed_ms": elapsed_ms}
         if progress:
             progress(f"  Image           passed  {format_elapsed_ms(elapsed_ms)}")
@@ -318,7 +320,7 @@ def run_smoke_check(client: AtomClient, output_dir: Path, runs: int = 3, progres
             else:
                 progress(f"  Video           running. Estimated time: {format_elapsed_ms(previous_video_elapsed_ms)}")
         video_workload = profile["video"]
-        _, video_elapsed_ms = measure(lambda: generate_video(client, "A blue square moving slowly on a white background", run_dir / "video.webm", video_workload["width"], video_workload["height"], video_workload["frames"], video_workload["fps"], video_workload["steps"], announce=False))
+        _, video_elapsed_ms = measure(lambda: generate_video(client, SMOKE_VIDEO_PROMPT, run_dir / "video.webm", video_workload["width"], video_workload["height"], video_workload["frames"], video_workload["fps"], video_workload["steps"], announce=False))
         checks["video"] = {"elapsed_ms": video_elapsed_ms}
         if progress:
             progress(f"  Video           passed  {format_elapsed_ms(video_elapsed_ms)}")
@@ -334,8 +336,8 @@ def run_smoke_check(client: AtomClient, output_dir: Path, runs: int = 3, progres
         summary[name] = {"min_elapsed_ms": min(values), "median_elapsed_ms": round(statistics.median(values)), "max_elapsed_ms": max(values)}
     workloads = {
         "text": "short reply", "code": "small Python function", "decision": "one typed question", "extraction": "one invoice",
-        "image": f"{image_workload['width']}x{image_workload['height']}, {image_workload['steps']} steps",
-        "video": f"{video_workload['width']}x{video_workload['height']}, {video_workload['frames']} frames, {video_workload['steps']} steps",
+        "image": f"mountain sunrise, {image_workload['width']}x{image_workload['height']}, {image_workload['steps']} steps",
+        "video": f"mountain sunrise with moving clouds, {video_workload['width']}x{video_workload['height']}, {video_workload['frames']} frames, {video_workload['steps']} steps",
     }
     return {"result": "passed", "profile": profile_name, "profile_description": profile["description"], "workloads": workloads, "runs": runs, "output_dir": str(output_dir), "total_elapsed_ms": round((time.monotonic() - started) * 1000), "summary": summary, "iterations": iterations}
 
