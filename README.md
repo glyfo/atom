@@ -6,7 +6,7 @@ Atom has two packages: a Windows inference server and a macOS client.
 
 | Package | Version | Release tag | Lifecycle |
 | --- | --- | --- | --- |
-| `atom-cli` | `0.5.4` | `cli-v0.5.4` | Homebrew distributes and updates the macOS client. |
+| `atom-cli` | `0.5.5` | `cli-v0.5.5` | Homebrew distributes and updates the macOS client. |
 | `atom-server` | `0.4.12` | [`server-v0.4.12`](https://github.com/glyfo/atom/releases/tag/server-v0.4.12) | The Windows installer downloads and updates the inference server. |
 
 The packages can release independently. Update the client with Homebrew. Update the server with its Windows installer.
@@ -33,7 +33,7 @@ Run the same command to install, update, or repair the published server version.
 
 ## Troubleshoot startup
 
-If a service is blocked or `atom connect` reports that preparation failed, run this command on the Mac:
+If `atom smoke` fails, run this command on the Mac:
 
 ```bash
 atom logs
@@ -52,14 +52,7 @@ atom --version
 atom connect
 ```
 
-The current client version is `0.5.4`. To update it, run `brew update` and `brew upgrade glyfo/atom/atom`. `atom --version` prints `atom-cli 0.5.4`. Enter the pairing code shown by the Windows node. Atom stores the token in macOS Keychain. `atom connect` confirms the connection and tells you the next step in plain language.
-
-After connecting, use one of these checks:
-
-```bash
-atom check  # Fast: confirms text generation only.
-atom smoke  # Complete: runs text, decision, extraction, image, and video three times.
-```
+The current client version is `0.5.5`. To update it, run `brew update` and `brew upgrade glyfo/atom/atom`. `atom --version` prints `atom-cli 0.5.5`. Enter the pairing code shown by the Windows node. Atom stores the token in macOS Keychain. `atom connect` confirms only the network connection and authorization; it does not run models.
 
 To validate a node after setup, run:
 
@@ -67,7 +60,7 @@ To validate a node after setup, run:
 atom smoke
 ```
 
-`atom smoke` runs all five capabilities three times. It saves each image and video under `atom-smoke/run-1/` through `atom-smoke/run-3/`, then prints the time for every request and the minimum, median, and maximum for each capability. The first run includes initial model loading; the report is a baseline for that node, not a universal speed benchmark. The command exits with code 2 if a check fails.
+`atom smoke` is the only validation step. It waits for Atom setup when needed, then runs all five capabilities—text, decision, extraction, image, and video—three times. It saves each image and video under `atom-smoke/run-1/` through `atom-smoke/run-3/`, then prints the time for every request and the minimum, median, and maximum for each capability. The first run includes initial model loading; the report is a baseline for that node, not a universal speed benchmark. The command exits with code 2 if validation fails.
 
 ## Use the capabilities
 

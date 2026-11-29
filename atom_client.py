@@ -20,7 +20,8 @@ DEFAULT_PORT = 9077
 DEFAULT_RUNTIME = "llama.cpp"
 DEFAULT_MODEL = "lfm3-1.7b"
 CLIENT_PACKAGE = "atom-cli"
-CLIENT_VERSION = "0.5.4"
+CLIENT_VERSION = "0.5.5"
+READY_TIMEOUT_SECONDS = 7200
 MEDIA_RESPONSE_LIMIT = 96 * 1024 * 1024
 
 
@@ -150,21 +151,6 @@ def client_for(name: Optional[str]) -> AtomClient:
     return AtomClient(connection["url"], keychain_read(str(selected)))
 
 
-def check(client: AtomClient, model: str) -> dict[str, Any]:
-    started = time.monotonic()
-    client.require("GET", "/health")
-    models = client.require("GET", "/models")
-    available = {item.get("id") for item in models.get("available", []) if isinstance(item, dict)}
-    installed = {item.get("id") for item in models.get("installed", []) if isinstance(item, dict)}
-    if model not in available | installed:
-        raise AtomClientError(f"Text model is not ready: {model}. Atom may still be preparing; run: atom logs")
-    response = client.require("POST", "/run", {"model": model, "input": {"prompt": "Reply with pong", "max_tokens": 16}})
-    text = response.get("output", {}).get("text")
-    if not isinstance(text, str) or not text:
-        raise AtomClientError("Text generation returned an empty response. The node is connected; run: atom smoke")
-    return {"result": "passed", "model": model, "latency_ms": round((time.monotonic() - started) * 1000), "text_length": len(text)}
-
-
 def check_image(client: AtomClient) -> dict[str, Any]:
     started = time.monotonic()
     response = client.require("POST", "/image", {"prompt": "A simple blue square on a clean white background", "width": 256, "height": 256, "steps": 4})
@@ -285,6 +271,20 @@ def run_smoke_check(client: AtomClient, output_dir: Path, runs: int = 3) -> dict
     return {"result": "passed", "runs": runs, "output_dir": str(output_dir), "total_elapsed_ms": round((time.monotonic() - started) * 1000), "summary": summary, "iterations": iterations}
 
 
+def wait_until_ready(client: AtomClient, timeout_seconds: int = READY_TIMEOUT_SECONDS) -> None:
+    deadline = time.monotonic() + timeout_seconds
+    while time.monotonic() < deadline:
+        ready = client.require("GET", "/ready")
+        bootstrap = ready.get("bootstrap", {}) if isinstance(ready, dict) else {}
+        status = bootstrap.get("status") if isinstance(bootstrap, dict) else None
+        if status == "ready":
+            return
+        if status == "failed":
+            raise AtomClientError("Atom setup failed. Run: atom logs")
+        time.sleep(1)
+    raise AtomClientError("Atom setup is taking longer than expected. Run: atom logs")
+
+
 def main(argv: Optional[list[str]] = None) -> int:
     parser = argparse.ArgumentParser(prog="atom")
     parser.add_argument("--version", action="version", version=f"{CLIENT_PACKAGE} {CLIENT_VERSION}")
@@ -292,7 +292,6 @@ def main(argv: Optional[list[str]] = None) -> int:
     connect = sub.add_parser("connect"); connect.add_argument("name", nargs="?"); connect.add_argument("--url"); connect.add_argument("--host"); connect.add_argument("--port", type=int, default=DEFAULT_PORT); connect.add_argument("--code")
     status = sub.add_parser("status"); status.add_argument("name", nargs="?")
     logs = sub.add_parser("logs", help="Fetch diagnostic logs from the Windows node"); logs.add_argument("name", nargs="?")
-    check_parser = sub.add_parser("check", help="Verify text generation"); check_parser.add_argument("name", nargs="?"); check_parser.add_argument("--model", default=DEFAULT_MODEL)
     smoke = sub.add_parser("smoke", help="Verify all capabilities and measure performance"); smoke.add_argument("--name"); smoke.add_argument("--output-dir", type=Path, default=Path("atom-smoke")); smoke.add_argument("--runs", type=int, default=3)
     image = sub.add_parser("image"); image.add_argument("prompt"); image.add_argument("--name"); image.add_argument("--output", type=Path, default=Path("atom-image.png")); image.add_argument("--width", type=int, default=1024); image.add_argument("--height", type=int, default=1024); image.add_argument("--steps", type=int, default=8)
     video = sub.add_parser("video"); video.add_argument("prompt"); video.add_argument("--name"); video.add_argument("--output", type=Path, default=Path("atom-video.webm")); video.add_argument("--width", type=int, default=832); video.add_argument("--height", type=int, default=480); video.add_argument("--frames", type=int, default=33); video.add_argument("--fps", type=int, default=16); video.add_argument("--steps", type=int, default=20)
@@ -309,16 +308,8 @@ def main(argv: Optional[list[str]] = None) -> int:
             token = pair_node(url, name, code)
             client = AtomClient(url, token); client.require("GET", "/health")
             keychain_store(name, token); connections = load_connections(); connections["nodes"][name] = {"url": url.rstrip("/")}; connections["default"] = name; save_connections(connections)
-            ready = client.require("GET", "/ready")
-            bootstrap = ready.get("bootstrap", {}) if isinstance(ready, dict) else {}
-            status = str(bootstrap.get("status", "preparing")) if isinstance(bootstrap, dict) else "preparing"
             print(f"Connected to Atom at {url.rstrip('/')}.")
-            if status == "ready":
-                print("Node setup is complete.\nNext: atom check")
-            elif status == "failed":
-                print("Node setup needs attention.\nRun: atom logs")
-            else:
-                print("Node setup continues in the background.\nNext: atom check")
+            print("To validate the node: atom smoke")
             return 0
         elif args.command == "version":
             print(f"{CLIENT_PACKAGE} {CLIENT_VERSION}"); return 0
@@ -326,7 +317,10 @@ def main(argv: Optional[list[str]] = None) -> int:
             client = client_for(args.name)
             if args.command == "status": output = client.require("GET", "/system")
             elif args.command == "logs": output = client.require("GET", "/logs")
-            elif args.command == "smoke": output = run_smoke_check(client, args.output_dir, args.runs)
+            elif args.command == "smoke":
+                print("Waiting for Atom to finish setup...")
+                wait_until_ready(client)
+                output = run_smoke_check(client, args.output_dir, args.runs)
             elif args.command == "image": output = generate_image(client, args.prompt, args.output, args.width, args.height, args.steps)
             elif args.command == "video": output = generate_video(client, args.prompt, args.output, args.width, args.height, args.frames, args.fps, args.steps)
             elif args.command == "code": output = generate_code(client, args.prompt, args.model)
@@ -340,10 +334,7 @@ def main(argv: Optional[list[str]] = None) -> int:
                 except json.JSONDecodeError as error: raise AtomClientError("--template must be valid JSON") from error
                 if not isinstance(template, dict): raise AtomClientError("--template must be a JSON object")
                 output = extract(client, args.document, template)
-            else:
-                result = check(client, args.model)
-                print(f"Text check passed in {result['latency_ms']} ms.\nFor all capabilities and performance: atom smoke")
-                return 0
+            else: parser.error(f"unknown command: {args.command}")
         print(json.dumps(output, indent=2)); return 0
     except AtomClientError as error:
         print(f"atom: {error}", file=sys.stderr); return 2

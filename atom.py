@@ -1355,7 +1355,7 @@ def cli_doctor(workspace: Path) -> int:
     elif not executable or not model_is_installed or not software["runtime"]["connected"]:
         next_step = "Restart services: atom stop; atom start"
     else:
-        next_step = "Ready. On the Mac, run: atom check"
+        next_step = "Ready. On the Mac, run: atom smoke"
     print(f"\n{next_step}")
     return 0
 

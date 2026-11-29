@@ -110,34 +110,22 @@ class AtomTestCase(unittest.TestCase):
         token = atom_client.pair_node(f"http://127.0.0.1:{self.server.server_port}", "alex-mac", code)
         self.assertTrue(atom.token_is_valid(atom.load_credentials(self.workspace), token))
 
-    def test_connect_checks_readiness_once_without_running_generation(self):
+    def test_connect_only_validates_connection(self):
         client = Mock()
         connections = {"default": None, "nodes": {}}
         output = io.StringIO()
-        client.require.side_effect = [{"status": "ok"}, {"bootstrap": {"status": "starting"}}]
-        with patch.object(atom_client, "connection_url", return_value="http://192.168.1.50:9077"), patch.object(atom_client, "pair_node", return_value="token"), patch.object(atom_client, "AtomClient", return_value=client), patch.object(atom_client, "keychain_store"), patch.object(atom_client, "load_connections", return_value=connections), patch.object(atom_client, "save_connections"), patch.object(atom_client, "check") as check, patch.object(atom_client, "check_image") as check_image, redirect_stdout(output):
+        with patch.object(atom_client, "connection_url", return_value="http://192.168.1.50:9077"), patch.object(atom_client, "pair_node", return_value="token"), patch.object(atom_client, "AtomClient", return_value=client), patch.object(atom_client, "keychain_store"), patch.object(atom_client, "load_connections", return_value=connections), patch.object(atom_client, "save_connections"), patch.object(atom_client, "check_image") as check_image, redirect_stdout(output):
             self.assertEqual(atom_client.main(["connect", "alex-mac", "--code", "ABCDE-12345", "--host", "192.168.1.50"]), 0)
-        self.assertEqual(output.getvalue(), "Connected to Atom at http://192.168.1.50:9077.\nNode setup continues in the background.\nNext: atom check\n")
-        check.assert_not_called()
+        self.assertEqual(output.getvalue(), "Connected to Atom at http://192.168.1.50:9077.\nTo validate the node: atom smoke\n")
         check_image.assert_not_called()
 
-    def test_check_explains_an_empty_text_response(self):
-        client = Mock()
-        client.require.side_effect = [{}, {"installed": [{"id": "lfm3-1.7b"}], "available": []}, {"output": {}}]
-        with self.assertRaisesRegex(atom_client.AtomClientError, "run: atom smoke"):
-            atom_client.check(client, "lfm3-1.7b")
-
-    def test_check_explains_when_the_text_model_is_still_preparing(self):
-        client = Mock()
-        client.require.side_effect = [{}, {"installed": [], "available": []}]
-        with self.assertRaisesRegex(atom_client.AtomClientError, "may still be preparing"):
-            atom_client.check(client, "lfm3-1.7b")
-
-    def test_check_prints_a_clear_success_message(self):
+    def test_smoke_waits_for_setup_before_validating(self):
         output = io.StringIO()
-        with patch.object(atom_client, "client_for", return_value=Mock()), patch.object(atom_client, "check", return_value={"latency_ms": 42}), redirect_stdout(output):
-            self.assertEqual(atom_client.main(["check"]), 0)
-        self.assertEqual(output.getvalue(), "Text check passed in 42 ms.\nFor all capabilities and performance: atom smoke\n")
+        client = Mock()
+        with patch.object(atom_client, "client_for", return_value=client), patch.object(atom_client, "wait_until_ready") as wait, patch.object(atom_client, "run_smoke_check", return_value={"result": "passed"}), redirect_stdout(output):
+            self.assertEqual(atom_client.main(["smoke"]), 0)
+        wait.assert_called_once_with(client)
+        self.assertTrue(output.getvalue().startswith("Waiting for Atom to finish setup...\n"))
 
     def test_client_uses_windows_ip_and_automatic_mac_name(self):
         with patch("builtins.input", return_value="192.168.1.50"):
@@ -189,15 +177,15 @@ class AtomTestCase(unittest.TestCase):
     def test_smoke_command_prints_a_passing_report(self):
         output_dir = self.workspace / "smoke-command"
         output = io.StringIO()
-        with patch.object(atom_client, "client_for", return_value=self.smoke_client()), redirect_stdout(output):
+        with patch.object(atom_client, "client_for", return_value=self.smoke_client()), patch.object(atom_client, "wait_until_ready"), redirect_stdout(output):
             self.assertEqual(atom_client.main(["smoke", "--output-dir", str(output_dir)]), 0)
-        report = json.loads(output.getvalue())
+        report = json.loads(output.getvalue().split("\n", 1)[1])
         self.assertEqual(report["result"], "passed")
         self.assertEqual(report["output_dir"], str(output_dir))
 
     def test_smoke_command_uses_the_default_output_directory(self):
         client = self.smoke_client()
-        with patch.object(atom_client, "client_for", return_value=client), patch.object(atom_client, "run_smoke_check", return_value={"result": "passed"}) as run:
+        with patch.object(atom_client, "client_for", return_value=client), patch.object(atom_client, "wait_until_ready"), patch.object(atom_client, "run_smoke_check", return_value={"result": "passed"}) as run:
             self.assertEqual(atom_client.main(["smoke"]), 0)
         run.assert_called_once_with(client, Path("atom-smoke"), 3)
 
@@ -374,7 +362,7 @@ class AtomTestCase(unittest.TestCase):
         self.assertIn("llama-server: installed", report)
         self.assertIn("Runtime API: reachable", report)
         self.assertIn("Default model (lfm3-1.7b): installed", report)
-        self.assertIn("Ready. On the Mac, run: atom check", report)
+        self.assertIn("Ready. On the Mac, run: atom smoke", report)
 
     def test_runtime_start_keeps_readiness_error_when_cleanup_fails(self):
         state = atom.load_state(self.workspace)
