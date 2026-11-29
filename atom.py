@@ -30,7 +30,7 @@ from pathlib import Path
 from typing import Any
 
 SERVER_PACKAGE = "atom-server"
-SERVER_VERSION = "0.4.13"
+SERVER_VERSION = "0.4.14"
 MAX_BODY = 32 * 1024 * 1024
 MAX_MEDIA_RESPONSE = 96 * 1024 * 1024
 RUNTIME_TIMEOUT = 30
@@ -1252,6 +1252,10 @@ def cli_stop(workspace: Path) -> int:
     state = load_state(workspace); record = state.get("server")
     if not record: print("Atom is not running."); return 0
     pid = record.get("pid")
+    if not isinstance(pid, int) or not pid_alive(pid):
+        state["server"] = None; save_state(workspace, state)
+        print("Atom was not running. Removed stale state.")
+        return 0
     if not is_owned_process(record, pid): print("Cannot verify Atom process ownership. No process was stopped.", file=sys.stderr); return 1
     try: stop_managed_runtime(workspace)
     except AtomError: pass

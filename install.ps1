@@ -3,7 +3,7 @@
 # Copyright 2026 GLYFO LABS LLC
 [CmdletBinding()]
 param(
-    [string]$Version = "server-v0.4.13",
+    [string]$Version = "server-v0.4.14",
     [string]$Repository = "https://raw.githubusercontent.com/glyfo/atom"
 )
 
@@ -34,8 +34,7 @@ $legacyWorkspace = Join-Path $env:LOCALAPPDATA "GlyfoLabs\Atom"
 if (-not (Test-Path $workspace) -and (Test-Path $legacyWorkspace)) {
     $legacyLauncher = Join-Path $legacyWorkspace "atom.cmd"
     if (Test-Path $legacyLauncher) {
-        Write-Host "Stopping the legacy Atom services before moving the workspace."
-        & $legacyLauncher stop
+        $null = & $legacyLauncher stop 2>&1
         if ($LASTEXITCODE -ne 0) {
             Write-Error "Atom could not safely stop its legacy services. No files were moved. Run atom stop, then run the installer again."
             exit 1
@@ -46,8 +45,7 @@ if (-not (Test-Path $workspace) -and (Test-Path $legacyWorkspace)) {
 New-Item -ItemType Directory -Force -Path $workspace, (Join-Path $workspace "runtimes"), (Join-Path $workspace "models"), (Join-Path $workspace "logs") | Out-Null
 $existingLauncher = Join-Path $workspace "atom.cmd"
 if (Test-Path $existingLauncher) {
-    Write-Host "Stopping the existing Atom services before updating the runtime."
-    & $existingLauncher stop
+    $null = & $existingLauncher stop 2>&1
     if ($LASTEXITCODE -ne 0) {
         Write-Error "Atom could not safely stop its existing services. No files were updated. Run atom stop, then run the installer again."
         exit 1
