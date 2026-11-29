@@ -53,7 +53,13 @@ Enter the Windows IP and pairing code from `atom start`. `atom connect` verifies
 atom smoke
 ```
 
-`atom smoke` is the only validation command. It runs all six capabilities three times, shows each result and its request time, then prints a pass or fail summary. It saves each image and video under `atom-smoke/run-1/` through `atom-smoke/run-3/`.
+`atom smoke` is the only validation command. It runs all six capabilities three times with small verification workloads, shows each result and its request time, then prints a pass or fail summary. It saves each image and video under `atom-smoke/run-1/` through `atom-smoke/run-3/`.
+
+To measure representative image and video workloads, run:
+
+```bash
+atom smoke --profile benchmark --runs 1
+```
 
 ## Troubleshoot
 

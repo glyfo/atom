@@ -22,9 +22,21 @@ DEFAULT_PORT = 9077
 DEFAULT_RUNTIME = "llama.cpp"
 DEFAULT_MODEL = "lfm3-1.7b"
 CLIENT_PACKAGE = "atom-cli"
-CLIENT_VERSION = "0.5.10"
+CLIENT_VERSION = "0.5.11"
 READY_TIMEOUT_SECONDS = 7200
 MEDIA_RESPONSE_LIMIT = 96 * 1024 * 1024
+SMOKE_PROFILES = {
+    "quick": {
+        "description": "small verification workloads, not a throughput benchmark",
+        "image": {"width": 256, "height": 256, "steps": 4},
+        "video": {"width": 256, "height": 256, "frames": 5, "fps": 5, "steps": 1},
+    },
+    "benchmark": {
+        "description": "representative inference workloads",
+        "image": {"width": 512, "height": 512, "steps": 8},
+        "video": {"width": 512, "height": 288, "frames": 17, "fps": 8, "steps": 8},
+    },
+}
 
 
 class AtomClientError(Exception):
@@ -238,9 +250,12 @@ def format_elapsed_ms(elapsed_ms: int | float) -> str:
     return f"{minutes} min {seconds:02d} s"
 
 
-def run_smoke_check(client: AtomClient, output_dir: Path, runs: int = 3, progress: Optional[Callable[[str], None]] = None) -> dict[str, Any]:
+def run_smoke_check(client: AtomClient, output_dir: Path, runs: int = 3, progress: Optional[Callable[[str], None]] = None, profile_name: str = "quick") -> dict[str, Any]:
     if not 1 <= runs <= 10:
         raise AtomClientError("Smoke runs must be between 1 and 10")
+    profile = SMOKE_PROFILES.get(profile_name)
+    if not profile:
+        raise AtomClientError("Smoke profile must be quick or benchmark")
     started = time.monotonic()
     output_dir.mkdir(parents=True, exist_ok=True)
 
@@ -291,7 +306,8 @@ def run_smoke_check(client: AtomClient, output_dir: Path, runs: int = 3, progres
         if progress:
             progress(f"  Extraction      passed  {format_elapsed_ms(elapsed_ms)}")
 
-        _, elapsed_ms = measure(lambda: generate_image(client, "A simple blue square on a clean white background", run_dir / "image.png", 256, 256, 4))
+        image_workload = profile["image"]
+        _, elapsed_ms = measure(lambda: generate_image(client, "A simple blue square on a clean white background", run_dir / "image.png", image_workload["width"], image_workload["height"], image_workload["steps"]))
         checks["image"] = {"elapsed_ms": elapsed_ms}
         if progress:
             progress(f"  Image           passed  {format_elapsed_ms(elapsed_ms)}")
@@ -301,7 +317,8 @@ def run_smoke_check(client: AtomClient, output_dir: Path, runs: int = 3, progres
                 progress("  Video           running. This first run establishes the time estimate.")
             else:
                 progress(f"  Video           running. Estimated time: {format_elapsed_ms(previous_video_elapsed_ms)}")
-        _, video_elapsed_ms = measure(lambda: generate_video(client, "A blue square moving slowly on a white background", run_dir / "video.webm", 256, 256, 5, 5, 1, announce=False))
+        video_workload = profile["video"]
+        _, video_elapsed_ms = measure(lambda: generate_video(client, "A blue square moving slowly on a white background", run_dir / "video.webm", video_workload["width"], video_workload["height"], video_workload["frames"], video_workload["fps"], video_workload["steps"], announce=False))
         checks["video"] = {"elapsed_ms": video_elapsed_ms}
         if progress:
             progress(f"  Video           passed  {format_elapsed_ms(video_elapsed_ms)}")
@@ -315,17 +332,24 @@ def run_smoke_check(client: AtomClient, output_dir: Path, runs: int = 3, progres
     for name in ("text", "code", "decision", "extraction", "image", "video"):
         values = [run["checks"][name]["elapsed_ms"] for run in iterations]
         summary[name] = {"min_elapsed_ms": min(values), "median_elapsed_ms": round(statistics.median(values)), "max_elapsed_ms": max(values)}
-    return {"result": "passed", "runs": runs, "output_dir": str(output_dir), "total_elapsed_ms": round((time.monotonic() - started) * 1000), "summary": summary, "iterations": iterations}
+    workloads = {
+        "text": "short reply", "code": "small Python function", "decision": "one typed question", "extraction": "one invoice",
+        "image": f"{image_workload['width']}x{image_workload['height']}, {image_workload['steps']} steps",
+        "video": f"{video_workload['width']}x{video_workload['height']}, {video_workload['frames']} frames, {video_workload['steps']} steps",
+    }
+    return {"result": "passed", "profile": profile_name, "profile_description": profile["description"], "workloads": workloads, "runs": runs, "output_dir": str(output_dir), "total_elapsed_ms": round((time.monotonic() - started) * 1000), "summary": summary, "iterations": iterations}
 
 
 def smoke_summary(report: dict[str, Any]) -> str:
     labels = {"text": "Text generation", "code": "Code generation", "decision": "Decision", "extraction": "Extraction", "image": "Image", "video": "Video"}
-    lines = ["", "Inference capacity validated", f"Completed {report['runs']} runs in {format_elapsed_ms(report['total_elapsed_ms'])}.", ""]
+    title = "Inference benchmark passed" if report["profile"] == "benchmark" else "Inference validation passed"
+    lines = ["", title, f"Profile: {report['profile']} ({report['profile_description']}).", f"Completed {report['runs']} runs in {format_elapsed_ms(report['total_elapsed_ms'])}.", ""]
     for name in ("text", "code", "decision", "extraction", "image", "video"):
         timing = report["summary"][name]
         range_text = f"{format_elapsed_ms(timing['min_elapsed_ms'])}–{format_elapsed_ms(timing['max_elapsed_ms'])}"
         lines.append(f"  {labels[name]:<15} passed  median {format_elapsed_ms(timing['median_elapsed_ms'])}  range {range_text}")
     lines.extend(["", f"Test outputs: {report['output_dir']}/run-1 through run-{report['runs']}"])
+    lines.append("Workloads: " + "; ".join(f"{name} {workload}" for name, workload in report["workloads"].items()))
     return "\n".join(lines)
 
 
@@ -354,7 +378,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     connect = sub.add_parser("connect"); connect.add_argument("name", nargs="?"); connect.add_argument("--url"); connect.add_argument("--host"); connect.add_argument("--port", type=int, default=DEFAULT_PORT); connect.add_argument("--code")
     status = sub.add_parser("status"); status.add_argument("name", nargs="?")
     logs = sub.add_parser("logs", help="Fetch diagnostic logs from the Windows node"); logs.add_argument("name", nargs="?")
-    smoke = sub.add_parser("smoke", help="Verify all capabilities and measure performance"); smoke.add_argument("--name"); smoke.add_argument("--output-dir", type=Path, default=Path("atom-smoke")); smoke.add_argument("--runs", type=int, default=3)
+    smoke = sub.add_parser("smoke", help="Validate inference capabilities or benchmark representative workloads"); smoke.add_argument("--name"); smoke.add_argument("--output-dir", type=Path, default=Path("atom-smoke")); smoke.add_argument("--runs", type=int, default=3); smoke.add_argument("--profile", choices=tuple(SMOKE_PROFILES), default="quick")
     image = sub.add_parser("image"); image.add_argument("prompt"); image.add_argument("--name"); image.add_argument("--output", type=Path, default=Path("atom-image.png")); image.add_argument("--width", type=int, default=1024); image.add_argument("--height", type=int, default=1024); image.add_argument("--steps", type=int, default=8)
     video = sub.add_parser("video"); video.add_argument("prompt"); video.add_argument("--name"); video.add_argument("--output", type=Path, default=Path("atom-video.webm")); video.add_argument("--width", type=int, default=832); video.add_argument("--height", type=int, default=480); video.add_argument("--frames", type=int, default=33); video.add_argument("--fps", type=int, default=16); video.add_argument("--steps", type=int, default=20)
     text = sub.add_parser("text"); text.add_argument("prompt"); text.add_argument("--name"); text.add_argument("--model", default=DEFAULT_MODEL)
@@ -381,8 +405,11 @@ def main(argv: Optional[list[str]] = None) -> int:
             elif args.command == "logs": output = client.require("GET", "/logs")
             elif args.command == "smoke":
                 wait_until_ready(client, on_wait=print)
-                print(f"Testing inference capacity with {args.runs} runs.")
-                output = run_smoke_check(client, args.output_dir, args.runs, progress=print)
+                if args.profile == "benchmark":
+                    print(f"Benchmarking representative inference workloads with {args.runs} runs. This can take several minutes.")
+                else:
+                    print(f"Validating inference capabilities with {args.runs} quick runs.")
+                output = run_smoke_check(client, args.output_dir, args.runs, progress=print, profile_name=args.profile)
             elif args.command == "image": output = generate_image(client, args.prompt, args.output, args.width, args.height, args.steps)
             elif args.command == "video": output = generate_video(client, args.prompt, args.output, args.width, args.height, args.frames, args.fps, args.steps)
             elif args.command == "text": output = generate_text(client, args.prompt, args.model)

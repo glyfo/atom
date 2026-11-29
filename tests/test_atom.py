@@ -127,7 +127,7 @@ class AtomTestCase(unittest.TestCase):
         wait.assert_called_once()
         self.assertEqual(wait.call_args.args, (client,))
         self.assertEqual(wait.call_args.kwargs["on_wait"], print)
-        self.assertIn("Testing inference capacity with 3 runs.\n", output.getvalue())
+        self.assertIn("Validating inference capabilities with 3 quick runs.\n", output.getvalue())
 
     def test_client_uses_windows_ip_and_automatic_mac_name(self):
         with patch("builtins.input", return_value="192.168.1.50"):
@@ -162,6 +162,7 @@ class AtomTestCase(unittest.TestCase):
         progress = []
         report = atom_client.run_smoke_check(client, output_dir, progress=progress.append)
         self.assertEqual(report["result"], "passed")
+        self.assertEqual(report["profile"], "quick")
         self.assertEqual(report["runs"], 3)
         self.assertIsInstance(report["total_elapsed_ms"], (int, float))
         self.assertGreaterEqual(report["total_elapsed_ms"], 0)
@@ -181,15 +182,15 @@ class AtomTestCase(unittest.TestCase):
         self.assertEqual(decision_calls[0].args[2]["questions"]["refund"]["type"], "noul")
         self.assertEqual(sum("first run establishes" in message for message in progress), 1)
         self.assertIn("Run 3/3", progress)
-        self.assertIn("Inference capacity validated", atom_client.smoke_summary(report))
+        self.assertIn("Inference validation passed", atom_client.smoke_summary(report))
 
     def test_smoke_command_prints_a_passing_report(self):
         output_dir = self.workspace / "smoke-command"
         output = io.StringIO()
         with patch.object(atom_client, "client_for", return_value=self.smoke_client()), patch.object(atom_client, "wait_until_ready"), redirect_stdout(output):
             self.assertEqual(atom_client.main(["smoke", "--output-dir", str(output_dir)]), 0)
-        self.assertIn("Testing inference capacity with 3 runs.", output.getvalue())
-        self.assertIn("Inference capacity validated", output.getvalue())
+        self.assertIn("Validating inference capabilities with 3 quick runs.", output.getvalue())
+        self.assertIn("Inference validation passed", output.getvalue())
         self.assertIn(f"Test outputs: {output_dir}/run-1 through run-3", output.getvalue())
 
     def test_smoke_command_uses_the_default_output_directory(self):
@@ -199,6 +200,17 @@ class AtomTestCase(unittest.TestCase):
                 self.assertEqual(atom_client.main(["smoke"]), 0)
         self.assertEqual(run.call_args.args, (client, Path("atom-smoke"), 3))
         self.assertEqual(run.call_args.kwargs["progress"], print)
+        self.assertEqual(run.call_args.kwargs["profile_name"], "quick")
+
+    def test_smoke_benchmark_uses_representative_media_workloads(self):
+        client = self.smoke_client()
+        report = atom_client.run_smoke_check(client, self.workspace / "benchmark", runs=1, profile_name="benchmark")
+        self.assertEqual(report["workloads"]["image"], "512x512, 8 steps")
+        self.assertEqual(report["workloads"]["video"], "512x288, 17 frames, 8 steps")
+        image_call = next(call for call in client.require.call_args_list if call.args[1] == "/image")
+        video_call = next(call for call in client.require.call_args_list if call.args[1] == "/video")
+        self.assertEqual(image_call.args[2]["width"], 512)
+        self.assertEqual(video_call.args[2]["video_frames"], 17)
 
     def test_smoke_check_rejects_an_invalid_run_count(self):
         with self.assertRaisesRegex(atom_client.AtomClientError, "between 1 and 10"):
