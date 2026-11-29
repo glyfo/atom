@@ -1,7 +1,7 @@
 # Atom installer. Runs in the current user's profile without elevation.
 [CmdletBinding()]
 param(
-    [string]$Version = "server-v0.4.10",
+    [string]$Version = "server-v0.4.11",
     [string]$Repository = "https://raw.githubusercontent.com/glyfo/atom"
 )
 
@@ -71,108 +71,18 @@ if (-not (Test-Path $config)) {
 } else {
     $configValue = Get-Content -Raw -Path $config | ConvertFrom-Json
     $registryValue = Get-Content -Raw -Path $registryConfig | ConvertFrom-Json
-    $changed = $false
-    if ($configValue.port -eq 8090) {
-        $configValue.port = 9077
-        $changed = $true
-    }
-    if ($configValue.host -eq "127.0.0.1") {
-        $configValue.host = "0.0.0.0"
-        $changed = $true
-    }
-    if (-not $configValue.PSObject.Properties.Match("default_model")) {
-        $configValue | Add-Member -NotePropertyName "default_model" -NotePropertyValue "lfm3-1.7b"
-        $changed = $true
-    } elseif ($configValue.default_model -eq "qwen3-4b") {
-        $configValue.default_model = "lfm3-1.7b"
-        $changed = $true
-    }
-    if (-not $configValue.deployments) {
-        $configValue | Add-Member -NotePropertyName "deployments" -NotePropertyValue ([PSCustomObject]@{})
-        $changed = $true
-    }
-    foreach ($artifactType in @("runtimes", "models")) {
-        if (-not $configValue.deployments.$artifactType) {
-            $configValue.deployments | Add-Member -NotePropertyName $artifactType -NotePropertyValue ([PSCustomObject]@{})
-            $changed = $true
-        }
-        foreach ($artifact in $registryValue.deployments.$artifactType.PSObject.Properties) {
-            if ($configValue.deployments.$artifactType.PSObject.Properties.Name -notcontains $artifact.Name) {
-                $configValue.deployments.$artifactType | Add-Member -NotePropertyName $artifact.Name -NotePropertyValue $artifact.Value
-                $changed = $true
-            } elseif (($artifactType -eq "runtimes" -and (($artifact.Name -eq "llama.cpp" -and $configValue.deployments.$artifactType.($artifact.Name).version -eq "b12496") -or ($artifact.Name -eq "stable-diffusion.cpp" -and $configValue.deployments.$artifactType.($artifact.Name).version -eq "master-1147-3b0426f"))) -or ($artifactType -eq "models" -and $artifact.Name -in @("lfm3-1.7b", "d1-3b", "d1-3b-mmproj", "nuextract-2.0-2b", "nuextract-2.0-2b-mmproj"))) {
-                $configValue.deployments.$artifactType.($artifact.Name) = $artifact.Value
-                $changed = $true
-            }
+    foreach ($property in @("id", "host", "port")) {
+        if ($configValue.PSObject.Properties.Name -contains $property) {
+            $registryValue.$property = $configValue.$property
         }
     }
-    foreach ($obsoleteModel in @("clef-flash", "clef-flash-mmproj", "qwen3-4b")) {
-        if ($configValue.deployments.models.PSObject.Properties.Match($obsoleteModel)) {
-            $configValue.deployments.models.PSObject.Properties.Remove($obsoleteModel)
-            $changed = $true
-        }
-    }
-    if (-not $configValue.models) {
-        $configValue | Add-Member -NotePropertyName "models" -NotePropertyValue $registryValue.models
-        $changed = $true
-    } elseif ($configValue.models.code -eq "qwen3-4b" -or $configValue.models.decision -contains "d1-omni-600m" -or $configValue.models.decision -contains "clef-flash") {
-        $configValue.models = $registryValue.models
-        $changed = $true
-    }
-    if (-not $configValue.image) {
-        $configValue | Add-Member -NotePropertyName "image" -NotePropertyValue $registryValue.image
-        $changed = $true
-    } else {
-        foreach ($imageProperty in @("default_profile", "endpoint")) {
-            if (-not $configValue.image.$imageProperty -and $registryValue.image.$imageProperty) {
-                $configValue.image | Add-Member -NotePropertyName $imageProperty -NotePropertyValue $registryValue.image.$imageProperty
-                $changed = $true
-            }
-        }
-        if (-not $configValue.image.PSObject.Properties.Match("profiles")) {
-            $configValue.image | Add-Member -NotePropertyName "profiles" -NotePropertyValue $registryValue.image.profiles
-            $changed = $true
-        } else {
-            foreach ($profile in $registryValue.image.profiles.PSObject.Properties) {
-                if (-not $configValue.image.profiles.PSObject.Properties.Match($profile.Name)) {
-                    $configValue.image.profiles | Add-Member -NotePropertyName $profile.Name -NotePropertyValue $profile.Value
-                    $changed = $true
-                }
-            }
-            if ($configValue.image.profiles.PSObject.Properties.Name -notcontains $configValue.image.default_profile) {
-                $configValue.image.default_profile = $registryValue.image.default_profile
-                $changed = $true
-            }
-        }
-    }
-    if (-not $configValue.video) {
-        $configValue | Add-Member -NotePropertyName "video" -NotePropertyValue $registryValue.video
-        $changed = $true
-    } else {
-        foreach ($videoProperty in @("default_profile", "profiles")) {
-            if (-not $configValue.video.$videoProperty -and $registryValue.video.$videoProperty) {
-                $configValue.video | Add-Member -NotePropertyName $videoProperty -NotePropertyValue $registryValue.video.$videoProperty
-                $changed = $true
-            }
-        }
-        foreach ($profile in $registryValue.video.profiles.PSObject.Properties) {
-            if (-not $configValue.video.profiles.PSObject.Properties.Match($profile.Name)) {
-                $configValue.video.profiles | Add-Member -NotePropertyName $profile.Name -NotePropertyValue $profile.Value
-                $changed = $true
-            }
-        }
-        if ($configValue.video.profiles.PSObject.Properties.Name -notcontains $configValue.video.default_profile) {
-            $configValue.video.default_profile = $registryValue.video.default_profile
-            $changed = $true
-        }
-    }
-    if ($changed) {
-        $configValue | ConvertTo-Json -Depth 10 | Set-Content -Path $config -Encoding utf8
-    }
+    if ($registryValue.port -eq 8090) { $registryValue.port = 9077 }
+    if ($registryValue.host -eq "127.0.0.1") { $registryValue.host = "0.0.0.0" }
+    $registryValue | ConvertTo-Json -Depth 10 | Set-Content -Path $config -Encoding utf8
     Remove-Item -Force $registryConfig
 }
 
-# Keep user settings and data. The installer adds only missing registry entries.
+# Keep node identity and network settings. Atom refreshes its managed model registry.
 $launcher = Join-Path $workspace "atom.cmd"
 $launcherContent = "@echo off`r`n`"$($python.Source)`" `"$workspace\atom.py`" %*`r`n"
 Set-Content -Path $launcher -Value $launcherContent -Encoding Ascii

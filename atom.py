@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import Any
 
 SERVER_PACKAGE = "atom-server"
-SERVER_VERSION = "0.4.10"
+SERVER_VERSION = "0.4.11"
 MAX_BODY = 32 * 1024 * 1024
 MAX_MEDIA_RESPONSE = 96 * 1024 * 1024
 RUNTIME_TIMEOUT = 30
@@ -1168,24 +1168,16 @@ def mac_connection_urls(config: dict) -> list[str]:
 
 
 def server_message(config: dict, workspace: Path, pairing_code: str | None = None) -> str:
-    host, port = str(config["host"]), int(config["port"])
-    lines = [
-        f"Atom server {SERVER_VERSION} ready",
-        f"Listening: http://{host}:{port}",
-        "",
-        "Connect from your Mac:",
-    ]
     urls = mac_connection_urls(config)
     if urls:
-        lines.extend(f"  {url}" for url in urls)
+        address = urllib.parse.urlparse(urls[0]).hostname
     else:
-        lines.append(f"  Run ipconfig and use an IPv4 address with port {port}.")
-    lines.append("")
+        address = "unavailable (run ipconfig)"
+    lines = [f"Windows server IP: {address}"]
     if pairing_code:
-        lines.extend([f"Pairing code: {pairing_code}", "The code expires in 10 minutes and works once."])
+        lines.append(f"Pairing code: {pairing_code} (expires in 10 minutes)")
     else:
         lines.append("Create a code: atom pair")
-    lines.append("On your Mac: atom connect")
     return "\n".join(lines)
 
 
@@ -1242,9 +1234,7 @@ def cli_start(workspace: Path) -> int:
         finally:
             log.close()
         state = load_state(workspace); state["bootstrap"] = {"status": "starting", "pid": process.pid, "marker": marker, "started_at": int(time.time()), "log": "logs/bootstrap.log"}; save_state(workspace, state)
-    addresses = mac_connection_urls(config)
-    address = addresses[0] if addresses else f"http://WINDOWS-IP:{config['port']}"
-    print(f"Atom is starting.\nConnect from your Mac: {address}\nPairing code: {pairing_code}\nThe code expires in 10 minutes and works once.\nOn your Mac: atom connect")
+    print(server_message(config, workspace, pairing_code))
     return 0
 
 
