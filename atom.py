@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import Any
 
 SERVER_PACKAGE = "atom-server"
-SERVER_VERSION = "0.4.6"
+SERVER_VERSION = "0.4.7"
 MAX_BODY = 32 * 1024 * 1024
 MAX_MEDIA_RESPONSE = 96 * 1024 * 1024
 RUNTIME_TIMEOUT = 30
@@ -742,7 +742,7 @@ def start_managed_runtime(workspace: Path, config: dict, model: str) -> dict:
     executable = find_llama_server(config, workspace)
     if not registered or not Path(registered.get("path", "")).is_file(): raise AtomError("Model is not installed", 404, "model_not_found")
     if not executable: raise AtomError("llama-server is not installed", 503, "runtime_unavailable")
-    command = [executable, "-m", registered["path"], "--host", "127.0.0.1", "--port", "8080", "--no-webui", "--name", model]
+    command = [executable, "-m", registered["path"], "--host", "127.0.0.1", "--port", "8080", "--no-webui", "--alias", model]
     definition = config.get("deployments", {}).get("models", {}).get(model, {})
     mmproj_name = definition.get("mmproj_model") if isinstance(definition, dict) else None
     if isinstance(mmproj_name, str):
