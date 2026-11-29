@@ -30,7 +30,7 @@ from pathlib import Path
 from typing import Any
 
 SERVER_PACKAGE = "atom-server"
-SERVER_VERSION = "0.4.16"
+SERVER_VERSION = "0.4.17"
 MAX_BODY = 32 * 1024 * 1024
 MAX_MEDIA_RESPONSE = 96 * 1024 * 1024
 RUNTIME_TIMEOUT = 30
@@ -361,7 +361,7 @@ def start_image_runtime(workspace: Path, config: dict, components: dict[str, Pat
     if not executable or not Path(executable).is_file():
         raise AtomError("sd-server.exe is not installed", 503, "image_runtime_unavailable")
     endpoint = urllib.parse.urlparse(config["image"]["endpoint"])
-    command = [executable, "--diffusion-model", str(components["diffusion_model"]), "--vae", str(components["vae"]), "--listen-ip", "127.0.0.1", "--listen-port", str(endpoint.port or 7861), "--cfg-scale", "1.0", "--steps", "4", "--clip-on-cpu", "--diffusion-fa"]
+    command = [executable, "--diffusion-model", str(components["diffusion_model"]), "--vae", str(components["vae"]), "--listen-ip", "127.0.0.1", "--listen-port", str(endpoint.port or 7861), "--cfg-scale", "1.0", "--steps", "4", "--clip-on-cpu", "--flash-attn", "off,diffusion=on"]
     command.append("--offload-to-cpu")
     if "clip_l" in components: command.extend(["--clip_l", str(components["clip_l"])])
     if "t5xxl" in components: command.extend(["--t5xxl", str(components["t5xxl"])])
@@ -860,6 +860,7 @@ class AtomHandler(BaseHTTPRequestHandler):
                 video = state.get("video_profile", {})
                 system["video"] = {"id": video.get("id", self.server.config.get("video", {}).get("default_profile")), "ready": bool(video.get("ready"))}
                 self._json(200, system)
+            elif self.path == "/status": self._json(200, node_status(self.server.workspace, self.server.config))
             elif self.path == "/ready": self._json(200, {"bootstrap": load_state(self.server.workspace).get("bootstrap", {"status": "not_started"})})
             elif self.path == "/image/status": self._json(200, image_probe(self.server.config))
             elif self.path == "/video/status":
@@ -1291,8 +1292,8 @@ def capability_status(service: dict[str, str], name: str) -> dict[str, str]:
     return {"status": "blocked", "detail": service.get("detail", f"The {name} service is not ready.")}
 
 
-def cli_status(workspace: Path) -> int:
-    config = load_config(workspace); state = load_state(workspace)
+def node_status(workspace: Path, config: dict) -> dict[str, Any]:
+    state = load_state(workspace)
     bootstrap = state.get("bootstrap") if isinstance(state.get("bootstrap"), dict) else {"status": "not_started"}
     probe = runtime_probe(config)
     text = status_entry(bool(probe["port_open"] and probe["health"] and probe["models"]), bootstrap, "Text generation is not running.")
@@ -1314,7 +1315,11 @@ def cli_status(workspace: Path) -> int:
         "server": {"status": "running" if server_running(config) else "stopped", "version": SERVER_VERSION, "address": addresses[0] if addresses else None},
         "capabilities": {name: capability["status"] for name, capability in capabilities.items()},
     }
-    print(json.dumps(report, indent=2))
+    return report
+
+
+def cli_status(workspace: Path) -> int:
+    print(json.dumps(node_status(workspace, load_config(workspace)), indent=2))
     return 0
 
 

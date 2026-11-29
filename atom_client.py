@@ -22,7 +22,7 @@ DEFAULT_PORT = 9077
 DEFAULT_RUNTIME = "llama.cpp"
 DEFAULT_MODEL = "lfm3-1.7b"
 CLIENT_PACKAGE = "atom-cli"
-CLIENT_VERSION = "0.5.11"
+CLIENT_VERSION = "0.5.12"
 READY_TIMEOUT_SECONDS = 7200
 MEDIA_RESPONSE_LIMIT = 96 * 1024 * 1024
 SMOKE_PROFILES = {
@@ -401,7 +401,7 @@ def main(argv: Optional[list[str]] = None) -> int:
             print(f"{CLIENT_PACKAGE} {CLIENT_VERSION}"); return 0
         else:
             client = client_for(args.name)
-            if args.command == "status": output = client.require("GET", "/system")
+            if args.command == "status": output = client.require("GET", "/status")
             elif args.command == "logs": output = client.require("GET", "/logs")
             elif args.command == "smoke":
                 wait_until_ready(client, on_wait=print)
