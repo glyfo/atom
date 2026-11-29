@@ -22,7 +22,7 @@ DEFAULT_PORT = 9077
 DEFAULT_RUNTIME = "llama.cpp"
 DEFAULT_MODEL = "lfm3-1.7b"
 CLIENT_PACKAGE = "atom-cli"
-CLIENT_VERSION = "0.5.13"
+CLIENT_VERSION = "0.5.14"
 READY_TIMEOUT_SECONDS = 7200
 MEDIA_RESPONSE_LIMIT = 96 * 1024 * 1024
 SMOKE_PROFILES = {
@@ -246,6 +246,8 @@ def extract(client: AtomClient, document: str, template: dict[str, Any]) -> dict
 
 def format_elapsed_ms(elapsed_ms: int | float) -> str:
     seconds = elapsed_ms / 1000
+    if seconds < 1:
+        return f"{round(elapsed_ms)} ms"
     if seconds < 60:
         return f"{seconds:.1f} s"
     minutes, seconds = divmod(round(seconds), 60)
@@ -346,11 +348,18 @@ def smoke_summary(report: dict[str, Any]) -> str:
     labels = {"text": "Text generation", "code": "Code generation", "decision": "Decision", "extraction": "Extraction", "image": "Image", "video": "Video"}
     title = "Inference benchmark passed" if report["profile"] == "benchmark" else "Inference validation passed"
     lines = ["", title, f"Profile: {report['profile']} ({report['profile_description']}).", f"Completed {report['runs']} runs in {format_elapsed_ms(report['total_elapsed_ms'])}.", ""]
-    for name in ("text", "code", "decision", "extraction", "image", "video"):
-        timing = report["summary"][name]
-        range_text = f"{format_elapsed_ms(timing['min_elapsed_ms'])}–{format_elapsed_ms(timing['max_elapsed_ms'])}"
-        lines.append(f"  {labels[name]:<15} passed  median {format_elapsed_ms(timing['median_elapsed_ms'])}  range {range_text}")
-    lines.extend(["", f"Test outputs: {report['output_dir']}/run-1 through run-{report['runs']}"])
+    if report["runs"] == 1:
+        lines.extend(["Single end-to-end measurement.", ""])
+        for name in ("text", "code", "decision", "extraction", "image", "video"):
+            lines.append(f"  {labels[name]:<15} passed  {format_elapsed_ms(report['summary'][name]['median_elapsed_ms'])}")
+        output_text = f"Test outputs: {report['output_dir']}/run-1"
+    else:
+        for name in ("text", "code", "decision", "extraction", "image", "video"):
+            timing = report["summary"][name]
+            range_text = f"{format_elapsed_ms(timing['min_elapsed_ms'])}–{format_elapsed_ms(timing['max_elapsed_ms'])}"
+            lines.append(f"  {labels[name]:<15} passed  median {format_elapsed_ms(timing['median_elapsed_ms'])}  range {range_text}")
+        output_text = f"Test outputs: {report['output_dir']}/run-1 through run-{report['runs']}"
+    lines.extend(["", output_text])
     lines.append("Workloads: " + "; ".join(f"{name} {workload}" for name, workload in report["workloads"].items()))
     return "\n".join(lines)
 

@@ -215,6 +215,9 @@ class AtomTestCase(unittest.TestCase):
         video_call = next(call for call in client.require.call_args_list if call.args[1] == "/video")
         self.assertEqual(image_call.args[2]["width"], 512)
         self.assertEqual(video_call.args[2]["video_frames"], 17)
+        summary = atom_client.smoke_summary(report)
+        self.assertIn("Single end-to-end measurement.", summary)
+        self.assertNotIn("median", summary)
 
     def test_smoke_check_rejects_an_invalid_run_count(self):
         with self.assertRaisesRegex(atom_client.AtomClientError, "between 1 and 10"):
