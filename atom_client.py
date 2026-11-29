@@ -25,7 +25,7 @@ DEFAULT_PORT = 9077
 DEFAULT_RUNTIME = "llama.cpp"
 DEFAULT_MODEL = "lfm3-1.7b"
 CLIENT_PACKAGE = "atom-cli"
-CLIENT_VERSION = "0.5.19"
+CLIENT_VERSION = "0.5.20"
 READY_TIMEOUT_SECONDS = 7200
 MEDIA_RESPONSE_LIMIT = 96 * 1024 * 1024
 SMOKE_PROFILES = {
@@ -423,6 +423,8 @@ def run_smoke_check(client: AtomClient, output_dir: Path, runs: int = 3, progres
     def measure(capability: str, operation: Any, attributes: dict[str, Any], evaluator: Optional[Callable[[dict[str, Any]], dict[str, Any]]] = None) -> tuple[dict[str, Any], int, dict[str, Any]]:
         operation_started = time.monotonic()
         started_operation_ns = time.time_ns()
+        result: Optional[dict[str, Any]] = None
+        evaluation: Optional[dict[str, Any]] = None
         try:
             result = operation()
             evaluation = evaluator(result) if evaluator else {"passed": True, "checks": {"request_succeeded": True}}
@@ -432,8 +434,12 @@ def run_smoke_check(client: AtomClient, output_dir: Path, runs: int = 3, progres
         except Exception as error:
             ended_operation_ns = time.time_ns()
             failure_attributes = {**attributes, "atom.capability": capability, "atom.validation.status": "failed"}
-            if "evaluation" in locals():
+            if evaluation is not None:
                 failure_attributes["atom.validation.checks"] = json.dumps(evaluation.get("checks", {}), sort_keys=True)
+            if result is not None:
+                failure_attributes["gen_ai.output.messages"] = json.dumps(result, ensure_ascii=False, default=str)[:4096]
+                if isinstance(result.get("model"), str):
+                    failure_attributes["gen_ai.response.model"] = result["model"]
             spans.append(trace_span(trace_id, uuid.uuid4().hex[:16], root_span_id, f"gen_ai.{capability}", started_operation_ns, ended_operation_ns, failure_attributes, error))
             write_smoke_trace(output_dir, trace_id, root_span_id, started_ns, ended_operation_ns, profile_name, client, spans, error)
             write_smoke_failure_manifest(output_dir, profile_name, trace_id, error)

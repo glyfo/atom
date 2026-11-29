@@ -270,6 +270,27 @@ class AtomTestCase(unittest.TestCase):
         self.assertEqual(spans[0]["status"]["code"], 2)
         self.assertEqual(spans[1]["status"]["code"], 2)
 
+    def test_smoke_trace_keeps_model_output_when_quality_validation_fails(self):
+        output_dir = self.workspace / "decision-failure"
+        client = self.smoke_client()
+        def require(method, path, payload=None):
+            if path == "/v1/chat/completions":
+                prompt = payload["messages"][0]["content"]
+                content = "ready" if prompt.startswith("Reply") else "def square(x):\n    return x * x"
+                return {"choices": [{"message": {"content": content}}]}
+            if path == "/decide":
+                return {"model": "d1-3b", "status": "completed", "decisions": {"refund": "uncertain"}}
+            return client.require(method, path, payload)
+        client.require.side_effect = require
+        with self.assertRaisesRegex(atom_client.AtomClientError, "refund_decision_present"):
+            atom_client.run_smoke_check(client, output_dir, runs=1)
+        trace = json.loads((output_dir / "trace.json").read_text())
+        spans = trace["resourceSpans"][0]["scopeSpans"][0]["spans"]
+        decision_span = next(span for span in spans if span["name"] == "gen_ai.decision")
+        attributes = {item["key"]: item["value"] for item in decision_span["attributes"]}
+        self.assertIn('"refund": "uncertain"', attributes["gen_ai.output.messages"]["stringValue"])
+        self.assertEqual(attributes["atom.validation.status"]["stringValue"], "failed")
+
 
     def test_revoke_client_invalidates_token(self):
         code, _ = atom.create_pairing(self.workspace)
