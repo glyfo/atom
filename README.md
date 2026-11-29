@@ -25,10 +25,9 @@ On Windows, install Python 3.10 or later. An NVIDIA GPU is required for GPU infe
 
 ```powershell
 irm https://raw.githubusercontent.com/glyfo/atom/main/install.ps1 -OutFile "$env:TEMP/atom-install.ps1"; & "$env:TEMP/atom-install.ps1"
-atom start
 ```
 
-The Windows workspace is `%LOCALAPPDATA%\Atom`. The installer moves an existing `%LOCALAPPDATA%\GlyfoLabs\Atom` workspace when the new location does not exist. `atom start` prepares the required models in the background and prints the Mac address and pairing code. The only address for Macs is Atom's address on port `9077`; llama.cpp stays internal to the Windows node. Use `atom --version` to confirm `atom-server 0.4.10`. Keep port `9077` on your private network.
+The Windows workspace is `%LOCALAPPDATA%\Atom`. The installer moves an existing `%LOCALAPPDATA%\GlyfoLabs\Atom` workspace when the new location does not exist, then tells you to run `atom start`. That command prepares the required models in the background and prints the Mac address and pairing code. The only address for Macs is Atom's address on port `9077`; llama.cpp stays internal to the Windows node. Use `atom --version` to confirm `atom-server 0.4.10`. Keep port `9077` on your private network.
 
 ## Troubleshoot startup
 
