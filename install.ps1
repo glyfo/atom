@@ -1,7 +1,7 @@
 # Atom installer. Runs in the current user's profile without elevation.
 [CmdletBinding()]
 param(
-    [string]$Version = "server-v0.4.5",
+    [string]$Version = "server-v0.4.6",
     [string]$Repository = "https://raw.githubusercontent.com/glyfo/atom"
 )
 
@@ -27,7 +27,20 @@ if ($versionOutput -notmatch 'Python 3\.(1[0-9]|[2-9][0-9])') {
     exit 1
 }
 
-$workspace = Join-Path $env:LOCALAPPDATA "GlyfoLabs\Atom"
+$workspace = Join-Path $env:LOCALAPPDATA "Atom"
+$legacyWorkspace = Join-Path $env:LOCALAPPDATA "GlyfoLabs\Atom"
+if (-not (Test-Path $workspace) -and (Test-Path $legacyWorkspace)) {
+    $legacyLauncher = Join-Path $legacyWorkspace "atom.cmd"
+    if (Test-Path $legacyLauncher) {
+        Write-Host "Stopping the legacy Atom services before moving the workspace."
+        & $legacyLauncher stop
+        if ($LASTEXITCODE -ne 0) {
+            Write-Error "Atom could not safely stop its legacy services. No files were moved. Run atom stop, then run the installer again."
+            exit 1
+        }
+    }
+    Move-Item -Path $legacyWorkspace -Destination $workspace
+}
 New-Item -ItemType Directory -Force -Path $workspace, (Join-Path $workspace "runtimes"), (Join-Path $workspace "models"), (Join-Path $workspace "logs") | Out-Null
 $existingLauncher = Join-Path $workspace "atom.cmd"
 if (Test-Path $existingLauncher) {
@@ -161,7 +174,7 @@ $launcherContent = "@echo off`r`n`"$($python.Source)`" `"$workspace\atom.py`" %*
 Set-Content -Path $launcher -Value $launcherContent -Encoding Ascii
 
 $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
-$pathParts = @($userPath -split ';' | Where-Object { $_ })
+$pathParts = @($userPath -split ';' | Where-Object { $_ -and $_ -ne $legacyWorkspace })
 if ($pathParts -notcontains $workspace) {
     $newPath = (@($pathParts) + $workspace) -join ';'
     [Environment]::SetEnvironmentVariable("Path", $newPath, "User")

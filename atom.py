@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import Any
 
 SERVER_PACKAGE = "atom-server"
-SERVER_VERSION = "0.4.5"
+SERVER_VERSION = "0.4.6"
 MAX_BODY = 32 * 1024 * 1024
 MAX_MEDIA_RESPONSE = 96 * 1024 * 1024
 RUNTIME_TIMEOUT = 30
@@ -60,7 +60,7 @@ def log_event(event: str, **fields: object) -> None:
 
 def default_workspace() -> Path:
     if os.name == "nt":
-        return Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local")) / "GlyfoLabs" / "Atom"
+        return Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local")) / "Atom"
     return Path(os.environ.get("ATOM_HOME", Path.home() / ".atom"))
 
 
@@ -833,6 +833,7 @@ class AtomHandler(BaseHTTPRequestHandler):
         if not self._guard(): return
         try:
             if self.path == "/health": self._json(200, {"status": "ok", "id": self.server.config["id"], "package": SERVER_PACKAGE, "version": SERVER_VERSION})
+            elif self.path == "/logs": self._logs()
             elif self.path == "/system":
                 system = discover_system(self.server.config, self.server.workspace)
                 state = load_state(self.server.workspace)
@@ -857,6 +858,20 @@ class AtomHandler(BaseHTTPRequestHandler):
                 self._json(200, job)
             else: raise AtomError("Endpoint not found", 404, "not_found")
         except AtomError as error: self._error(error)
+    def _logs(self) -> None:
+        names = ("bootstrap.log", "llama-server.log", "stable-diffusion.log", "atom.log")
+        logs = {}
+        for name in names:
+            path = self.server.workspace / "logs" / name
+            if not path.is_file():
+                logs[name] = []
+                continue
+            try:
+                logs[name] = path.read_text(encoding="utf-8", errors="replace").splitlines()[-120:]
+            except OSError as error:
+                logs[name] = [f"Could not read log: {error}"]
+        self._json(200, {"logs": logs})
+
     def _models(self) -> None:
         state = load_state(self.server.workspace); external: list[Any] = []
         try:

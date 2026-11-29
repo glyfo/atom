@@ -6,8 +6,8 @@ Atom has two packages: a Windows inference server and a macOS client.
 
 | Package | Version | Release tag | Lifecycle |
 | --- | --- | --- | --- |
-| `atom-cli` | `0.5.0` | [`cli-v0.5.0`](https://github.com/glyfo/atom/releases/tag/cli-v0.5.0) | Homebrew distributes and updates the macOS client. |
-| `atom-server` | `0.4.5` | [`server-v0.4.5`](https://github.com/glyfo/atom/releases/tag/server-v0.4.5) | The Windows installer downloads and updates the inference server. |
+| `atom-cli` | `0.5.1` | `cli-v0.5.1` | Homebrew distributes and updates the macOS client. |
+| `atom-server` | `0.4.6` | `server-v0.4.6` | The Windows installer downloads and updates the inference server. |
 
 The packages can release independently. Update the client with Homebrew. Update the server with its Windows installer.
 
@@ -28,18 +28,17 @@ irm https://raw.githubusercontent.com/glyfo/atom/main/install.ps1 -OutFile "$env
 atom start
 ```
 
-The installer downloads the current bootstrap from `main`, then installs the pinned server release. `atom start` prepares the required models and services in the background. Use `atom status` to see whether code, decision, extraction, image, and video are ready. The only address for Macs is Atom's address on port `9077`; llama.cpp stays internal to the Windows node. Use `atom --version` to confirm `atom-server 0.4.5`. Keep port `9077` on your private network.
+The Windows workspace is `%LOCALAPPDATA%\Atom`. The installer moves an existing `%LOCALAPPDATA%\GlyfoLabs\Atom` workspace when the new location does not exist. `atom start` prepares the required models and services in the background. Use `atom status` to see whether code, decision, extraction, image, and video are ready. The only address for Macs is Atom's address on port `9077`; llama.cpp stays internal to the Windows node. Use `atom --version` to confirm `atom-server 0.4.6`. Keep port `9077` on your private network.
 
 ## Troubleshoot startup
 
-If a service is blocked or `atom connect` reports that llama-server did not become ready, copy these logs from Windows:
+If a service is blocked or `atom connect` reports that preparation failed, run this command on the Mac:
 
-```powershell
-Get-Content "$env:LOCALAPPDATA\GlyfoLabs\Atom\logs\bootstrap.log" -Tail 120
-Get-Content "$env:LOCALAPPDATA\GlyfoLabs\Atom\logs\llama-server.log" -Tail 120
+```bash
+atom logs
 ```
 
-`bootstrap.log` shows model and service preparation. `llama-server.log` shows why text inference did not start.
+`atom logs` retrieves the final 120 lines from the Windows bootstrap, text, image, and Atom logs through the authenticated Atom connection.
 
 ## Connect a Mac
 
@@ -52,7 +51,7 @@ atom --version
 atom connect
 ```
 
-The current client version is `0.5.0`. To update it, run `brew update` and `brew upgrade glyfo/atom/atom`. `atom --version` prints `atom-cli 0.5.0`. Enter the pairing code shown by the Windows node. Atom stores the token in macOS Keychain.
+The current client version is `0.5.1`. To update it, run `brew update` and `brew upgrade glyfo/atom/atom`. `atom --version` prints `atom-cli 0.5.1`. Enter the pairing code shown by the Windows node. Atom stores the token in macOS Keychain.
 
 To validate a node after setup, run:
 

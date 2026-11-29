@@ -21,7 +21,7 @@ DEFAULT_PORT = 9077
 DEFAULT_RUNTIME = "llama.cpp"
 DEFAULT_MODEL = "lfm3-1.7b"
 CLIENT_PACKAGE = "atom-cli"
-CLIENT_VERSION = "0.5.0"
+CLIENT_VERSION = "0.5.1"
 READY_TIMEOUT_SECONDS = 7200
 MEDIA_RESPONSE_LIMIT = 96 * 1024 * 1024
 
@@ -299,10 +299,10 @@ def wait_until_ready(client: AtomClient, timeout_seconds: int = READY_TIMEOUT_SE
         if status == "failed":
             detail = bootstrap.get("detail", "Service preparation failed")
             log = bootstrap.get("log", "logs/bootstrap.log")
-            raise AtomClientError(f"Atom could not prepare llama-server: {detail}. See {log} on Windows.")
+            raise AtomClientError(f"Atom could not prepare llama-server: {detail}. Run: atom logs")
         last = str(status or "starting")
         time.sleep(1)
-    raise AtomClientError(f"Atom is still preparing services ({last}). See logs/bootstrap.log on Windows.")
+    raise AtomClientError(f"Atom is still preparing services ({last}). Run: atom logs")
 
 
 def main(argv: Optional[list[str]] = None) -> int:
@@ -311,6 +311,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     sub = parser.add_subparsers(dest="command", required=True)
     connect = sub.add_parser("connect"); connect.add_argument("name", nargs="?"); connect.add_argument("--url"); connect.add_argument("--host"); connect.add_argument("--port", type=int, default=DEFAULT_PORT); connect.add_argument("--code")
     status = sub.add_parser("status"); status.add_argument("name", nargs="?")
+    logs = sub.add_parser("logs", help="Fetch diagnostic logs from the Windows node"); logs.add_argument("name", nargs="?")
     check_parser = sub.add_parser("check"); check_parser.add_argument("name", nargs="?"); check_parser.add_argument("--model", default=DEFAULT_MODEL)
     smoke = sub.add_parser("smoke", help="Run every Atom capability and save generated media"); smoke.add_argument("--name"); smoke.add_argument("--output-dir", type=Path, default=Path("atom-smoke")); smoke.add_argument("--runs", type=int, default=3)
     image = sub.add_parser("image"); image.add_argument("prompt"); image.add_argument("--name"); image.add_argument("--output", type=Path, default=Path("atom-image.png")); image.add_argument("--width", type=int, default=1024); image.add_argument("--height", type=int, default=1024); image.add_argument("--steps", type=int, default=8)
@@ -326,14 +327,16 @@ def main(argv: Optional[list[str]] = None) -> int:
             url = connection_url(args.url, args.host, args.port)
             code = args.code or input("Pairing code: ").strip()
             token = pair_node(url, name, code)
-            client = AtomClient(url, token); client.require("GET", "/health"); wait_until_ready(client)
+            client = AtomClient(url, token); client.require("GET", "/health")
             keychain_store(name, token); connections = load_connections(); connections["nodes"][name] = {"url": url.rstrip("/")}; connections["default"] = name; save_connections(connections)
+            wait_until_ready(client)
             output: dict[str, Any] = {"connected": name, "url": url.rstrip("/"), "default": name, "validation": {"text": check(client, DEFAULT_MODEL), "image": check_image(client)}}
         elif args.command == "version":
             print(f"{CLIENT_PACKAGE} {CLIENT_VERSION}"); return 0
         else:
             client = client_for(args.name)
             if args.command == "status": output = client.require("GET", "/system")
+            elif args.command == "logs": output = client.require("GET", "/logs")
             elif args.command == "smoke": output = run_smoke_check(client, args.output_dir, args.runs)
             elif args.command == "image": output = generate_image(client, args.prompt, args.output, args.width, args.height, args.steps)
             elif args.command == "video": output = generate_video(client, args.prompt, args.output, args.width, args.height, args.frames, args.fps, args.steps)
