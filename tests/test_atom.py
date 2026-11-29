@@ -198,7 +198,7 @@ class AtomTestCase(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(body["status"], "ok")
         self.assertEqual(body["package"], "atom-server")
-        self.assertEqual(body["version"], "0.4.11")
+        self.assertEqual(body["version"], "0.4.12")
 
     def test_logs_requires_authentication_and_returns_tails(self):
         (self.workspace / "logs" / "bootstrap.log").write_text("\n".join(f"line {number}" for number in range(150)), encoding="utf-8")
@@ -281,6 +281,30 @@ class AtomTestCase(unittest.TestCase):
         with zipfile.ZipFile(archive, "w") as bundle:
             bundle.writestr("../outside.txt", "bad")
         self.assertFalse(atom.safe_extract_zip(archive, self.workspace / "out"))
+
+    def test_image_runtime_installs_cuda_companion_dlls(self):
+        runtime_dir = self.workspace / "runtimes" / "sd-test"
+        runtime_dir.mkdir(parents=True)
+        (runtime_dir / "sd-server.exe").write_bytes(b"server")
+        definition = {
+            "version": "sd-test",
+            "companions": [{"destination": "runtimes/cudart.zip", "required_files": ["cublas64_12.dll", "cublasLt64_12.dll", "cudart64_12.dll"]}],
+        }
+        manager = atom.DeploymentManager(self.workspace, atom.load_config(self.workspace))
+
+        def download(companion, destination):
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            with zipfile.ZipFile(destination, "w") as archive:
+                for name in companion["required_files"]:
+                    archive.writestr(name, b"dll")
+            return destination
+
+        with patch.object(manager, "_download", side_effect=download) as fetch:
+            executable = manager._download_image_runtime(definition)
+        self.assertEqual(executable, runtime_dir / "sd-server.exe")
+        self.assertEqual(fetch.call_count, 1)
+        for name in definition["companions"][0]["required_files"]:
+            self.assertTrue((runtime_dir / name).is_file())
 
     def test_process_ownership_requires_matching_command(self):
         record = {"pid": 77, "marker": "atom.py serve"}
@@ -389,7 +413,7 @@ class AtomTestCase(unittest.TestCase):
         with patch.object(atom, "server_running", return_value=True), patch.object(atom, "runtime_probe", return_value=probe), patch.object(atom, "image_probe", return_value=image), patch.object(atom, "mac_connection_urls", return_value=["http://192.168.1.50:9077"]), redirect_stdout(output):
             self.assertEqual(atom.cli_status(self.workspace), 0)
         status = json.loads(output.getvalue())
-        self.assertEqual(status, {"server": {"status": "ready", "version": "0.4.11", "address": "http://192.168.1.50:9077"}, "capabilities": {"code": "ready", "decision": "ready", "extraction": "ready", "image": "ready", "video": "ready"}})
+        self.assertEqual(status, {"server": {"status": "ready", "version": "0.4.12", "address": "http://192.168.1.50:9077"}, "capabilities": {"code": "ready", "decision": "ready", "extraction": "ready", "image": "ready", "video": "ready"}})
 
     def test_status_blocks_capabilities_after_bootstrap_failure(self):
         state = atom.load_state(self.workspace)
@@ -401,7 +425,7 @@ class AtomTestCase(unittest.TestCase):
         with patch.object(atom, "server_running", return_value=True), patch.object(atom, "runtime_probe", return_value=stopped), patch.object(atom, "image_probe", return_value=image), patch.object(atom, "mac_connection_urls", return_value=[]), redirect_stdout(output):
             self.assertEqual(atom.cli_status(self.workspace), 0)
         status = json.loads(output.getvalue())
-        self.assertEqual(status["server"], {"status": "ready", "version": "0.4.11", "address": None})
+        self.assertEqual(status["server"], {"status": "ready", "version": "0.4.12", "address": None})
         self.assertEqual(status["capabilities"], {"code": "blocked", "decision": "blocked", "extraction": "blocked", "image": "blocked", "video": "blocked"})
 
     def test_load_config_falls_back_when_a_saved_profile_is_not_registered(self):
@@ -416,14 +440,14 @@ class AtomTestCase(unittest.TestCase):
         output = io.StringIO()
         with redirect_stdout(output):
             self.assertEqual(atom.main(["--workspace", str(self.workspace), "version"]), 0)
-        self.assertEqual(output.getvalue().strip(), "atom-server 0.4.11")
+        self.assertEqual(output.getvalue().strip(), "atom-server 0.4.12")
 
     def test_version_flag_reports_the_node_version(self):
         output = io.StringIO()
         with redirect_stdout(output), self.assertRaises(SystemExit) as result:
             atom.main(["--version"])
         self.assertEqual(result.exception.code, 0)
-        self.assertEqual(output.getvalue().strip(), "atom-server 0.4.11")
+        self.assertEqual(output.getvalue().strip(), "atom-server 0.4.12")
 
     def test_start_launches_background_preparation_when_model_is_installed(self):
         class Process:
@@ -446,7 +470,7 @@ class AtomTestCase(unittest.TestCase):
         readme = (Path(__file__).resolve().parents[1] / "README.md").read_text()
         self.assertIn('"User"', installer)
         self.assertIn("https://raw.githubusercontent.com/glyfo/atom", installer)
-        self.assertIn('[string]$Version = "server-v0.4.11"', installer)
+        self.assertIn('[string]$Version = "server-v0.4.12"', installer)
         self.assertIn('Join-Path $env:LOCALAPPDATA "Atom"', installer)
         self.assertIn('Join-Path $env:LOCALAPPDATA "GlyfoLabs\\Atom"', installer)
         self.assertNotIn('[string]$Version = "main"', installer)

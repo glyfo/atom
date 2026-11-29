@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import Any
 
 SERVER_PACKAGE = "atom-server"
-SERVER_VERSION = "0.4.11"
+SERVER_VERSION = "0.4.12"
 MAX_BODY = 32 * 1024 * 1024
 MAX_MEDIA_RESPONSE = 96 * 1024 * 1024
 RUNTIME_TIMEOUT = 30
@@ -595,14 +595,22 @@ class DeploymentManager:
     def _download_image_runtime(self, definition: dict) -> Path:
         runtime_dir = self.workspace / "runtimes" / definition["version"]
         executable = next(runtime_dir.rglob("sd-server.exe"), None) if runtime_dir.exists() else None
-        if executable:
-            return executable
-        archive = self._download(definition, self.workspace / definition["destination"])
-        if not safe_extract_zip(archive, runtime_dir):
-            raise AtomError("stable-diffusion.cpp archive contains an unsafe path", 502, "unsafe_archive")
-        executable = next(runtime_dir.rglob("sd-server.exe"), None)
+        if not executable:
+            archive = self._download(definition, self.workspace / definition["destination"])
+            if not safe_extract_zip(archive, runtime_dir):
+                raise AtomError("stable-diffusion.cpp archive contains an unsafe path", 502, "unsafe_archive")
+            executable = next(runtime_dir.rglob("sd-server.exe"), None)
         if not executable:
             raise AtomError("Runtime archive contains no sd-server.exe", 502, "artifact_invalid")
+        for companion in definition.get("companions", []):
+            required = [runtime_dir / name for name in companion.get("required_files", [])]
+            if not all(path.is_file() for path in required):
+                archive = self._download(companion, self.workspace / companion["destination"])
+                if not safe_extract_zip(archive, runtime_dir):
+                    raise AtomError("stable-diffusion.cpp CUDA archive contains an unsafe path", 502, "unsafe_archive")
+            missing = [path.name for path in required if not path.is_file()]
+            if missing:
+                raise AtomError(f"stable-diffusion.cpp CUDA runtime is missing: {', '.join(missing)}", 502, "artifact_invalid")
         state = load_state(self.workspace); state["image_runtime"] = {"executable": str(executable), "version": definition["version"]}; save_state(self.workspace, state)
         return executable
 

@@ -46,7 +46,8 @@
         "version": "master-1154-3d0df00",
         "url": "https://github.com/leejet/stable-diffusion.cpp/releases/download/master-1154-3d0df00/sd-master-3d0df00-bin-win-cuda12-x64.zip",
         "sha256": "2b9a7c1e5ae7592e80a2928c92f26be31507dad35c2665d9fb3f6f0a9d84bced",
-        "destination": "runtimes/sd-master-3d0df00.zip"
+        "destination": "runtimes/sd-master-3d0df00.zip",
+        "companions": [{"url": "https://github.com/leejet/stable-diffusion.cpp/releases/download/master-1154-3d0df00/cudart-sd-bin-win-cu12-x64.zip", "sha256": "fe20366827d357c00797eebb58244dddab7fd9a348d70090c3871004c320f38d", "size": 563452046, "destination": "runtimes/cudart-sd-master-3d0df00.zip", "required_files": ["cublas64_12.dll", "cublasLt64_12.dll", "cudart64_12.dll"]}]
       },
       "llama.cpp": {
         "artifact_type": "runtime",
