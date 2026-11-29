@@ -215,7 +215,7 @@ class AtomTestCase(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(body["status"], "ok")
         self.assertEqual(body["package"], "atom-server")
-        self.assertEqual(body["version"], "0.4.14")
+        self.assertEqual(body["version"], "0.4.15")
 
     def test_logs_requires_authentication_and_returns_tails(self):
         (self.workspace / "logs" / "bootstrap.log").write_text("\n".join(f"line {number}" for number in range(150)), encoding="utf-8")
@@ -430,7 +430,7 @@ class AtomTestCase(unittest.TestCase):
         with patch.object(atom, "server_running", return_value=True), patch.object(atom, "runtime_probe", return_value=probe), patch.object(atom, "image_probe", return_value=image), patch.object(atom, "mac_connection_urls", return_value=["http://192.168.1.50:9077"]), redirect_stdout(output):
             self.assertEqual(atom.cli_status(self.workspace), 0)
         status = json.loads(output.getvalue())
-        self.assertEqual(status, {"server": {"status": "ready", "version": "0.4.14", "address": "http://192.168.1.50:9077"}, "capabilities": {"code": "ready", "decision": "ready", "extraction": "ready", "image": "ready", "video": "ready"}})
+        self.assertEqual(status, {"server": {"status": "ready", "version": "0.4.15", "address": "http://192.168.1.50:9077"}, "capabilities": {"code": "ready", "decision": "ready", "extraction": "ready", "image": "ready", "video": "ready"}})
 
     def test_status_blocks_capabilities_after_bootstrap_failure(self):
         state = atom.load_state(self.workspace)
@@ -442,7 +442,7 @@ class AtomTestCase(unittest.TestCase):
         with patch.object(atom, "server_running", return_value=True), patch.object(atom, "runtime_probe", return_value=stopped), patch.object(atom, "image_probe", return_value=image), patch.object(atom, "mac_connection_urls", return_value=[]), redirect_stdout(output):
             self.assertEqual(atom.cli_status(self.workspace), 0)
         status = json.loads(output.getvalue())
-        self.assertEqual(status["server"], {"status": "ready", "version": "0.4.14", "address": None})
+        self.assertEqual(status["server"], {"status": "ready", "version": "0.4.15", "address": None})
         self.assertEqual(status["capabilities"], {"code": "blocked", "decision": "blocked", "extraction": "blocked", "image": "blocked", "video": "blocked"})
 
     def test_load_config_falls_back_when_a_saved_profile_is_not_registered(self):
@@ -457,14 +457,14 @@ class AtomTestCase(unittest.TestCase):
         output = io.StringIO()
         with redirect_stdout(output):
             self.assertEqual(atom.main(["--workspace", str(self.workspace), "version"]), 0)
-        self.assertEqual(output.getvalue().strip(), "atom-server 0.4.14")
+        self.assertEqual(output.getvalue().strip(), "atom-server 0.4.15")
 
     def test_version_flag_reports_the_node_version(self):
         output = io.StringIO()
         with redirect_stdout(output), self.assertRaises(SystemExit) as result:
             atom.main(["--version"])
         self.assertEqual(result.exception.code, 0)
-        self.assertEqual(output.getvalue().strip(), "atom-server 0.4.14")
+        self.assertEqual(output.getvalue().strip(), "atom-server 0.4.15")
 
     def test_stop_removes_a_stale_server_record(self):
         state = atom.load_state(self.workspace)
@@ -497,7 +497,9 @@ class AtomTestCase(unittest.TestCase):
         readme = (Path(__file__).resolve().parents[1] / "README.md").read_text()
         self.assertIn('"User"', installer)
         self.assertIn("https://raw.githubusercontent.com/glyfo/atom", installer)
-        self.assertIn('[string]$Version = "server-v0.4.14"', installer)
+        self.assertIn('[string]$Version = "server-v0.4.15"', installer)
+        self.assertIn("function Clear-StaleAtomServerRecord", installer)
+        self.assertIn("function Stop-AtomServices", installer)
         self.assertIn('Join-Path $env:LOCALAPPDATA "Atom"', installer)
         self.assertIn('Join-Path $env:LOCALAPPDATA "GlyfoLabs\\Atom"', installer)
         self.assertNotIn('[string]$Version = "main"', installer)

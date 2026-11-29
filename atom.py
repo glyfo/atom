@@ -30,7 +30,7 @@ from pathlib import Path
 from typing import Any
 
 SERVER_PACKAGE = "atom-server"
-SERVER_VERSION = "0.4.14"
+SERVER_VERSION = "0.4.15"
 MAX_BODY = 32 * 1024 * 1024
 MAX_MEDIA_RESPONSE = 96 * 1024 * 1024
 RUNTIME_TIMEOUT = 30

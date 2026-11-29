@@ -3,7 +3,7 @@
 # Copyright 2026 GLYFO LABS LLC
 [CmdletBinding()]
 param(
-    [string]$Version = "server-v0.4.14",
+    [string]$Version = "server-v0.4.15",
     [string]$Repository = "https://raw.githubusercontent.com/glyfo/atom"
 )
 
@@ -31,11 +31,45 @@ if ($versionOutput -notmatch 'Python 3\.(1[0-9]|[2-9][0-9])') {
 
 $workspace = Join-Path $env:LOCALAPPDATA "Atom"
 $legacyWorkspace = Join-Path $env:LOCALAPPDATA "GlyfoLabs\Atom"
+
+function Clear-StaleAtomServerRecord {
+    param([string]$TargetWorkspace)
+
+    $statePath = Join-Path $TargetWorkspace "state.json"
+    if (-not (Test-Path $statePath)) { return $true }
+
+    try {
+        $state = Get-Content -Raw -Path $statePath | ConvertFrom-Json
+        if (-not $state.server) { return $true }
+        $processId = 0
+        if (-not [int]::TryParse([string]$state.server.pid, [ref]$processId) -or $processId -le 0) { return $false }
+        if (Get-Process -Id $processId -ErrorAction SilentlyContinue) { return $false }
+
+        $state.server = $null
+        $state | ConvertTo-Json -Depth 10 | Set-Content -Path $statePath -Encoding utf8
+        return $true
+    } catch {
+        return $false
+    }
+}
+
+function Stop-AtomServices {
+    param([string]$Launcher, [string]$TargetWorkspace)
+
+    $null = & $Launcher stop 2>&1
+    if ($LASTEXITCODE -eq 0) { return $true }
+
+    # Older Atom versions cannot discard a state record whose PID no longer exists.
+    # Clear only that proven-stale record, then let the existing launcher finish normally.
+    if (-not (Clear-StaleAtomServerRecord $TargetWorkspace)) { return $false }
+    $null = & $Launcher stop 2>&1
+    return $LASTEXITCODE -eq 0
+}
+
 if (-not (Test-Path $workspace) -and (Test-Path $legacyWorkspace)) {
     $legacyLauncher = Join-Path $legacyWorkspace "atom.cmd"
     if (Test-Path $legacyLauncher) {
-        $null = & $legacyLauncher stop 2>&1
-        if ($LASTEXITCODE -ne 0) {
+        if (-not (Stop-AtomServices $legacyLauncher $legacyWorkspace)) {
             Write-Error "Atom could not safely stop its legacy services. No files were moved. Run atom stop, then run the installer again."
             exit 1
         }
@@ -45,8 +79,7 @@ if (-not (Test-Path $workspace) -and (Test-Path $legacyWorkspace)) {
 New-Item -ItemType Directory -Force -Path $workspace, (Join-Path $workspace "runtimes"), (Join-Path $workspace "models"), (Join-Path $workspace "logs") | Out-Null
 $existingLauncher = Join-Path $workspace "atom.cmd"
 if (Test-Path $existingLauncher) {
-    $null = & $existingLauncher stop 2>&1
-    if ($LASTEXITCODE -ne 0) {
+    if (-not (Stop-AtomServices $existingLauncher $workspace)) {
         Write-Error "Atom could not safely stop its existing services. No files were updated. Run atom stop, then run the installer again."
         exit 1
     }
