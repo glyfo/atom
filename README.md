@@ -1,6 +1,6 @@
 # Atom
 
-Atom runs AI inference on a Windows GPU node and makes it available to clients on a private network. Start with a personal node. Use the same local inference service as a building block for an organization.
+Atom is local inference infrastructure for an AI factory. It runs models on a Windows GPU node and delivers private inference services to clients on a private network. Start with a personal node. Grow it into a shared service with clear ownership for models, runtime, and access.
 
 Atom has two packages: `atom-server` runs on Windows, and `atom-cli` runs on macOS.
 
