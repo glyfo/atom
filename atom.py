@@ -30,7 +30,7 @@ from pathlib import Path
 from typing import Any
 
 SERVER_PACKAGE = "atom-server"
-SERVER_VERSION = "0.4.15"
+SERVER_VERSION = "0.4.16"
 MAX_BODY = 32 * 1024 * 1024
 MAX_MEDIA_RESPONSE = 96 * 1024 * 1024
 RUNTIME_TIMEOUT = 30
@@ -1277,7 +1277,7 @@ def status_entry(ready: bool, bootstrap: dict, detail: str) -> dict[str, str]:
         return {"status": "ready"}
     state = str(bootstrap.get("status", "not_started"))
     if state in ("starting", "running"):
-        return {"status": "starting", "detail": "Atom is preparing this service."}
+        return {"status": "preparing", "detail": "Atom is preparing this service."}
     if state == "failed":
         return {"status": "failed", "detail": str(bootstrap.get("detail", detail))}
     return {"status": "stopped", "detail": detail}
@@ -1286,8 +1286,8 @@ def status_entry(ready: bool, bootstrap: dict, detail: str) -> dict[str, str]:
 def capability_status(service: dict[str, str], name: str) -> dict[str, str]:
     if service["status"] == "ready":
         return {"status": "ready"}
-    if service["status"] == "starting":
-        return {"status": "starting", "detail": "Atom is preparing the required service."}
+    if service["status"] == "preparing":
+        return {"status": "preparing", "detail": "Atom is preparing the required service."}
     return {"status": "blocked", "detail": service.get("detail", f"The {name} service is not ready.")}
 
 
@@ -1302,6 +1302,7 @@ def cli_status(workspace: Path) -> int:
     video_ready = bool(video_state.get("ready")) and all(Path(str(path)).is_file() for path in video_state.get("components", {}).values())
     video = status_entry(video_ready, bootstrap, "Video generation is not installed.")
     capabilities = {
+        "text": capability_status(text, "text"),
         "code": capability_status(text, "text"),
         "decision": capability_status(text, "text"),
         "extraction": capability_status(text, "text"),
@@ -1310,7 +1311,7 @@ def cli_status(workspace: Path) -> int:
     }
     addresses = mac_connection_urls(config)
     report = {
-        "server": {"status": "ready" if server_running(config) else "stopped", "version": SERVER_VERSION, "address": addresses[0] if addresses else None},
+        "server": {"status": "running" if server_running(config) else "stopped", "version": SERVER_VERSION, "address": addresses[0] if addresses else None},
         "capabilities": {name: capability["status"] for name, capability in capabilities.items()},
     }
     print(json.dumps(report, indent=2))

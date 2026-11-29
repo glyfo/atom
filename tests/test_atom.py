@@ -116,16 +116,18 @@ class AtomTestCase(unittest.TestCase):
         output = io.StringIO()
         with patch.object(atom_client, "connection_url", return_value="http://192.168.1.50:9077"), patch.object(atom_client, "pair_node", return_value="token"), patch.object(atom_client, "AtomClient", return_value=client), patch.object(atom_client, "keychain_store"), patch.object(atom_client, "load_connections", return_value=connections), patch.object(atom_client, "save_connections"), patch.object(atom_client, "check_image") as check_image, redirect_stdout(output):
             self.assertEqual(atom_client.main(["connect", "alex-mac", "--code", "ABCDE-12345", "--host", "192.168.1.50"]), 0)
-        self.assertEqual(output.getvalue(), "Connected to Atom at http://192.168.1.50:9077.\nTo validate the node: atom smoke\n")
+        self.assertEqual(output.getvalue(), "Connected to Atom server at http://192.168.1.50:9077.\nValidate inference capacity: atom smoke\n")
         check_image.assert_not_called()
 
     def test_smoke_waits_for_setup_before_validating(self):
         output = io.StringIO()
         client = Mock()
-        with patch.object(atom_client, "client_for", return_value=client), patch.object(atom_client, "wait_until_ready") as wait, patch.object(atom_client, "run_smoke_check", return_value={"result": "passed"}), redirect_stdout(output):
+        with patch.object(atom_client, "client_for", return_value=client), patch.object(atom_client, "wait_until_ready") as wait, patch.object(atom_client, "run_smoke_check", return_value={"result": "passed"}), patch.object(atom_client, "smoke_summary", return_value="passed"), redirect_stdout(output):
             self.assertEqual(atom_client.main(["smoke"]), 0)
-        wait.assert_called_once_with(client)
-        self.assertTrue(output.getvalue().startswith("Waiting for Atom to finish setup...\n"))
+        wait.assert_called_once()
+        self.assertEqual(wait.call_args.args, (client,))
+        self.assertEqual(wait.call_args.kwargs["on_wait"], print)
+        self.assertIn("Testing inference capacity with 3 runs.\n", output.getvalue())
 
     def test_client_uses_windows_ip_and_automatic_mac_name(self):
         with patch("builtins.input", return_value="192.168.1.50"):
@@ -157,7 +159,8 @@ class AtomTestCase(unittest.TestCase):
     def test_smoke_check_runs_every_capability_and_saves_media(self):
         output_dir = self.workspace / "smoke"
         client = self.smoke_client()
-        report = atom_client.run_smoke_check(client, output_dir)
+        progress = []
+        report = atom_client.run_smoke_check(client, output_dir, progress=progress.append)
         self.assertEqual(report["result"], "passed")
         self.assertEqual(report["runs"], 3)
         self.assertIsInstance(report["total_elapsed_ms"], (int, float))
@@ -165,7 +168,7 @@ class AtomTestCase(unittest.TestCase):
         self.assertEqual(len(report["iterations"]), 3)
         for number, iteration in enumerate(report["iterations"], start=1):
             self.assertEqual(iteration["run"], number)
-            self.assertEqual(list(iteration["checks"]), ["code", "decision", "extraction", "image", "video"])
+            self.assertEqual(list(iteration["checks"]), ["text", "code", "decision", "extraction", "image", "video"])
             for check in iteration["checks"].values():
                 self.assertIsInstance(check["elapsed_ms"], (int, float))
                 self.assertGreaterEqual(check["elapsed_ms"], 0)
@@ -176,21 +179,26 @@ class AtomTestCase(unittest.TestCase):
             self.assertLessEqual(summary["median_elapsed_ms"], summary["max_elapsed_ms"])
         decision_calls = [call for call in client.require.call_args_list if call.args[1] == "/decide"]
         self.assertEqual(decision_calls[0].args[2]["questions"]["refund"]["type"], "noul")
+        self.assertEqual(sum("first run establishes" in message for message in progress), 1)
+        self.assertIn("Run 3/3", progress)
+        self.assertIn("Inference capacity validated", atom_client.smoke_summary(report))
 
     def test_smoke_command_prints_a_passing_report(self):
         output_dir = self.workspace / "smoke-command"
         output = io.StringIO()
         with patch.object(atom_client, "client_for", return_value=self.smoke_client()), patch.object(atom_client, "wait_until_ready"), redirect_stdout(output):
             self.assertEqual(atom_client.main(["smoke", "--output-dir", str(output_dir)]), 0)
-        report = json.loads(output.getvalue().split("\n", 1)[1])
-        self.assertEqual(report["result"], "passed")
-        self.assertEqual(report["output_dir"], str(output_dir))
+        self.assertIn("Testing inference capacity with 3 runs.", output.getvalue())
+        self.assertIn("Inference capacity validated", output.getvalue())
+        self.assertIn(f"Test outputs: {output_dir}/run-1 through run-3", output.getvalue())
 
     def test_smoke_command_uses_the_default_output_directory(self):
         client = self.smoke_client()
         with patch.object(atom_client, "client_for", return_value=client), patch.object(atom_client, "wait_until_ready"), patch.object(atom_client, "run_smoke_check", return_value={"result": "passed"}) as run:
-            self.assertEqual(atom_client.main(["smoke"]), 0)
-        run.assert_called_once_with(client, Path("atom-smoke"), 3)
+            with patch.object(atom_client, "smoke_summary", return_value="passed"):
+                self.assertEqual(atom_client.main(["smoke"]), 0)
+        self.assertEqual(run.call_args.args, (client, Path("atom-smoke"), 3))
+        self.assertEqual(run.call_args.kwargs["progress"], print)
 
     def test_smoke_check_rejects_an_invalid_run_count(self):
         with self.assertRaisesRegex(atom_client.AtomClientError, "between 1 and 10"):
@@ -218,7 +226,7 @@ class AtomTestCase(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(body["status"], "ok")
         self.assertEqual(body["package"], "atom-server")
-        self.assertEqual(body["version"], "0.4.15")
+        self.assertEqual(body["version"], "0.4.16")
 
     def test_logs_requires_authentication_and_returns_tails(self):
         (self.workspace / "logs" / "bootstrap.log").write_text("\n".join(f"line {number}" for number in range(150)), encoding="utf-8")
@@ -433,7 +441,7 @@ class AtomTestCase(unittest.TestCase):
         with patch.object(atom, "server_running", return_value=True), patch.object(atom, "runtime_probe", return_value=probe), patch.object(atom, "image_probe", return_value=image), patch.object(atom, "mac_connection_urls", return_value=["http://192.168.1.50:9077"]), redirect_stdout(output):
             self.assertEqual(atom.cli_status(self.workspace), 0)
         status = json.loads(output.getvalue())
-        self.assertEqual(status, {"server": {"status": "ready", "version": "0.4.15", "address": "http://192.168.1.50:9077"}, "capabilities": {"code": "ready", "decision": "ready", "extraction": "ready", "image": "ready", "video": "ready"}})
+        self.assertEqual(status, {"server": {"status": "running", "version": "0.4.16", "address": "http://192.168.1.50:9077"}, "capabilities": {"text": "ready", "code": "ready", "decision": "ready", "extraction": "ready", "image": "ready", "video": "ready"}})
 
     def test_status_blocks_capabilities_after_bootstrap_failure(self):
         state = atom.load_state(self.workspace)
@@ -445,8 +453,8 @@ class AtomTestCase(unittest.TestCase):
         with patch.object(atom, "server_running", return_value=True), patch.object(atom, "runtime_probe", return_value=stopped), patch.object(atom, "image_probe", return_value=image), patch.object(atom, "mac_connection_urls", return_value=[]), redirect_stdout(output):
             self.assertEqual(atom.cli_status(self.workspace), 0)
         status = json.loads(output.getvalue())
-        self.assertEqual(status["server"], {"status": "ready", "version": "0.4.15", "address": None})
-        self.assertEqual(status["capabilities"], {"code": "blocked", "decision": "blocked", "extraction": "blocked", "image": "blocked", "video": "blocked"})
+        self.assertEqual(status["server"], {"status": "running", "version": "0.4.16", "address": None})
+        self.assertEqual(status["capabilities"], {"text": "blocked", "code": "blocked", "decision": "blocked", "extraction": "blocked", "image": "blocked", "video": "blocked"})
 
     def test_load_config_falls_back_when_a_saved_profile_is_not_registered(self):
         config = atom.load_config(self.workspace)
@@ -460,14 +468,14 @@ class AtomTestCase(unittest.TestCase):
         output = io.StringIO()
         with redirect_stdout(output):
             self.assertEqual(atom.main(["--workspace", str(self.workspace), "version"]), 0)
-        self.assertEqual(output.getvalue().strip(), "atom-server 0.4.15")
+        self.assertEqual(output.getvalue().strip(), "atom-server 0.4.16")
 
     def test_version_flag_reports_the_node_version(self):
         output = io.StringIO()
         with redirect_stdout(output), self.assertRaises(SystemExit) as result:
             atom.main(["--version"])
         self.assertEqual(result.exception.code, 0)
-        self.assertEqual(output.getvalue().strip(), "atom-server 0.4.15")
+        self.assertEqual(output.getvalue().strip(), "atom-server 0.4.16")
 
     def test_stop_removes_a_stale_server_record(self):
         state = atom.load_state(self.workspace)
@@ -501,7 +509,7 @@ class AtomTestCase(unittest.TestCase):
         homebrew_validation = (Path(__file__).resolve().parents[1] / "scripts" / "validate-homebrew-link.sh").read_text()
         self.assertIn('"User"', installer)
         self.assertIn("https://raw.githubusercontent.com/glyfo/atom", installer)
-        self.assertIn('[string]$Version = "server-v0.4.15"', installer)
+        self.assertIn('[string]$Version = "server-v0.4.16"', installer)
         self.assertIn("function Clear-StaleAtomServerRecord", installer)
         self.assertIn("function Stop-AtomServices", installer)
         self.assertIn('Join-Path $env:LOCALAPPDATA "Atom"', installer)
@@ -521,7 +529,7 @@ class AtomTestCase(unittest.TestCase):
         self.assertNotIn("## Test", readme)
         self.assertIn("homebrew-atom", readme)
         self.assertIn("atom smoke", readme)
-        self.assertIn("runs all five capabilities", readme)
+        self.assertIn("runs all six capabilities", readme)
         self.assertIn("`atom-smoke/run-1/`", readme)
         self.assertIn("`atom-cli`", readme)
         self.assertIn("`atom-server`", readme)

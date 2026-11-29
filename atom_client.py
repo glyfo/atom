@@ -16,13 +16,13 @@ import time
 import urllib.error
 import urllib.request
 from pathlib import Path
-from typing import Any, Optional, Tuple
+from typing import Any, Callable, Optional, Tuple
 
 DEFAULT_PORT = 9077
 DEFAULT_RUNTIME = "llama.cpp"
 DEFAULT_MODEL = "lfm3-1.7b"
 CLIENT_PACKAGE = "atom-cli"
-CLIENT_VERSION = "0.5.9"
+CLIENT_VERSION = "0.5.10"
 READY_TIMEOUT_SECONDS = 7200
 MEDIA_RESPONSE_LIMIT = 96 * 1024 * 1024
 
@@ -183,10 +183,11 @@ def generate_image(client: AtomClient, prompt: str, output: Path, width: int = 1
     return {"result": "saved", "profile": response.get("profile"), "file": str(output), "bytes": len(image_data)}
 
 
-def generate_video(client: AtomClient, prompt: str, output: Path, width: int = 832, height: int = 480, frames: int = 33, fps: int = 16, steps: int = 20) -> dict[str, Any]:
+def generate_video(client: AtomClient, prompt: str, output: Path, width: int = 832, height: int = 480, frames: int = 33, fps: int = 16, steps: int = 20, announce: bool = True) -> dict[str, Any]:
     if not prompt.strip():
         raise AtomClientError("A video prompt is required")
-    print("Generating a video. This may take several minutes.", file=sys.stderr)
+    if announce:
+        print("Generating video. This can take several minutes.", file=sys.stderr)
     response = client.require("POST", "/video", {"prompt": prompt, "width": width, "height": height, "video_frames": frames, "fps": fps, "steps": steps})
     try:
         video_data = base64.b64decode(response["b64_json"], validate=True)
@@ -200,15 +201,19 @@ def generate_video(client: AtomClient, prompt: str, output: Path, width: int = 8
     return {"result": "saved", "profile": response.get("profile"), "file": str(output), "bytes": len(video_data), "fps": response.get("fps", fps), "frames": response.get("frame_count", frames)}
 
 
-def generate_code(client: AtomClient, prompt: str, model: str = DEFAULT_MODEL) -> dict[str, Any]:
+def generate_text(client: AtomClient, prompt: str, model: str = DEFAULT_MODEL) -> dict[str, Any]:
     if not prompt.strip():
-        raise AtomClientError("A code-generation prompt is required")
+        raise AtomClientError("A text prompt is required")
     response = client.require("POST", "/v1/chat/completions", {"model": model, "messages": [{"role": "user", "content": prompt}], "stream": False})
     try:
         text = response["choices"][0]["message"]["content"]
     except (KeyError, IndexError, TypeError) as error:
-        raise AtomClientError("Atom returned an invalid code-generation response") from error
+        raise AtomClientError("Atom returned an invalid text-generation response") from error
     return {"model": model, "output": {"text": text}, "status": "completed"}
+
+
+def generate_code(client: AtomClient, prompt: str, model: str = DEFAULT_MODEL) -> dict[str, Any]:
+    return generate_text(client, prompt, model)
 
 
 def decide(client: AtomClient, state: str, questions: dict[str, Any], model: str = "d1-3b") -> dict[str, Any]:
@@ -225,7 +230,15 @@ def extract(client: AtomClient, document: str, template: dict[str, Any]) -> dict
     return client.require("POST", "/extract", {"document": document, "template": template})
 
 
-def run_smoke_check(client: AtomClient, output_dir: Path, runs: int = 3) -> dict[str, Any]:
+def format_elapsed_ms(elapsed_ms: int | float) -> str:
+    seconds = elapsed_ms / 1000
+    if seconds < 60:
+        return f"{seconds:.1f} s"
+    minutes, seconds = divmod(round(seconds), 60)
+    return f"{minutes} min {seconds:02d} s"
+
+
+def run_smoke_check(client: AtomClient, output_dir: Path, runs: int = 3, progress: Optional[Callable[[str], None]] = None) -> dict[str, Any]:
     if not 1 <= runs <= 10:
         raise AtomClientError("Smoke runs must be between 1 and 10")
     started = time.monotonic()
@@ -237,13 +250,27 @@ def run_smoke_check(client: AtomClient, output_dir: Path, runs: int = 3) -> dict
         return result, round((time.monotonic() - operation_started) * 1000)
 
     iterations = []
+    previous_video_elapsed_ms: Optional[int] = None
     for number in range(1, runs + 1):
+        run_started = time.monotonic()
         run_dir = output_dir / f"run-{number}"
-        code, elapsed_ms = measure(lambda: generate_code(client, "Reply with the word: ready"))
-        text = code.get("output", {}).get("text")
+        if progress:
+            progress(f"Run {number}/{runs}")
+        text_result, elapsed_ms = measure(lambda: generate_text(client, "Reply with the word: ready"))
+        text = text_result.get("output", {}).get("text")
         if not isinstance(text, str) or not text.strip():
+            raise AtomClientError("Text check returned no output")
+        checks = {"text": {"elapsed_ms": elapsed_ms}}
+        if progress:
+            progress(f"  Text generation passed  {format_elapsed_ms(elapsed_ms)}")
+
+        code, elapsed_ms = measure(lambda: generate_code(client, "Write a Python function that returns the square of a number."))
+        code_text = code.get("output", {}).get("text")
+        if not isinstance(code_text, str) or not code_text.strip():
             raise AtomClientError("Code check returned no output")
-        checks = {"code": {"elapsed_ms": elapsed_ms}}
+        checks["code"] = {"elapsed_ms": elapsed_ms}
+        if progress:
+            progress(f"  Code generation passed  {format_elapsed_ms(elapsed_ms)}")
 
         decision, elapsed_ms = measure(lambda: decide(client, "A customer reports a duplicate charge.", {
             "refund": {"type": "noul", "instructions": "Is the customer asking for a refund?"},
@@ -251,6 +278,8 @@ def run_smoke_check(client: AtomClient, output_dir: Path, runs: int = 3) -> dict
         if decision.get("status") != "completed":
             raise AtomClientError("Decision check did not complete")
         checks["decision"] = {"elapsed_ms": elapsed_ms}
+        if progress:
+            progress(f"  Decision        passed  {format_elapsed_ms(elapsed_ms)}")
 
         extraction, elapsed_ms = measure(lambda: extract(client, "Invoice 1042 from Acme, total $85.00.", {
             "invoice_number": "string", "vendor": "string", "total": "number",
@@ -259,22 +288,50 @@ def run_smoke_check(client: AtomClient, output_dir: Path, runs: int = 3) -> dict
         if extraction.get("status") != "completed" or not isinstance(data, dict):
             raise AtomClientError("Extraction check returned invalid output")
         checks["extraction"] = {"elapsed_ms": elapsed_ms}
+        if progress:
+            progress(f"  Extraction      passed  {format_elapsed_ms(elapsed_ms)}")
 
         _, elapsed_ms = measure(lambda: generate_image(client, "A simple blue square on a clean white background", run_dir / "image.png", 256, 256, 4))
         checks["image"] = {"elapsed_ms": elapsed_ms}
-        _, elapsed_ms = measure(lambda: generate_video(client, "A blue square moving slowly on a white background", run_dir / "video.webm", 256, 256, 5, 5, 1))
-        checks["video"] = {"elapsed_ms": elapsed_ms}
+        if progress:
+            progress(f"  Image           passed  {format_elapsed_ms(elapsed_ms)}")
+
+        if progress:
+            if previous_video_elapsed_ms is None:
+                progress("  Video           running. This first run establishes the time estimate.")
+            else:
+                progress(f"  Video           running. Estimated time: {format_elapsed_ms(previous_video_elapsed_ms)}")
+        _, video_elapsed_ms = measure(lambda: generate_video(client, "A blue square moving slowly on a white background", run_dir / "video.webm", 256, 256, 5, 5, 1, announce=False))
+        checks["video"] = {"elapsed_ms": video_elapsed_ms}
+        if progress:
+            progress(f"  Video           passed  {format_elapsed_ms(video_elapsed_ms)}")
+            if number < runs:
+                run_elapsed_ms = round((time.monotonic() - run_started) * 1000)
+                progress(f"  Estimated remaining test time: {format_elapsed_ms(run_elapsed_ms * (runs - number))}")
+        previous_video_elapsed_ms = video_elapsed_ms
         iterations.append({"run": number, "checks": checks})
 
     summary = {}
-    for name in ("code", "decision", "extraction", "image", "video"):
+    for name in ("text", "code", "decision", "extraction", "image", "video"):
         values = [run["checks"][name]["elapsed_ms"] for run in iterations]
         summary[name] = {"min_elapsed_ms": min(values), "median_elapsed_ms": round(statistics.median(values)), "max_elapsed_ms": max(values)}
     return {"result": "passed", "runs": runs, "output_dir": str(output_dir), "total_elapsed_ms": round((time.monotonic() - started) * 1000), "summary": summary, "iterations": iterations}
 
 
-def wait_until_ready(client: AtomClient, timeout_seconds: int = READY_TIMEOUT_SECONDS) -> None:
+def smoke_summary(report: dict[str, Any]) -> str:
+    labels = {"text": "Text generation", "code": "Code generation", "decision": "Decision", "extraction": "Extraction", "image": "Image", "video": "Video"}
+    lines = ["", "Inference capacity validated", f"Completed {report['runs']} runs in {format_elapsed_ms(report['total_elapsed_ms'])}.", ""]
+    for name in ("text", "code", "decision", "extraction", "image", "video"):
+        timing = report["summary"][name]
+        range_text = f"{format_elapsed_ms(timing['min_elapsed_ms'])}–{format_elapsed_ms(timing['max_elapsed_ms'])}"
+        lines.append(f"  {labels[name]:<15} passed  median {format_elapsed_ms(timing['median_elapsed_ms'])}  range {range_text}")
+    lines.extend(["", f"Test outputs: {report['output_dir']}/run-1 through run-{report['runs']}"])
+    return "\n".join(lines)
+
+
+def wait_until_ready(client: AtomClient, timeout_seconds: int = READY_TIMEOUT_SECONDS, on_wait: Optional[Callable[[str], None]] = None) -> None:
     deadline = time.monotonic() + timeout_seconds
+    announced = False
     while time.monotonic() < deadline:
         ready = client.require("GET", "/ready")
         bootstrap = ready.get("bootstrap", {}) if isinstance(ready, dict) else {}
@@ -283,6 +340,9 @@ def wait_until_ready(client: AtomClient, timeout_seconds: int = READY_TIMEOUT_SE
             return
         if status == "failed":
             raise AtomClientError("Atom setup failed. Run: atom logs")
+        if on_wait and not announced:
+            on_wait("Atom is preparing inference services. The test starts when the node is ready.")
+            announced = True
         time.sleep(1)
     raise AtomClientError("Atom setup is taking longer than expected. Run: atom logs")
 
@@ -297,6 +357,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     smoke = sub.add_parser("smoke", help="Verify all capabilities and measure performance"); smoke.add_argument("--name"); smoke.add_argument("--output-dir", type=Path, default=Path("atom-smoke")); smoke.add_argument("--runs", type=int, default=3)
     image = sub.add_parser("image"); image.add_argument("prompt"); image.add_argument("--name"); image.add_argument("--output", type=Path, default=Path("atom-image.png")); image.add_argument("--width", type=int, default=1024); image.add_argument("--height", type=int, default=1024); image.add_argument("--steps", type=int, default=8)
     video = sub.add_parser("video"); video.add_argument("prompt"); video.add_argument("--name"); video.add_argument("--output", type=Path, default=Path("atom-video.webm")); video.add_argument("--width", type=int, default=832); video.add_argument("--height", type=int, default=480); video.add_argument("--frames", type=int, default=33); video.add_argument("--fps", type=int, default=16); video.add_argument("--steps", type=int, default=20)
+    text = sub.add_parser("text"); text.add_argument("prompt"); text.add_argument("--name"); text.add_argument("--model", default=DEFAULT_MODEL)
     code = sub.add_parser("code"); code.add_argument("prompt"); code.add_argument("--name"); code.add_argument("--model", default=DEFAULT_MODEL)
     decision = sub.add_parser("decide"); decision.add_argument("state"); decision.add_argument("--questions", required=True, help="JSON object with System One typed questions"); decision.add_argument("--model", default="d1-3b"); decision.add_argument("--name")
     extraction = sub.add_parser("extract"); extraction.add_argument("document"); extraction.add_argument("--template", required=True, help="JSON object describing the fields to extract"); extraction.add_argument("--name")
@@ -310,8 +371,7 @@ def main(argv: Optional[list[str]] = None) -> int:
             token = pair_node(url, name, code)
             client = AtomClient(url, token); client.require("GET", "/health")
             keychain_store(name, token); connections = load_connections(); connections["nodes"][name] = {"url": url.rstrip("/")}; connections["default"] = name; save_connections(connections)
-            print(f"Connected to Atom at {url.rstrip('/')}.")
-            print("To validate the node: atom smoke")
+            print(f"Connected to Atom server at {url.rstrip('/')}.\nValidate inference capacity: atom smoke")
             return 0
         elif args.command == "version":
             print(f"{CLIENT_PACKAGE} {CLIENT_VERSION}"); return 0
@@ -320,11 +380,12 @@ def main(argv: Optional[list[str]] = None) -> int:
             if args.command == "status": output = client.require("GET", "/system")
             elif args.command == "logs": output = client.require("GET", "/logs")
             elif args.command == "smoke":
-                print("Waiting for Atom to finish setup...")
-                wait_until_ready(client)
-                output = run_smoke_check(client, args.output_dir, args.runs)
+                wait_until_ready(client, on_wait=print)
+                print(f"Testing inference capacity with {args.runs} runs.")
+                output = run_smoke_check(client, args.output_dir, args.runs, progress=print)
             elif args.command == "image": output = generate_image(client, args.prompt, args.output, args.width, args.height, args.steps)
             elif args.command == "video": output = generate_video(client, args.prompt, args.output, args.width, args.height, args.frames, args.fps, args.steps)
+            elif args.command == "text": output = generate_text(client, args.prompt, args.model)
             elif args.command == "code": output = generate_code(client, args.prompt, args.model)
             elif args.command == "decide":
                 try: questions = json.loads(args.questions)
@@ -337,7 +398,11 @@ def main(argv: Optional[list[str]] = None) -> int:
                 if not isinstance(template, dict): raise AtomClientError("--template must be a JSON object")
                 output = extract(client, args.document, template)
             else: parser.error(f"unknown command: {args.command}")
-        print(json.dumps(output, indent=2)); return 0
+        if args.command == "smoke":
+            print(smoke_summary(output))
+        else:
+            print(json.dumps(output, indent=2))
+        return 0
     except AtomClientError as error:
         print(f"atom: {error}", file=sys.stderr); return 2
 

@@ -10,7 +10,8 @@ The Windows node owns model downloads, runtimes, and CUDA dependencies. Macs con
 
 | Capability | Model | Command |
 | --- | --- | --- |
-| Text and code | Liquid LFM3-1.7B | `atom code` |
+| Text generation | Liquid LFM3-1.7B | `atom text` |
+| Code generation | Liquid LFM3-1.7B | `atom code` |
 | Decisions | Liquid d1-3B | `atom decide` |
 | Extraction | NuExtract 2.0 | `atom extract` |
 | Images | Z-Image-Turbo | `atom image` |
@@ -52,7 +53,7 @@ Enter the Windows IP and pairing code from `atom start`. `atom connect` verifies
 atom smoke
 ```
 
-`atom smoke` is the only validation command. It waits for setup when needed, then runs all five capabilities three times. It saves each image and video under `atom-smoke/run-1/` through `atom-smoke/run-3/` and reports the request times for each capability.
+`atom smoke` is the only validation command. It runs all six capabilities three times, shows each result and its request time, then prints a pass or fail summary. It saves each image and video under `atom-smoke/run-1/` through `atom-smoke/run-3/`.
 
 ## Troubleshoot
 
