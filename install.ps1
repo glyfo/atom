@@ -1,7 +1,7 @@
 # Atom installer. Runs in the current user's profile without elevation.
 [CmdletBinding()]
 param(
-    [string]$Version = "server-v0.4.3",
+    [string]$Version = "server-v0.4.4",
     [string]$Repository = "https://raw.githubusercontent.com/glyfo/atom"
 )
 

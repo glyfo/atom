@@ -7,7 +7,7 @@ Atom has two packages: a Windows inference server and a macOS client.
 | Package | Version | Release tag | Lifecycle |
 | --- | --- | --- | --- |
 | `atom-cli` | `0.5.0` | [`cli-v0.5.0`](https://github.com/glyfo/atom/releases/tag/cli-v0.5.0) | Homebrew distributes and updates the macOS client. |
-| `atom-server` | `0.4.3` | [`server-v0.4.3`](https://github.com/glyfo/atom/releases/tag/server-v0.4.3) | The Windows installer downloads and updates the inference server. |
+| `atom-server` | `0.4.4` | `server-v0.4.4` | The Windows installer downloads and updates the inference server. |
 
 The packages can release independently. Update the client with Homebrew. Update the server with its Windows installer.
 
@@ -24,11 +24,11 @@ The packages can release independently. Update the client with Homebrew. Update 
 On Windows, install Python 3.10 or later. An NVIDIA GPU is required for GPU inference.
 
 ```powershell
-irm https://raw.githubusercontent.com/glyfo/atom/server-v0.4.3/install.ps1 -OutFile "$env:TEMP/atom-install.ps1"; & "$env:TEMP/atom-install.ps1"
+irm https://raw.githubusercontent.com/glyfo/atom/main/install.ps1 -OutFile "$env:TEMP/atom-install.ps1"; & "$env:TEMP/atom-install.ps1"
 atom start
 ```
 
-`atom start` installs the required models and starts two local services: llama.cpp for code, decisions, and extraction, and stable-diffusion.cpp for images and video. Plan for about 17 GB of disk space. Use `atom version` to confirm `atom-server 0.4.3`. Use `atom status`, `atom doctor`, and `atom stop` to manage the node. Keep port `9077` on your private network.
+The installer downloads the current bootstrap from `main`, then installs the pinned server release. `atom start` installs the required models and starts two local services: llama.cpp for code, decisions, and extraction, and stable-diffusion.cpp for images and video. Plan for about 17 GB of disk space. Use `atom --version` to confirm `atom-server 0.4.4`. Use `atom status`, `atom doctor`, and `atom stop` to manage the node. Keep port `9077` on your private network.
 
 ## Connect a Mac
 

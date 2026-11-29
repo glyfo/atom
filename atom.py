@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import Any
 
 SERVER_PACKAGE = "atom-server"
-SERVER_VERSION = "0.4.3"
+SERVER_VERSION = "0.4.4"
 MAX_BODY = 32 * 1024 * 1024
 MAX_MEDIA_RESPONSE = 96 * 1024 * 1024
 RUNTIME_TIMEOUT = 30
@@ -1332,7 +1332,7 @@ def cli_version(workspace: Path) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="atom"); parser.add_argument("--workspace", type=Path, default=default_workspace()); parser.add_argument("--marker", help=argparse.SUPPRESS)
+    parser = argparse.ArgumentParser(prog="atom"); parser.add_argument("--version", action="version", version=f"{SERVER_PACKAGE} {SERVER_VERSION}"); parser.add_argument("--workspace", type=Path, default=default_workspace()); parser.add_argument("--marker", help=argparse.SUPPRESS)
     parser.add_argument("command", metavar="COMMAND", help="doctor, pair, revoke, start, status, stop, or version"); parser.add_argument("identifier", nargs="?"); args = parser.parse_args(argv)
     initialize_workspace(args.workspace)
     if args.command not in {"doctor", "pair", "revoke", "start", "stop", "status", "version", "__serve", "__prepare"}:
