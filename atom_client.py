@@ -20,7 +20,8 @@ from typing import Any, Optional, Tuple
 DEFAULT_PORT = 9077
 DEFAULT_RUNTIME = "llama.cpp"
 DEFAULT_MODEL = "lfm3-1.7b"
-CLIENT_VERSION = "0.4.2"
+CLIENT_PACKAGE = "atom-cli"
+CLIENT_VERSION = "0.5.0"
 READY_TIMEOUT_SECONDS = 7200
 MEDIA_RESPONSE_LIMIT = 96 * 1024 * 1024
 
@@ -306,7 +307,7 @@ def wait_until_ready(client: AtomClient, timeout_seconds: int = READY_TIMEOUT_SE
 
 def main(argv: Optional[list[str]] = None) -> int:
     parser = argparse.ArgumentParser(prog="atom")
-    parser.add_argument("--version", action="version", version=f"%(prog)s {CLIENT_VERSION}")
+    parser.add_argument("--version", action="version", version=f"{CLIENT_PACKAGE} {CLIENT_VERSION}")
     sub = parser.add_subparsers(dest="command", required=True)
     connect = sub.add_parser("connect"); connect.add_argument("name", nargs="?"); connect.add_argument("--url"); connect.add_argument("--host"); connect.add_argument("--port", type=int, default=DEFAULT_PORT); connect.add_argument("--code")
     status = sub.add_parser("status"); status.add_argument("name", nargs="?")
@@ -329,7 +330,7 @@ def main(argv: Optional[list[str]] = None) -> int:
             keychain_store(name, token); connections = load_connections(); connections["nodes"][name] = {"url": url.rstrip("/")}; connections["default"] = name; save_connections(connections)
             output: dict[str, Any] = {"connected": name, "url": url.rstrip("/"), "default": name, "validation": {"text": check(client, DEFAULT_MODEL), "image": check_image(client)}}
         elif args.command == "version":
-            print(f"atom {CLIENT_VERSION}"); return 0
+            print(f"{CLIENT_PACKAGE} {CLIENT_VERSION}"); return 0
         else:
             client = client_for(args.name)
             if args.command == "status": output = client.require("GET", "/system")

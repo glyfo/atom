@@ -27,7 +27,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
-VERSION = "0.4.2"
+SERVER_PACKAGE = "atom-server"
+SERVER_VERSION = "0.4.3"
 MAX_BODY = 32 * 1024 * 1024
 MAX_MEDIA_RESPONSE = 96 * 1024 * 1024
 RUNTIME_TIMEOUT = 30
@@ -374,7 +375,7 @@ def discover_system(config: dict, workspace: Path) -> dict:
     gpu = nvidia_info()
     llama = find_llama_server(config, workspace)
     return {
-        "id": config["id"], "version": VERSION, "platform": "windows" if os.name == "nt" else sys.platform,
+        "id": config["id"], "package": SERVER_PACKAGE, "version": SERVER_VERSION, "platform": "windows" if os.name == "nt" else sys.platform,
         "windows_version": platform.version() if os.name == "nt" else None,
         "python_version": platform.python_version(), "cpu": platform.processor() or platform.machine(),
         "ram_mb": _ram_mb(), "disk_free_mb": usage.free // 1024 // 1024, "gpu": gpu,
@@ -831,7 +832,7 @@ class AtomHandler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
         if not self._guard(): return
         try:
-            if self.path == "/health": self._json(200, {"status": "ok", "id": self.server.config["id"], "version": VERSION})
+            if self.path == "/health": self._json(200, {"status": "ok", "id": self.server.config["id"], "package": SERVER_PACKAGE, "version": SERVER_VERSION})
             elif self.path == "/system":
                 system = discover_system(self.server.config, self.server.workspace)
                 state = load_state(self.server.workspace)
@@ -1145,7 +1146,7 @@ def mac_connection_urls(config: dict) -> list[str]:
 def server_message(config: dict, workspace: Path, pairing_code: str | None = None) -> str:
     host, port = str(config["host"]), int(config["port"])
     lines = [
-        f"Atom {VERSION} ready",
+        f"Atom server {SERVER_VERSION} ready",
         f"Listening: http://{host}:{port}",
         "",
         "Connect from your Mac:",
@@ -1254,7 +1255,7 @@ def cli_status(workspace: Path) -> int:
     video = state.get("video_profile", {"id": config.get("video", {}).get("default_profile"), "ready": False})
     video["status"] = "ready" if video.get("ready") and all(Path(str(path)).is_file() for path in video.get("components", {}).values()) else "missing"
     report = {
-        "atom": {"status": "running" if server_running(config) else "stopped", "version": VERSION, "listening": f"http://{config['host']}:{config['port']}", "mac_connection_urls": mac_connection_urls(config)},
+        "atom": {"status": "running" if server_running(config) else "stopped", "package": SERVER_PACKAGE, "version": SERVER_VERSION, "listening": f"http://{config['host']}:{config['port']}", "mac_connection_urls": mac_connection_urls(config)},
         "llama_server": {"status": llama_status, "endpoint": probe["endpoint"], "port_open": probe["port_open"], "health": probe["health"], "model_api": probe["models"], "models": probe["model_ids"], "active_model": active_model, "default_model": model},
         "capabilities": {"agent": config.get("models", {}).get("agent", model), "decision": config.get("models", {}).get("decision", []), "extraction": config.get("models", {}).get("extraction"), "image_profile": config.get("image", {}).get("default_profile"), "video_profile": config.get("video", {}).get("default_profile")},
         "bootstrap": state.get("bootstrap", {"status": "not_started"}),
@@ -1277,7 +1278,7 @@ def cli_doctor(workspace: Path) -> int:
     model_is_installed = isinstance(model, dict) and Path(str(model.get("path", ""))).is_file()
     urls = mac_connection_urls(config)
 
-    print(f"Atom {VERSION} doctor\n")
+    print(f"Atom server {SERVER_VERSION} doctor\n")
     print("Server")
     print(f"  state: {'running' if server_is_running else 'stopped'}")
     print(f"  listening: http://{config['host']}:{config['port']}")
@@ -1326,7 +1327,7 @@ def cli_revoke(workspace: Path, identifier: str) -> int:
 
 
 def cli_version(workspace: Path) -> int:
-    print(f"Atom server {VERSION}")
+    print(f"{SERVER_PACKAGE} {SERVER_VERSION}")
     return 0
 
 

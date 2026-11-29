@@ -1,7 +1,7 @@
 # Atom installer. Runs in the current user's profile without elevation.
 [CmdletBinding()]
 param(
-    [string]$Version = "main",
+    [string]$Version = "server-v0.4.3",
     [string]$Repository = "https://raw.githubusercontent.com/glyfo/atom"
 )
 
@@ -175,5 +175,6 @@ if (-not (Get-Command llama-server -ErrorAction SilentlyContinue)) { Write-Host 
 & $launcher doctor
 Write-Host ""
 Write-Host "Atom files are up to date."
+Write-Host "Installed server package: atom-server $($Version -replace '^server-v', '')"
 Write-Host "Run: atom stop; atom status; atom start"
 Write-Host "Existing Mac connections were kept."

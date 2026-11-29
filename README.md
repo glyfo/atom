@@ -1,13 +1,15 @@
 # Atom
 
-Atom 0.4.2 runs five local inference capabilities on a Windows node and serves them to paired Macs on a private network.
+Atom has two packages: a Windows inference server and a macOS client.
 
-## Current release
+## Packages and releases
 
-- Release: [`v0.4.2`](https://github.com/glyfo/atom/releases/tag/v0.4.2)
-- Client and node version: `0.4.2`
-- Homebrew: `glyfo/atom/atom` downloads `v0.4.2` and verifies its SHA-256 checksum.
-- `atom smoke` is included in `v0.4.2`.
+| Package | Version | Release tag | Lifecycle |
+| --- | --- | --- | --- |
+| `atom-cli` | `0.5.0` | `cli-v0.5.0` | Homebrew distributes and updates the macOS client. |
+| `atom-server` | `0.4.3` | `server-v0.4.3` | The Windows installer downloads and updates the inference server. |
+
+The packages can release independently. Update the client with Homebrew. Update the server with its Windows installer.
 
 | Capability | Model | Mac command | API |
 | --- | --- | --- | --- |
@@ -22,11 +24,11 @@ Atom 0.4.2 runs five local inference capabilities on a Windows node and serves t
 On Windows, install Python 3.10 or later. An NVIDIA GPU is required for GPU inference.
 
 ```powershell
-irm https://raw.githubusercontent.com/glyfo/atom/main/install.ps1 -OutFile "$env:TEMP/atom-install.ps1"; & "$env:TEMP/atom-install.ps1"
+irm https://raw.githubusercontent.com/glyfo/atom/server-v0.4.3/install.ps1 -OutFile "$env:TEMP/atom-install.ps1"; & "$env:TEMP/atom-install.ps1"
 atom start
 ```
 
-`atom start` installs the required models and starts two local services: llama.cpp for code, decisions, and extraction, and stable-diffusion.cpp for images and video. Plan for about 17 GB of disk space. Use `atom version` to confirm the installed node version. Use `atom status`, `atom doctor`, and `atom stop` to manage the node. Keep port `9077` on your private network.
+`atom start` installs the required models and starts two local services: llama.cpp for code, decisions, and extraction, and stable-diffusion.cpp for images and video. Plan for about 17 GB of disk space. Use `atom version` to confirm `atom-server 0.4.3`. Use `atom status`, `atom doctor`, and `atom stop` to manage the node. Keep port `9077` on your private network.
 
 ## Connect a Mac
 
@@ -39,7 +41,7 @@ atom --version
 atom connect
 ```
 
-The current client version is `0.4.1`. To update an installed client, run `brew update` and `brew upgrade glyfo/atom/atom`. Enter the pairing code shown by the Windows node. Atom stores the token in macOS Keychain.
+The current client version is `0.5.0`. To update it, run `brew update` and `brew upgrade glyfo/atom/atom`. `atom --version` prints `atom-cli 0.5.0`. Enter the pairing code shown by the Windows node. Atom stores the token in macOS Keychain.
 
 To validate a node after setup, run:
 
