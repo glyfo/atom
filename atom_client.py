@@ -21,8 +21,7 @@ DEFAULT_PORT = 9077
 DEFAULT_RUNTIME = "llama.cpp"
 DEFAULT_MODEL = "lfm3-1.7b"
 CLIENT_PACKAGE = "atom-cli"
-CLIENT_VERSION = "0.5.2"
-READY_TIMEOUT_SECONDS = 7200
+CLIENT_VERSION = "0.5.3"
 MEDIA_RESPONSE_LIMIT = 96 * 1024 * 1024
 
 
@@ -159,7 +158,7 @@ def check(client: AtomClient, model: str) -> dict[str, Any]:
     available = {item.get("id") for item in models.get("available", []) if isinstance(item, dict)}
     installed = {item.get("id") for item in models.get("installed", []) if isinstance(item, dict)}
     if model not in available | installed:
-        raise AtomClientError(f"Model is unavailable: {model}")
+        raise AtomClientError(f"Text model is not ready: {model}. Atom may still be preparing; run: atom logs")
     response = client.require("POST", "/run", {"model": model, "input": {"prompt": "Reply with pong", "max_tokens": 16}})
     text = response.get("output", {}).get("text")
     if not isinstance(text, str) or not text:
@@ -287,22 +286,6 @@ def run_smoke_check(client: AtomClient, output_dir: Path, runs: int = 3) -> dict
     return {"result": "passed", "runs": runs, "output_dir": str(output_dir), "total_elapsed_ms": round((time.monotonic() - started) * 1000), "summary": summary, "iterations": iterations}
 
 
-def wait_until_ready(client: AtomClient, timeout_seconds: int = READY_TIMEOUT_SECONDS) -> dict[str, Any]:
-    deadline = time.monotonic() + timeout_seconds
-    last = "starting"
-    while time.monotonic() < deadline:
-        ready = client.require("GET", "/ready")
-        bootstrap = ready.get("bootstrap", {})
-        status = bootstrap.get("status") if isinstance(bootstrap, dict) else None
-        if status == "ready":
-            return ready
-        if status == "failed":
-            raise AtomClientError("Atom setup failed. Run: atom logs")
-        last = str(status or "starting")
-        time.sleep(1)
-    raise AtomClientError(f"Atom is still preparing services ({last}). Run: atom logs")
-
-
 def main(argv: Optional[list[str]] = None) -> int:
     parser = argparse.ArgumentParser(prog="atom")
     parser.add_argument("--version", action="version", version=f"{CLIENT_PACKAGE} {CLIENT_VERSION}")
@@ -327,8 +310,10 @@ def main(argv: Optional[list[str]] = None) -> int:
             token = pair_node(url, name, code)
             client = AtomClient(url, token); client.require("GET", "/health")
             keychain_store(name, token); connections = load_connections(); connections["nodes"][name] = {"url": url.rstrip("/")}; connections["default"] = name; save_connections(connections)
-            wait_until_ready(client)
-            output: dict[str, Any] = {"connected": name, "url": url.rstrip("/"), "default": name, "status": "ready"}
+            ready = client.require("GET", "/ready")
+            bootstrap = ready.get("bootstrap", {}) if isinstance(ready, dict) else {}
+            status = str(bootstrap.get("status", "preparing")) if isinstance(bootstrap, dict) else "preparing"
+            output: dict[str, Any] = {"connected": name, "url": url.rstrip("/"), "default": name, "status": "ready" if status == "ready" else "preparing", "next": "atom check"}
         elif args.command == "version":
             print(f"{CLIENT_PACKAGE} {CLIENT_VERSION}"); return 0
         else:
