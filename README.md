@@ -71,3 +71,7 @@ Companies with annual revenue of US$10 million or more need a commercial license
 [`atom.json`](atom.json) lists every model, model component, and runtime that Atom downloads. Each entry pins the source URL and revision, expected file size, and SHA-256 checksum. `atom start` uses this data to download the specified file and verify that the download has not changed or been corrupted.
 
 Wan needs three files: the T2V model, a UMT5 text encoder, and a VAE. The model comes from [the T2V model repository](https://huggingface.co/off-grid-ai/Wan2.1-T2V-1.3B-GGUF). The encoder and VAE come from [the companion repository](https://huggingface.co/off-grid-ai/Video-Companions-GGUF).
+
+## Resources
+
+Atom's mission is to build an intelligence organization. [Organizing Intelligence](https://storage.googleapis.com/deepmind-media/papers/organizing-intelligence.pdf) is a research resource on competence, coordination, and organization design.
