@@ -15,9 +15,9 @@ atom-smoke/
 
 ## Files
 
-`manifest.json` is the entry point for an automated review. It lists the result, every capability check, elapsed time, artifact path, size, SHA-256 digest, and the OTLP trace location. Its schema identifier is `atom.smoke.manifest/v1`.
+`manifest.json` is the entry point for an automated review. It lists the result, every capability check, elapsed time, artifact path, size, SHA-256 digest, and the OTLP trace location. Its schema identifier is `atom.smoke.manifest/v1`. Text and code checks record `nonempty_text`; code also records Python syntax, function definition, and the result of calling the generated function with `4`. Decision records whether it returned a boolean. Extraction compares the invoice number, vendor, and total with expected values.
 
-`trace.json` uses OTLP JSON. It has one `atom.smoke` root span and one child span for each inference request. Each child span records the capability, requested model, fixed smoke input, elapsed time, and artifact metadata when it creates media.
+`trace.json` uses OTLP JSON. It has one `atom.smoke` root span and one child span for each inference request. Each child span records the capability, requested model, fixed smoke input, elapsed time, deterministic validation status, and artifact metadata when it creates media. The `atom.validation.checks` attribute contains the check results as JSON.
 
 Each `run-N/` directory contains the image and video from one complete pass.
 
@@ -32,6 +32,8 @@ Give the agent the smoke directory and ask it to inspect `manifest.json` first. 
 - The reported timings match the `atom.elapsed_ms` attributes in the trace.
 
 Treat status code `2`, a missing child span, a missing artifact, or a digest mismatch as a failed validation. Compare the summary timings with earlier runs on the same node to find performance changes.
+
+These checks measure functional correctness for fixed examples. They do not score writing quality, broad coding ability, decision quality beyond the returned type, or extraction on unseen documents. They also do not measure distance from a frontier model. Compare models only with the same prompts, scoring rules, hardware, and inference settings. Report latency separately from task accuracy; there is no universal inference speed threshold that makes a model good or bad.
 
 The trace proves that Atom made each request and wrote the returned file. It does not prove that an image or video matches the prompt. Review `image.png` and `video.webm` when visual quality or motion matters.
 

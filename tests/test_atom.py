@@ -141,11 +141,13 @@ class AtomTestCase(unittest.TestCase):
 
         def require(method, path, payload=None):
             if path == "/v1/chat/completions":
-                return {"choices": [{"message": {"content": "ready"}}]}
+                prompt = payload["messages"][0]["content"]
+                content = "ready" if prompt.startswith("Reply") else "def square(number):\n    return number * number"
+                return {"choices": [{"message": {"content": content}}]}
             if path == "/decide":
-                return {"model": "d1-3b", "status": "completed", "decisions": {"refund": True}}
+                return {"model": "d1-3b", "status": "completed", "decisions": {"refund": False}}
             if path == "/extract":
-                return {"model": "nuextract-2.0-2b", "status": "completed", "output": {"data": {"invoice_number": "1042"}}}
+                return {"model": "nuextract-2.0-2b", "status": "completed", "output": {"data": {"invoice_number": "1042", "vendor": "Acme", "total": 85.0}}}
             if path == "/image":
                 return {"profile": "z-image-turbo-q4", "data": [{"b64_json": image}]}
             if path == "/video":
@@ -184,6 +186,8 @@ class AtomTestCase(unittest.TestCase):
         self.assertEqual(manifest["trace"]["path"], "trace.json")
         self.assertEqual(len(manifest["runs"]), 3)
         self.assertEqual(manifest["runs"][0]["artifacts"]["image"]["path"], "run-1/image.png")
+        self.assertTrue(manifest["runs"][0]["checks"]["code"]["checks"]["square_example"])
+        self.assertTrue(manifest["runs"][0]["checks"]["extraction"]["checks"]["total"])
         self.assertEqual(len(manifest["runs"][0]["artifacts"]["video"]["sha256"]), 64)
         trace = json.loads((output_dir / "trace.json").read_text())
         spans = trace["resourceSpans"][0]["scopeSpans"][0]["spans"]
@@ -192,6 +196,8 @@ class AtomTestCase(unittest.TestCase):
         self.assertEqual(len(spans), 19)
         self.assertTrue(all(span["traceId"] == report["trace_id"] for span in spans))
         self.assertTrue(all(span["status"]["code"] == 1 for span in spans[1:]))
+        attributes = {item["key"]: item["value"] for item in spans[1]["attributes"]}
+        self.assertEqual(attributes["atom.validation.status"]["stringValue"], "passed")
         self.assertIn("atom.output.sha256", {attribute["key"] for attribute in spans[5]["attributes"]})
         decision_calls = [call for call in client.require.call_args_list if call.args[1] == "/decide"]
         self.assertEqual(decision_calls[0].args[2]["questions"]["refund"]["type"], "noul")
@@ -238,6 +244,14 @@ class AtomTestCase(unittest.TestCase):
     def test_smoke_check_rejects_an_invalid_run_count(self):
         with self.assertRaisesRegex(atom_client.AtomClientError, "between 1 and 10"):
             atom_client.run_smoke_check(self.smoke_client(), self.workspace / "smoke", 0)
+
+    def test_smoke_evaluators_reject_incorrect_code_and_extraction(self):
+        code = atom_client.evaluate_smoke_output("code", {"output": {"text": "def square(value):\n    return value + value"}})
+        self.assertFalse(code["passed"])
+        self.assertFalse(code["checks"]["square_example"])
+        extraction = atom_client.evaluate_smoke_output("extraction", {"status": "completed", "output": {"data": {"invoice_number": "1042", "vendor": "Acme", "total": 84}}})
+        self.assertFalse(extraction["passed"])
+        self.assertFalse(extraction["checks"]["total"])
 
     def test_smoke_check_writes_a_trace_and_manifest_when_a_check_fails(self):
         output_dir = self.workspace / "failed-smoke"

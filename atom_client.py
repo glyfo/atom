@@ -301,7 +301,7 @@ def write_smoke_manifest(output_dir: Path, report: dict[str, Any]) -> Path:
         run_dir = output_dir / f"run-{run_number}"
         runs.append({
             "id": f"run-{run_number}",
-            "status": "passed",
+            "status": "passed" if all(check.get("passed") for check in iteration["checks"].values()) else "failed",
             "checks": iteration["checks"],
             "artifacts": {
                 "image": artifact_metadata(run_dir / "image.png", output_dir),
@@ -314,6 +314,7 @@ def write_smoke_manifest(output_dir: Path, report: dict[str, Any]) -> Path:
         "profile": report["profile"],
         "runs": runs,
         "summary": report["summary"],
+        "quality_scope": "deterministic_contract_checks_only",
         "total_elapsed_ms": report["total_elapsed_ms"],
         "trace": {"format": "otlp-json", "path": "trace.json", "trace_id": report["trace_id"]},
     }
@@ -353,6 +354,49 @@ def artifact_trace_attributes(result: dict[str, Any]) -> dict[str, Any]:
     return attributes
 
 
+def evaluate_smoke_output(capability: str, result: dict[str, Any]) -> dict[str, Any]:
+    """Apply deterministic contract checks; this does not score subjective quality."""
+    checks: dict[str, Any] = {}
+    if capability in ("text", "code"):
+        value = result.get("output", {}).get("text") if isinstance(result.get("output"), dict) else None
+        checks["nonempty_text"] = isinstance(value, str) and bool(value.strip())
+        if capability == "code":
+            import ast
+            source = value.strip() if isinstance(value, str) else ""
+            if source.startswith("```"):
+                source = source.split("\n", 1)[-1].rsplit("```", 1)[0]
+            try:
+                tree = ast.parse(source)
+                functions = [node for node in tree.body if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))]
+                checks["valid_python"] = True
+                checks["defines_function"] = bool(functions)
+                if functions:
+                    namespace: dict[str, Any] = {}
+                    exec(compile(tree, "<atom-smoke-code>", "exec"), {"__builtins__": {}}, namespace)
+                    function = namespace[functions[0].name]
+                    checks["square_example"] = function(4) == 16
+            except Exception:
+                checks["valid_python"] = False
+                checks["defines_function"] = False
+                checks["square_example"] = False
+    elif capability == "decision":
+        decisions = result.get("decisions")
+        checks["completed"] = result.get("status") == "completed"
+        checks["refund_decision_present"] = isinstance(decisions, dict) and isinstance(decisions.get("refund"), bool)
+    elif capability == "extraction":
+        data = result.get("output", {}).get("data") if isinstance(result.get("output"), dict) else None
+        checks["completed"] = result.get("status") == "completed"
+        checks["invoice_number"] = isinstance(data, dict) and str(data.get("invoice_number")) == "1042"
+        checks["vendor"] = isinstance(data, dict) and str(data.get("vendor", "")).lower() == "acme"
+        try:
+            checks["total"] = float(data["total"]) == 85.0
+        except (KeyError, TypeError, ValueError):
+            checks["total"] = False
+    else:
+        checks["artifact_written"] = bool(artifact_trace_attributes(result).get("atom.output.sha256"))
+    return {"passed": all(checks.values()), "checks": checks}
+
+
 def format_elapsed_ms(elapsed_ms: int | float) -> str:
     seconds = elapsed_ms / 1000
     if seconds < 1:
@@ -375,21 +419,24 @@ def run_smoke_check(client: AtomClient, output_dir: Path, runs: int = 3, progres
     trace_id, root_span_id = uuid.uuid4().hex, uuid.uuid4().hex[:16]
     spans: list[dict[str, Any]] = []
 
-    def measure(capability: str, operation: Any, attributes: dict[str, Any]) -> tuple[dict[str, Any], int]:
+    def measure(capability: str, operation: Any, attributes: dict[str, Any], evaluator: Optional[Callable[[dict[str, Any]], dict[str, Any]]] = None) -> tuple[dict[str, Any], int, dict[str, Any]]:
         operation_started = time.monotonic()
         started_operation_ns = time.time_ns()
         try:
             result = operation()
+            evaluation = evaluator(result) if evaluator else {"passed": True, "checks": {"request_succeeded": True}}
+            if not evaluation["passed"]:
+                raise AtomClientError(f"{capability} output failed deterministic validation")
         except Exception as error:
             ended_operation_ns = time.time_ns()
-            spans.append(trace_span(trace_id, uuid.uuid4().hex[:16], root_span_id, f"gen_ai.{capability}", started_operation_ns, ended_operation_ns, {**attributes, "atom.capability": capability}, error))
+            spans.append(trace_span(trace_id, uuid.uuid4().hex[:16], root_span_id, f"gen_ai.{capability}", started_operation_ns, ended_operation_ns, {**attributes, "atom.capability": capability, "atom.validation.status": "failed"}, error))
             write_smoke_trace(output_dir, trace_id, root_span_id, started_ns, ended_operation_ns, profile_name, client, spans, error)
             write_smoke_failure_manifest(output_dir, profile_name, trace_id, error)
             raise
         ended_operation_ns = time.time_ns()
         elapsed_ms = round((time.monotonic() - operation_started) * 1000)
-        spans.append(trace_span(trace_id, uuid.uuid4().hex[:16], root_span_id, f"gen_ai.{capability}", started_operation_ns, ended_operation_ns, {**attributes, "atom.capability": capability, "atom.elapsed_ms": elapsed_ms, **artifact_trace_attributes(result)}))
-        return result, elapsed_ms
+        spans.append(trace_span(trace_id, uuid.uuid4().hex[:16], root_span_id, f"gen_ai.{capability}", started_operation_ns, ended_operation_ns, {**attributes, "atom.capability": capability, "atom.elapsed_ms": elapsed_ms, "atom.validation.status": "passed", "atom.validation.checks": json.dumps(evaluation["checks"], sort_keys=True), **artifact_trace_attributes(result)}))
+        return result, elapsed_ms, evaluation
 
     iterations = []
     previous_video_elapsed_ms: Optional[int] = None
@@ -399,49 +446,43 @@ def run_smoke_check(client: AtomClient, output_dir: Path, runs: int = 3, progres
         if progress:
             progress(f"Run {number}/{runs}")
         text_prompt = "Reply with the word: ready"
-        text_result, elapsed_ms = measure("chat", lambda: generate_text(client, text_prompt), {"gen_ai.operation.name": "chat", "gen_ai.request.model": DEFAULT_MODEL, "gen_ai.input.messages": text_prompt, "atom.smoke.run": number})
+        text_result, elapsed_ms, evaluation = measure("chat", lambda: generate_text(client, text_prompt), {"gen_ai.operation.name": "chat", "gen_ai.request.model": DEFAULT_MODEL, "gen_ai.input.messages": text_prompt, "atom.smoke.run": number}, lambda result: evaluate_smoke_output("text", result))
         text = text_result.get("output", {}).get("text")
         if not isinstance(text, str) or not text.strip():
             raise AtomClientError("Text check returned no output")
-        checks = {"text": {"elapsed_ms": elapsed_ms}}
+        checks = {"text": {"elapsed_ms": elapsed_ms, **evaluation}}
         if progress:
             progress(f"  Text generation passed  {format_elapsed_ms(elapsed_ms)}")
 
         code_prompt = "Write a Python function that returns the square of a number."
-        code, elapsed_ms = measure("chat", lambda: generate_code(client, code_prompt), {"gen_ai.operation.name": "chat", "gen_ai.request.model": DEFAULT_MODEL, "gen_ai.input.messages": code_prompt, "atom.smoke.run": number})
+        code, elapsed_ms, evaluation = measure("chat", lambda: generate_code(client, code_prompt), {"gen_ai.operation.name": "chat", "gen_ai.request.model": DEFAULT_MODEL, "gen_ai.input.messages": code_prompt, "atom.smoke.run": number}, lambda result: evaluate_smoke_output("code", result))
         code_text = code.get("output", {}).get("text")
-        if not isinstance(code_text, str) or not code_text.strip():
-            raise AtomClientError("Code check returned no output")
-        checks["code"] = {"elapsed_ms": elapsed_ms}
+        checks["code"] = {"elapsed_ms": elapsed_ms, **evaluation}
         if progress:
             progress(f"  Code generation passed  {format_elapsed_ms(elapsed_ms)}")
 
         decision_state = "A customer reports a duplicate charge."
         decision_questions = {"refund": {"type": "noul", "instructions": "Is the customer asking for a refund?"}}
-        decision, elapsed_ms = measure(
+        decision, elapsed_ms, evaluation = measure(
             "decision",
             lambda: decide(client, decision_state, decision_questions),
             {"gen_ai.operation.name": "decision", "gen_ai.request.model": "d1-3b", "gen_ai.input.messages": decision_state, "atom.smoke.run": number},
+            lambda result: evaluate_smoke_output("decision", result),
         )
-        if decision.get("status") != "completed":
-            raise AtomClientError("Decision check did not complete")
-        checks["decision"] = {"elapsed_ms": elapsed_ms}
+        checks["decision"] = {"elapsed_ms": elapsed_ms, **evaluation}
         if progress:
             progress(f"  Decision        passed  {format_elapsed_ms(elapsed_ms)}")
 
         extraction_document = "Invoice 1042 from Acme, total $85.00."
         extraction_template = {"invoice_number": "string", "vendor": "string", "total": "number"}
-        extraction, elapsed_ms = measure("extract", lambda: extract(client, extraction_document, extraction_template), {"gen_ai.operation.name": "extract", "gen_ai.request.model": "nuextract-2.0-2b", "gen_ai.input.messages": extraction_document, "atom.smoke.run": number})
-        data = extraction.get("output", {}).get("data")
-        if extraction.get("status") != "completed" or not isinstance(data, dict):
-            raise AtomClientError("Extraction check returned invalid output")
-        checks["extraction"] = {"elapsed_ms": elapsed_ms}
+        extraction, elapsed_ms, evaluation = measure("extract", lambda: extract(client, extraction_document, extraction_template), {"gen_ai.operation.name": "extract", "gen_ai.request.model": "nuextract-2.0-2b", "gen_ai.input.messages": extraction_document, "atom.smoke.run": number}, lambda result: evaluate_smoke_output("extraction", result))
+        checks["extraction"] = {"elapsed_ms": elapsed_ms, **evaluation}
         if progress:
             progress(f"  Extraction      passed  {format_elapsed_ms(elapsed_ms)}")
 
         image_workload = profile["image"]
-        _, elapsed_ms = measure("generate_image", lambda: generate_image(client, SMOKE_IMAGE_PROMPT, run_dir / "image.png", image_workload["width"], image_workload["height"], image_workload["steps"]), {"gen_ai.operation.name": "generate_image", "gen_ai.input.messages": SMOKE_IMAGE_PROMPT, "gen_ai.output.type": "image", "atom.smoke.run": number, "atom.image.width": image_workload["width"], "atom.image.height": image_workload["height"], "atom.sample.steps": image_workload["steps"]})
-        checks["image"] = {"elapsed_ms": elapsed_ms}
+        _, elapsed_ms, evaluation = measure("generate_image", lambda: generate_image(client, SMOKE_IMAGE_PROMPT, run_dir / "image.png", image_workload["width"], image_workload["height"], image_workload["steps"]), {"gen_ai.operation.name": "generate_image", "gen_ai.input.messages": SMOKE_IMAGE_PROMPT, "gen_ai.output.type": "image", "atom.smoke.run": number, "atom.image.width": image_workload["width"], "atom.image.height": image_workload["height"], "atom.sample.steps": image_workload["steps"]}, lambda result: evaluate_smoke_output("image", result))
+        checks["image"] = {"elapsed_ms": elapsed_ms, **evaluation}
         if progress:
             progress(f"  Image           passed  {format_elapsed_ms(elapsed_ms)}")
 
@@ -451,8 +492,8 @@ def run_smoke_check(client: AtomClient, output_dir: Path, runs: int = 3, progres
             else:
                 progress(f"  Video           running. Estimated time: {format_elapsed_ms(previous_video_elapsed_ms)}")
         video_workload = profile["video"]
-        _, video_elapsed_ms = measure("generate_video", lambda: generate_video(client, SMOKE_VIDEO_PROMPT, run_dir / "video.webm", video_workload["width"], video_workload["height"], video_workload["frames"], video_workload["fps"], video_workload["steps"], announce=False), {"gen_ai.operation.name": "generate_video", "gen_ai.input.messages": SMOKE_VIDEO_PROMPT, "gen_ai.output.type": "video", "atom.smoke.run": number, "atom.video.width": video_workload["width"], "atom.video.height": video_workload["height"], "atom.video.frames": video_workload["frames"], "atom.video.fps": video_workload["fps"], "atom.sample.steps": video_workload["steps"]})
-        checks["video"] = {"elapsed_ms": video_elapsed_ms}
+        _, video_elapsed_ms, evaluation = measure("generate_video", lambda: generate_video(client, SMOKE_VIDEO_PROMPT, run_dir / "video.webm", video_workload["width"], video_workload["height"], video_workload["frames"], video_workload["fps"], video_workload["steps"], announce=False), {"gen_ai.operation.name": "generate_video", "gen_ai.input.messages": SMOKE_VIDEO_PROMPT, "gen_ai.output.type": "video", "atom.smoke.run": number, "atom.video.width": video_workload["width"], "atom.video.height": video_workload["height"], "atom.video.frames": video_workload["frames"], "atom.video.fps": video_workload["fps"], "atom.sample.steps": video_workload["steps"]}, lambda result: evaluate_smoke_output("video", result))
+        checks["video"] = {"elapsed_ms": video_elapsed_ms, **evaluation}
         if progress:
             progress(f"  Video           passed  {format_elapsed_ms(video_elapsed_ms)}")
             if number < runs:
@@ -466,7 +507,7 @@ def run_smoke_check(client: AtomClient, output_dir: Path, runs: int = 3, progres
         values = [run["checks"][name]["elapsed_ms"] for run in iterations]
         summary[name] = {"min_elapsed_ms": min(values), "median_elapsed_ms": round(statistics.median(values)), "max_elapsed_ms": max(values)}
     workloads = {
-        "text": "short reply", "code": "small Python function", "decision": "one typed question", "extraction": "one invoice",
+        "text": "short reply, nonempty output", "code": "Python function parsed and square(4) equals 16", "decision": "refund boolean returned", "extraction": "invoice fields match expected values",
         "image": f"mountain sunrise, {image_workload['width']}x{image_workload['height']}, {image_workload['steps']} steps",
         "video": f"mountain sunrise with moving clouds, {video_workload['width']}x{video_workload['height']}, {video_workload['frames']} frames, {video_workload['steps']} steps",
     }
