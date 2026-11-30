@@ -26,7 +26,7 @@ DEFAULT_PORT = 9077
 DEFAULT_RUNTIME = "llama.cpp"
 DEFAULT_MODEL = "lfm3-1.7b"
 CLIENT_PACKAGE = "atom-cli"
-CLIENT_VERSION = "0.5.24"
+CLIENT_VERSION = "0.5.25"
 READY_TIMEOUT_SECONDS = 7200
 MEDIA_RESPONSE_LIMIT = 96 * 1024 * 1024
 SMOKE_PROFILES = {
@@ -36,16 +36,16 @@ SMOKE_PROFILES = {
         "video": {"width": 256, "height": 256, "frames": 5, "fps": 5, "steps": 1},
     },
     "benchmark": {
-        "description": "cinematic 16:9 thumbnail and short video workloads",
+        "description": "cinematic 16:9 image and short video workloads",
         "image": {"width": 1024, "height": 576, "steps": 12},
         "video": {"width": 768, "height": 432, "frames": 49, "fps": 16, "steps": 20},
     },
 }
 SMOKE_IMAGE_PROMPT = (
-    "Create a polished 16:9 travel-documentary thumbnail. A lone mountaineer in a vivid vermilion jacket stands on the right third of a knife-edge Himalayan ridge, seen from behind, looking toward a vast snow-covered summit. "
+    "Create a cinematic 16:9 photorealistic travel-film still. A lone mountaineer in a vivid vermilion jacket stands on the right third of a knife-edge Himalayan ridge, seen from behind, looking toward a vast snow-covered summit. "
     "Jagged ice and wind-carved snow frame the foreground; a short line of prayer flags crosses the middle distance; layered peaks and a sea of clouds recede into atmospheric haze. "
-    "Amber sunrise light strikes the summit while the valley stays deep blue. Show crisp ice texture, clear subject silhouette, strong foreground-to-background depth, natural cinematic color, and generous uncluttered sky in the upper left for a title overlay. "
-    "Photorealistic editorial photography. No lettering, logos, watermark, or extra people."
+    "Amber sunrise light strikes the summit while the valley stays deep blue. Show crisp ice texture, a clear subject silhouette, strong foreground-to-background depth, natural cinematic color, and open sky in the upper left. "
+    "Photorealistic editorial photography. Keep the frame free of writing, letter shapes, numbers, signage, graphics, logos, and watermarks. No extra people."
 )
 SMOKE_VIDEO_PROMPT = (
     "Opening shot for a cinematic mountain travel film. Begin just behind one climber in a vermilion jacket on a knife-edge Himalayan ridge. "
@@ -592,7 +592,7 @@ def run_smoke_check(client: AtomClient, output_dir: Path, runs: int = 3, progres
         summary[name] = {"min_elapsed_ms": min(values), "median_elapsed_ms": round(statistics.median(values)), "max_elapsed_ms": max(values)}
     workloads = {
             "text": "incident summary preserves 4 facts in 3 bullets", "code": "Python function parsed and tested on 4, 0, -3, and 2.5", "decision": "System One noul probability returned", "extraction": "invoice fields match expected values",
-        "image": f"Himalayan expedition thumbnail, {image_workload['width']}x{image_workload['height']}, {image_workload['steps']} steps",
+        "image": f"Himalayan expedition film still, {image_workload['width']}x{image_workload['height']}, {image_workload['steps']} steps",
         "video": f"climber, camera move, blowing snow, and moving clouds; {video_workload['width']}x{video_workload['height']}, {video_workload['frames']} frames at {video_workload['fps']} fps, {video_workload['steps']} steps",
     }
     ended_ns = time.time_ns()

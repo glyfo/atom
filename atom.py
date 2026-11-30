@@ -30,7 +30,7 @@ from pathlib import Path
 from typing import Any
 
 SERVER_PACKAGE = "atom-server"
-SERVER_VERSION = "0.4.20"
+SERVER_VERSION = "0.4.21"
 MAX_BODY = 32 * 1024 * 1024
 MAX_MEDIA_RESPONSE = 96 * 1024 * 1024
 RUNTIME_TIMEOUT = 30
@@ -1084,7 +1084,7 @@ class AtomHandler(BaseHTTPRequestHandler):
             raise AtomError("steps must be between 1 and 30")
         components = self._profile_model_files("image")
         profile = self.server.config["image"]["default_profile"]
-        payload = {"prompt": prompt.strip(), "width": width, "height": height, "batch_count": 1,
+        payload = {"prompt": prompt.strip(), "negative_prompt": negative_prompt.strip(), "width": width, "height": height, "batch_count": 1,
                    "sample_params": {"sample_steps": steps, "guidance": {"txt_cfg": 1.0}},
                    "model": {"recipe": "z-image-turbo", "models": components}}
         result = self._native_generation("img_gen", payload)

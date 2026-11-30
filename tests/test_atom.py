@@ -247,7 +247,7 @@ class AtomTestCase(unittest.TestCase):
     def test_smoke_benchmark_uses_representative_media_workloads(self):
         client = self.smoke_client()
         report = atom_client.run_smoke_check(client, self.workspace / "benchmark", runs=1, profile_name="benchmark")
-        self.assertEqual(report["workloads"]["image"], "Himalayan expedition thumbnail, 1024x576, 12 steps")
+        self.assertEqual(report["workloads"]["image"], "Himalayan expedition film still, 1024x576, 12 steps")
         self.assertEqual(report["workloads"]["video"], "climber, camera move, blowing snow, and moving clouds; 768x432, 49 frames at 16 fps, 20 steps")
         image_call = next(call for call in client.require.call_args_list if call.args[1] == "/image")
         video_call = next(call for call in client.require.call_args_list if call.args[1] == "/video")
@@ -446,6 +446,14 @@ class AtomTestCase(unittest.TestCase):
         payload = generate.call_args.args[1]
         self.assertIn("no visible motion", payload["negative_prompt"])
         self.assertEqual(payload["width"], 768)
+
+    def test_image_request_forwards_negative_prompt_to_runtime(self):
+        image = atom_client.base64.b64encode(b"\x89PNG\r\n\x1a\n" + b"x" * 8).decode("ascii")
+        generated = {"result": {"images": [{"b64_json": image}]}}
+        with patch.object(atom.AtomHandler, "_profile_model_files", return_value={"diffusion_model": "z-image/model.gguf"}), patch.object(atom.AtomHandler, "_native_generation", return_value=generated) as generate:
+            status, _ = self.request("POST", "/image", json.dumps({"prompt": "A cinematic mountain scene.", "width": 1024, "height": 576, "steps": 12}))
+        self.assertEqual(status, 200)
+        self.assertIn("text", generate.call_args.args[1]["negative_prompt"])
 
     def test_deployment_target_validation_and_job_transition(self):
         self.assertEqual(self.request("POST", "/deploy", b'{"type":"model","target":"unknown"}')[0], 400)

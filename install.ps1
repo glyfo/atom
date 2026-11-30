@@ -3,7 +3,7 @@
 # Copyright 2026 GLYFO LABS LLC
 [CmdletBinding()]
 param(
-    [string]$Version = "server-v0.4.20",
+    [string]$Version = "server-v0.4.21",
     [string]$Repository = "https://raw.githubusercontent.com/glyfo/atom"
 )
 
