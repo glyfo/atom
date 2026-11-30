@@ -145,7 +145,7 @@ class AtomTestCase(unittest.TestCase):
                 content = "ready" if prompt.startswith("Reply") else "```python\ndef square(number):\n    return number * number\n```"
                 return {"choices": [{"message": {"content": content}}]}
             if path == "/decide":
-                return {"model": "d1-3b", "status": "completed", "decisions": {"refund": False}}
+                return {"model": "d1-3b", "status": "completed", "decisions": {"model": "d1-3b", "answers": {"refund": {"type": "noul", "noul": 0.55}}, "usage": {"input_tokens": 33, "output_tokens": 0}}}
             if path == "/extract":
                 return {"model": "nuextract-2.0-2b", "status": "completed", "output": {"data": {"invoice_number": "1042", "vendor": "Acme", "total": 85.0}}}
             if path == "/image":
@@ -254,6 +254,12 @@ class AtomTestCase(unittest.TestCase):
         extraction = atom_client.evaluate_smoke_output("extraction", {"status": "completed", "output": {"data": {"invoice_number": "1042", "vendor": "Acme", "total": 84}}})
         self.assertFalse(extraction["passed"])
         self.assertFalse(extraction["checks"]["total"])
+
+    def test_decision_evaluator_accepts_system_one_noul_probability(self):
+        result = {"status": "completed", "decisions": {"model": "d1-3b", "answers": {"refund": {"type": "noul", "noul": 0.5499484318099588}}}}
+        evaluation = atom_client.evaluate_smoke_output("decision", result)
+        self.assertTrue(evaluation["passed"])
+        self.assertTrue(evaluation["checks"]["refund_decision_present"])
 
     def test_smoke_check_writes_a_trace_and_manifest_when_a_check_fails(self):
         output_dir = self.workspace / "failed-smoke"

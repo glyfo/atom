@@ -25,7 +25,7 @@ DEFAULT_PORT = 9077
 DEFAULT_RUNTIME = "llama.cpp"
 DEFAULT_MODEL = "lfm3-1.7b"
 CLIENT_PACKAGE = "atom-cli"
-CLIENT_VERSION = "0.5.20"
+CLIENT_VERSION = "0.5.21"
 READY_TIMEOUT_SECONDS = 7200
 MEDIA_RESPONSE_LIMIT = 96 * 1024 * 1024
 SMOKE_PROFILES = {
@@ -383,7 +383,10 @@ def evaluate_smoke_output(capability: str, result: dict[str, Any]) -> dict[str, 
     elif capability == "decision":
         decisions = result.get("decisions")
         checks["completed"] = result.get("status") == "completed"
-        checks["refund_decision_present"] = isinstance(decisions, dict) and isinstance(decisions.get("refund"), bool)
+        answers = decisions.get("answers") if isinstance(decisions, dict) else None
+        answer = answers.get("refund") if isinstance(answers, dict) else None
+        noul = answer.get("noul") if isinstance(answer, dict) and answer.get("type") == "noul" else None
+        checks["refund_decision_present"] = isinstance(noul, (int, float)) and not isinstance(noul, bool) and 0.0 <= noul <= 1.0
     elif capability == "extraction":
         data = result.get("output", {}).get("data") if isinstance(result.get("output"), dict) else None
         checks["completed"] = result.get("status") == "completed"
@@ -518,7 +521,7 @@ def run_smoke_check(client: AtomClient, output_dir: Path, runs: int = 3, progres
         values = [run["checks"][name]["elapsed_ms"] for run in iterations]
         summary[name] = {"min_elapsed_ms": min(values), "median_elapsed_ms": round(statistics.median(values)), "max_elapsed_ms": max(values)}
     workloads = {
-        "text": "short reply, nonempty output", "code": "Python function parsed and square(4) equals 16", "decision": "refund boolean returned", "extraction": "invoice fields match expected values",
+        "text": "short reply, nonempty output", "code": "Python function parsed and square(4) equals 16", "decision": "System One noul probability returned", "extraction": "invoice fields match expected values",
         "image": f"mountain sunrise, {image_workload['width']}x{image_workload['height']}, {image_workload['steps']} steps",
         "video": f"mountain sunrise with moving clouds, {video_workload['width']}x{video_workload['height']}, {video_workload['frames']} frames, {video_workload['steps']} steps",
     }
