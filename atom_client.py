@@ -25,7 +25,7 @@ DEFAULT_PORT = 9077
 DEFAULT_RUNTIME = "llama.cpp"
 DEFAULT_MODEL = "lfm3-1.7b"
 CLIENT_PACKAGE = "atom-cli"
-CLIENT_VERSION = "0.5.21"
+CLIENT_VERSION = "0.5.22"
 READY_TIMEOUT_SECONDS = 7200
 MEDIA_RESPONSE_LIMIT = 96 * 1024 * 1024
 SMOKE_PROFILES = {
@@ -226,7 +226,7 @@ def generate_text(client: AtomClient, prompt: str, model: str = DEFAULT_MODEL) -
         text = response["choices"][0]["message"]["content"]
     except (KeyError, IndexError, TypeError) as error:
         raise AtomClientError("Atom returned an invalid text-generation response") from error
-    return {"model": model, "output": {"text": text}, "status": "completed"}
+    return {"model": model, "output": {"text": text}, "status": "completed", "usage": response.get("usage")}
 
 
 def generate_code(client: AtomClient, prompt: str, model: str = DEFAULT_MODEL) -> dict[str, Any]:
@@ -341,7 +341,23 @@ def artifact_trace_attributes(result: dict[str, Any]) -> dict[str, Any]:
     attributes: dict[str, Any] = {}
     output = result.get("output") if isinstance(result.get("output"), dict) else {}
     if isinstance(output.get("text"), str):
-        attributes["gen_ai.output.messages"] = output["text"][:512]
+        attributes["gen_ai.output.messages"] = output["text"]
+    if isinstance(result.get("decisions"), dict):
+        attributes["atom.response.decisions"] = json.dumps(result["decisions"], ensure_ascii=False, sort_keys=True)
+        usage = result["decisions"].get("usage")
+        if isinstance(usage, dict):
+            for source, target in (("input_tokens", "gen_ai.usage.input_tokens"), ("output_tokens", "gen_ai.usage.output_tokens")):
+                value = usage.get(source)
+                if isinstance(value, int) and value >= 0:
+                    attributes[target] = value
+    if isinstance(output.get("data"), (dict, list)):
+        attributes["atom.response.extraction"] = json.dumps(output["data"], ensure_ascii=False, sort_keys=True)
+    usage = result.get("usage")
+    if isinstance(usage, dict):
+        for source, target in (("prompt_tokens", "gen_ai.usage.input_tokens"), ("completion_tokens", "gen_ai.usage.output_tokens"), ("total_tokens", "gen_ai.usage.total_tokens")):
+            value = usage.get(source)
+            if isinstance(value, int) and value >= 0:
+                attributes[target] = value
     if isinstance(result.get("model"), str): attributes["gen_ai.response.model"] = result["model"]
     if isinstance(result.get("profile"), str): attributes["gen_ai.response.model"] = result["profile"]
     file_name = result.get("file")
@@ -480,7 +496,7 @@ def run_smoke_check(client: AtomClient, output_dir: Path, runs: int = 3, progres
         decision, elapsed_ms, evaluation = measure(
             "decision",
             lambda: decide(client, decision_state, decision_questions),
-            {"gen_ai.operation.name": "decision", "gen_ai.request.model": "d1-3b", "gen_ai.input.messages": decision_state, "atom.smoke.run": number},
+            {"gen_ai.operation.name": "decision", "gen_ai.request.model": "d1-3b", "gen_ai.input.messages": json.dumps({"state": decision_state, "questions": decision_questions}, ensure_ascii=False, sort_keys=True), "atom.smoke.run": number},
             lambda result: evaluate_smoke_output("decision", result),
         )
         checks["decision"] = {"elapsed_ms": elapsed_ms, **evaluation}
@@ -489,7 +505,7 @@ def run_smoke_check(client: AtomClient, output_dir: Path, runs: int = 3, progres
 
         extraction_document = "Invoice 1042 from Acme, total $85.00."
         extraction_template = {"invoice_number": "string", "vendor": "string", "total": "number"}
-        extraction, elapsed_ms, evaluation = measure("extract", lambda: extract(client, extraction_document, extraction_template), {"gen_ai.operation.name": "extract", "gen_ai.request.model": "nuextract-2.0-2b", "gen_ai.input.messages": extraction_document, "atom.smoke.run": number}, lambda result: evaluate_smoke_output("extraction", result))
+        extraction, elapsed_ms, evaluation = measure("extract", lambda: extract(client, extraction_document, extraction_template), {"gen_ai.operation.name": "extract", "gen_ai.request.model": "nuextract-2.0-2b", "gen_ai.input.messages": json.dumps({"document": extraction_document, "template": extraction_template}, ensure_ascii=False, sort_keys=True), "atom.smoke.run": number}, lambda result: evaluate_smoke_output("extraction", result))
         checks["extraction"] = {"elapsed_ms": elapsed_ms, **evaluation}
         if progress:
             progress(f"  Extraction      passed  {format_elapsed_ms(elapsed_ms)}")

@@ -143,7 +143,7 @@ class AtomTestCase(unittest.TestCase):
             if path == "/v1/chat/completions":
                 prompt = payload["messages"][0]["content"]
                 content = "ready" if prompt.startswith("Reply") else "```python\ndef square(number):\n    return number * number\n```"
-                return {"choices": [{"message": {"content": content}}]}
+                return {"choices": [{"message": {"content": content}}], "usage": {"prompt_tokens": 19, "completion_tokens": 12, "total_tokens": 31}}
             if path == "/decide":
                 return {"model": "d1-3b", "status": "completed", "decisions": {"model": "d1-3b", "answers": {"refund": {"type": "noul", "noul": 0.55}}, "usage": {"input_tokens": 33, "output_tokens": 0}}}
             if path == "/extract":
@@ -198,6 +198,14 @@ class AtomTestCase(unittest.TestCase):
         self.assertTrue(all(span["status"]["code"] == 1 for span in spans[1:]))
         attributes = {item["key"]: item["value"] for item in spans[1]["attributes"]}
         self.assertEqual(attributes["atom.validation.status"]["stringValue"], "passed")
+        self.assertEqual(attributes["gen_ai.usage.input_tokens"]["intValue"], "19")
+        decision_attributes = {item["key"]: item["value"] for item in spans[3]["attributes"]}
+        self.assertIn('"questions"', decision_attributes["gen_ai.input.messages"]["stringValue"])
+        self.assertIn('"noul": 0.55', decision_attributes["atom.response.decisions"]["stringValue"])
+        self.assertEqual(decision_attributes["gen_ai.usage.input_tokens"]["intValue"], "33")
+        extraction_attributes = {item["key"]: item["value"] for item in spans[4]["attributes"]}
+        self.assertIn('"template"', extraction_attributes["gen_ai.input.messages"]["stringValue"])
+        self.assertIn('"total": 85.0', extraction_attributes["atom.response.extraction"]["stringValue"])
         self.assertIn("atom.output.sha256", {attribute["key"] for attribute in spans[5]["attributes"]})
         decision_calls = [call for call in client.require.call_args_list if call.args[1] == "/decide"]
         self.assertEqual(decision_calls[0].args[2]["questions"]["refund"]["type"], "noul")
