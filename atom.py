@@ -30,7 +30,7 @@ from pathlib import Path
 from typing import Any
 
 SERVER_PACKAGE = "atom-server"
-SERVER_VERSION = "0.4.19"
+SERVER_VERSION = "0.4.20"
 MAX_BODY = 32 * 1024 * 1024
 MAX_MEDIA_RESPONSE = 96 * 1024 * 1024
 RUNTIME_TIMEOUT = 30
@@ -1138,10 +1138,13 @@ class AtomHandler(BaseHTTPRequestHandler):
 
     def _video(self, body: dict) -> None:
         prompt = body.get("prompt")
+        negative_prompt = body.get("negative_prompt", "static shot, frozen frame, no visible motion, locked camera, abrupt cuts, flicker, warped anatomy, duplicate people, text, logo, watermark")
         width, height = body.get("width", 832), body.get("height", 480)
         frames, fps, steps = body.get("video_frames", 33), body.get("fps", 16), body.get("steps", 20)
         if not isinstance(prompt, str) or not prompt.strip() or len(prompt) > 2000:
             raise AtomError("prompt must contain 1 to 2000 characters")
+        if not isinstance(negative_prompt, str) or len(negative_prompt) > 2000:
+            raise AtomError("negative_prompt must contain at most 2000 characters")
         if any(not isinstance(value, int) or value % 16 for value in (width, height)) or width > 1280 or height > 720 or width < 256 or height < 256:
             raise AtomError("width and height must be multiples of 16 between 256x256 and 1280x720")
         if not isinstance(frames, int) or not 5 <= frames <= 81 or not isinstance(fps, int) or not 1 <= fps <= 30:

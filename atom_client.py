@@ -9,6 +9,7 @@ import hashlib
 import json
 import base64
 import os
+import re
 import socket
 import statistics
 import subprocess
@@ -25,7 +26,7 @@ DEFAULT_PORT = 9077
 DEFAULT_RUNTIME = "llama.cpp"
 DEFAULT_MODEL = "lfm3-1.7b"
 CLIENT_PACKAGE = "atom-cli"
-CLIENT_VERSION = "0.5.23"
+CLIENT_VERSION = "0.5.24"
 READY_TIMEOUT_SECONDS = 7200
 MEDIA_RESPONSE_LIMIT = 96 * 1024 * 1024
 SMOKE_PROFILES = {
@@ -35,13 +36,23 @@ SMOKE_PROFILES = {
         "video": {"width": 256, "height": 256, "frames": 5, "fps": 5, "steps": 1},
     },
     "benchmark": {
-        "description": "representative inference workloads",
-        "image": {"width": 512, "height": 512, "steps": 8},
-        "video": {"width": 512, "height": 288, "frames": 33, "fps": 16, "steps": 20},
+        "description": "cinematic 16:9 thumbnail and short video workloads",
+        "image": {"width": 1024, "height": 576, "steps": 12},
+        "video": {"width": 768, "height": 432, "frames": 49, "fps": 16, "steps": 20},
     },
 }
-SMOKE_IMAGE_PROMPT = "A cinematic mountain landscape at sunrise, snow-covered peaks, warm golden light, realistic detail."
-SMOKE_VIDEO_PROMPT = "A cinematic aerial camera slowly pushes forward toward a mountain landscape at sunrise. Clouds sweep visibly across snow-covered peaks and wind lifts snow from the ridges. Continuous natural motion, realistic detail."
+SMOKE_IMAGE_PROMPT = (
+    "Create a polished 16:9 travel-documentary thumbnail. A lone mountaineer in a vivid vermilion jacket stands on the right third of a knife-edge Himalayan ridge, seen from behind, looking toward a vast snow-covered summit. "
+    "Jagged ice and wind-carved snow frame the foreground; a short line of prayer flags crosses the middle distance; layered peaks and a sea of clouds recede into atmospheric haze. "
+    "Amber sunrise light strikes the summit while the valley stays deep blue. Show crisp ice texture, clear subject silhouette, strong foreground-to-background depth, natural cinematic color, and generous uncluttered sky in the upper left for a title overlay. "
+    "Photorealistic editorial photography. No lettering, logos, watermark, or extra people."
+)
+SMOKE_VIDEO_PROMPT = (
+    "Opening shot for a cinematic mountain travel film. Begin just behind one climber in a vermilion jacket on a knife-edge Himalayan ridge. "
+    "In one continuous shot, the camera glides forward and slightly right, revealing a vast summit above a sea of clouds. The climber takes one deliberate step and steadies against the wind; the jacket and prayer flags flutter, fine snow streams over the ridge, and cloud layers roll from left to right. "
+    "Golden sunrise light moves across the distant summit while the foreground remains cool blue. Keep the horizon steady, the climber and mountain shapes coherent, and the motion smooth and visible. "
+    "Photorealistic travel-documentary cinematography. No cuts, titles, logos, or flicker."
+)
 
 
 class AtomClientError(Exception):
@@ -403,7 +414,7 @@ def evaluate_smoke_output(capability: str, result: dict[str, Any]) -> dict[str, 
             bullets = [line for line in normalized.splitlines() if line.strip().startswith(("- ", "* ", "• "))]
             checks["three_bullet_summary"] = len(bullets) >= 3
             checks["duration_preserved"] = "12" in normalized and ("minute" in normalized or "min" in normalized)
-            checks["payment_impact_preserved"] = "8%" in normalized and "payment" in normalized
+            checks["payment_impact_preserved"] = bool(re.search(r"\b8\s*%", normalized) or "8 percent" in normalized or "eight percent" in normalized) and "payment" in normalized
             checks["recovery_preserved"] = ("retry" in normalized or "recover" in normalized) and ("most" in normalized or "majority" in normalized)
             checks["no_data_loss_preserved"] = "data" in normalized and ("no" in normalized or "not" in normalized) and ("lost" in normalized or "loss" in normalized)
         if capability == "code":
@@ -421,11 +432,14 @@ def evaluate_smoke_output(capability: str, result: dict[str, Any]) -> dict[str, 
                 checks["has_type_hint"] = bool(function and function.returns and function.args.args[0].annotation)
                 checks["has_docstring"] = bool(function and function.body and isinstance(function.body[0], ast.Expr) and isinstance(function.body[0].value, ast.Constant) and isinstance(function.body[0].value.value, str))
                 expression = function.body[-1].value if function and function.body and isinstance(function.body[-1], ast.Return) else None
-                checks["square_expression"] = bool(isinstance(expression, ast.BinOp) and isinstance(expression.op, ast.Mult) and isinstance(expression.left, ast.Name) and expression.left.id == "number" and isinstance(expression.right, ast.Name) and expression.right.id == "number")
+                multiplies_argument = isinstance(expression, ast.BinOp) and isinstance(expression.op, ast.Mult) and isinstance(expression.left, ast.Name) and expression.left.id == "number" and isinstance(expression.right, ast.Name) and expression.right.id == "number"
+                squares_argument = isinstance(expression, ast.BinOp) and isinstance(expression.op, ast.Pow) and isinstance(expression.left, ast.Name) and expression.left.id == "number" and isinstance(expression.right, ast.Constant) and expression.right.value == 2
+                checks["square_expression"] = multiplies_argument or squares_argument
                 def evaluate(node: ast.AST, number: int | float) -> int | float:
                     if isinstance(node, ast.Name) and node.id == "number": return number
                     if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)): return node.value
                     if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Mult): return evaluate(node.left, number) * evaluate(node.right, number)
+                    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Pow) and isinstance(node.left, ast.Name) and node.left.id == "number" and isinstance(node.right, ast.Constant) and node.right.value == 2: return number ** 2
                     raise ValueError("unsupported expression")
                 checks["square_examples"] = checks["square_expression"] and all(evaluate(expression, number) == number * number for number in (4, 0, -3, 2.5))
             except Exception:
@@ -578,8 +592,8 @@ def run_smoke_check(client: AtomClient, output_dir: Path, runs: int = 3, progres
         summary[name] = {"min_elapsed_ms": min(values), "median_elapsed_ms": round(statistics.median(values)), "max_elapsed_ms": max(values)}
     workloads = {
             "text": "incident summary preserves 4 facts in 3 bullets", "code": "Python function parsed and tested on 4, 0, -3, and 2.5", "decision": "System One noul probability returned", "extraction": "invoice fields match expected values",
-        "image": f"mountain sunrise, {image_workload['width']}x{image_workload['height']}, {image_workload['steps']} steps",
-        "video": f"mountain sunrise with moving clouds, {video_workload['width']}x{video_workload['height']}, {video_workload['frames']} frames, {video_workload['steps']} steps",
+        "image": f"Himalayan expedition thumbnail, {image_workload['width']}x{image_workload['height']}, {image_workload['steps']} steps",
+        "video": f"climber, camera move, blowing snow, and moving clouds; {video_workload['width']}x{video_workload['height']}, {video_workload['frames']} frames at {video_workload['fps']} fps, {video_workload['steps']} steps",
     }
     ended_ns = time.time_ns()
     trace_path = write_smoke_trace(output_dir, trace_id, root_span_id, started_ns, ended_ns, profile_name, client, spans)

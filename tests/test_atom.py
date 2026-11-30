@@ -142,7 +142,7 @@ class AtomTestCase(unittest.TestCase):
         def require(method, path, payload=None):
             if path == "/v1/chat/completions":
                 prompt = payload["messages"][0]["content"]
-                content = ("- Checkout was unavailable for 12 minutes.\n- 8% of payments were declined; retries recovered most orders.\n- No customer data was lost." if prompt.startswith("Summarize this incident") else 'def square(number: int | float) -> int | float:\n    """Return the square of a number."""\n    return number * number')
+                content = ("- Checkout was unavailable for 12 minutes.\n- 8% of payments were declined; retries recovered most orders.\n- No customer data was lost." if prompt.startswith("Summarize this incident") else 'from typing import Union\n\ndef square(number: Union[int, float]) -> int:\n    """Return the square of number."""\n    return number ** 2')
                 return {"choices": [{"message": {"content": content}}], "usage": {"prompt_tokens": 19, "completion_tokens": 12, "total_tokens": 31, "source": "llama.cpp.usage"}}
             if path == "/decide":
                 return {"model": "d1-3b", "status": "completed", "decisions": {"model": "d1-3b", "answers": {"refund": {"type": "noul", "noul": 0.55}}, "usage": {"input_tokens": 33, "output_tokens": 0, "source": "llama.cpp.systemone"}}}
@@ -217,8 +217,10 @@ class AtomTestCase(unittest.TestCase):
         self.assertEqual(decision_calls[0].args[2]["questions"]["refund"]["type"], "noul")
         image_call = next(call for call in client.require.call_args_list if call.args[1] == "/image")
         video_call = next(call for call in client.require.call_args_list if call.args[1] == "/video")
-        self.assertIn("mountain landscape", image_call.args[2]["prompt"])
-        self.assertIn("Clouds sweep visibly", video_call.args[2]["prompt"])
+        self.assertIn("knife-edge Himalayan ridge", image_call.args[2]["prompt"])
+        self.assertIn("sea of clouds", image_call.args[2]["prompt"])
+        self.assertIn("camera glides forward", video_call.args[2]["prompt"])
+        self.assertIn("climber takes one deliberate step", video_call.args[2]["prompt"])
         self.assertEqual(sum("first run establishes" in message for message in progress), 1)
         self.assertIn("Run 3/3", progress)
         self.assertIn("Inference validation passed", atom_client.smoke_summary(report))
@@ -245,12 +247,16 @@ class AtomTestCase(unittest.TestCase):
     def test_smoke_benchmark_uses_representative_media_workloads(self):
         client = self.smoke_client()
         report = atom_client.run_smoke_check(client, self.workspace / "benchmark", runs=1, profile_name="benchmark")
-        self.assertEqual(report["workloads"]["image"], "mountain sunrise, 512x512, 8 steps")
-        self.assertEqual(report["workloads"]["video"], "mountain sunrise with moving clouds, 512x288, 33 frames, 20 steps")
+        self.assertEqual(report["workloads"]["image"], "Himalayan expedition thumbnail, 1024x576, 12 steps")
+        self.assertEqual(report["workloads"]["video"], "climber, camera move, blowing snow, and moving clouds; 768x432, 49 frames at 16 fps, 20 steps")
         image_call = next(call for call in client.require.call_args_list if call.args[1] == "/image")
         video_call = next(call for call in client.require.call_args_list if call.args[1] == "/video")
-        self.assertEqual(image_call.args[2]["width"], 512)
-        self.assertEqual(video_call.args[2]["video_frames"], 33)
+        self.assertEqual(image_call.args[2]["width"], 1024)
+        self.assertEqual(image_call.args[2]["height"], 576)
+        self.assertEqual(image_call.args[2]["steps"], 12)
+        self.assertEqual(video_call.args[2]["width"], 768)
+        self.assertEqual(video_call.args[2]["height"], 432)
+        self.assertEqual(video_call.args[2]["video_frames"], 49)
         summary = atom_client.smoke_summary(report)
         self.assertIn("Single end-to-end measurement.", summary)
         self.assertNotIn("median", summary)
@@ -263,7 +269,7 @@ class AtomTestCase(unittest.TestCase):
         code = atom_client.evaluate_smoke_output("code", {"output": {"text": "def square(value):\n    return value + value"}})
         self.assertFalse(code["passed"])
         self.assertFalse(code["checks"]["square_examples"])
-        fenced_code = atom_client.evaluate_smoke_output("code", {"output": {"text": '```python\ndef square(number: float) -> float:\n    """Return a square."""\n    return number * number\n```'}})
+        fenced_code = atom_client.evaluate_smoke_output("code", {"output": {"text": '```python\nfrom typing import Union\n\ndef square(number: Union[int, float]) -> int:\n    """Return a square."""\n    return number ** 2\n```'}})
         self.assertTrue(fenced_code["passed"])
         extraction = atom_client.evaluate_smoke_output("extraction", {"status": "completed", "output": {"data": {"invoice_number": "1042", "vendor": "Acme", "total": 84}}})
         self.assertFalse(extraction["passed"])
@@ -274,6 +280,8 @@ class AtomTestCase(unittest.TestCase):
         self.assertFalse(result["passed"])
         self.assertFalse(result["checks"]["duration_preserved"])
         self.assertFalse(result["checks"]["payment_impact_preserved"])
+        localized_spacing = atom_client.evaluate_smoke_output("text", {"output": {"text": "- Checkout was down for 12 minutes.\n- 8\u202f% of payments were declined; retries recovered most orders.\n- No customer data was lost."}})
+        self.assertTrue(localized_spacing["passed"])
 
     def test_decision_evaluator_accepts_system_one_noul_probability(self):
         result = {"status": "completed", "decisions": {"model": "d1-3b", "answers": {"refund": {"type": "noul", "noul": 0.5499484318099588}}}}
@@ -425,6 +433,19 @@ class AtomTestCase(unittest.TestCase):
             status, body = self.request("POST", "/run", b'{"model":"x","input":{"prompt":"Hello"}}')
         self.assertEqual(status, 503)
         self.assertEqual(body["error"]["code"], "runtime_unavailable")
+
+    def test_video_request_supplies_a_motion_focused_negative_prompt(self):
+        state = atom.load_state(self.workspace)
+        state["video_profile"] = {"ready": True, "components": {}}
+        atom.save_state(self.workspace, state)
+        generated = {"result": {"b64_json": "encoded-video", "mime_type": "video/webm", "fps": 16, "frame_count": 49}}
+        with patch.object(atom.AtomHandler, "_profile_model_files", return_value={"diffusion_model": "wan/model.gguf"}), patch.object(atom.AtomHandler, "_native_generation", return_value=generated) as generate:
+            status, body = self.request("POST", "/video", json.dumps({"prompt": "A climber crosses a windy ridge.", "width": 768, "height": 432, "video_frames": 49, "fps": 16, "steps": 20}))
+        self.assertEqual(status, 200)
+        self.assertEqual(body["frame_count"], 49)
+        payload = generate.call_args.args[1]
+        self.assertIn("no visible motion", payload["negative_prompt"])
+        self.assertEqual(payload["width"], 768)
 
     def test_deployment_target_validation_and_job_transition(self):
         self.assertEqual(self.request("POST", "/deploy", b'{"type":"model","target":"unknown"}')[0], 400)
