@@ -142,10 +142,10 @@ class AtomTestCase(unittest.TestCase):
         def require(method, path, payload=None):
             if path == "/v1/chat/completions":
                 prompt = payload["messages"][0]["content"]
-                content = "ready" if prompt.startswith("Reply") else "```python\ndef square(number):\n    return number * number\n```"
-                return {"choices": [{"message": {"content": content}}], "usage": {"prompt_tokens": 19, "completion_tokens": 12, "total_tokens": 31}}
+                content = ("- Checkout was unavailable for 12 minutes.\n- 8% of payments were declined; retries recovered most orders.\n- No customer data was lost." if prompt.startswith("Summarize this incident") else 'def square(number: int | float) -> int | float:\n    """Return the square of a number."""\n    return number * number')
+                return {"choices": [{"message": {"content": content}}], "usage": {"prompt_tokens": 19, "completion_tokens": 12, "total_tokens": 31, "source": "llama.cpp.usage"}}
             if path == "/decide":
-                return {"model": "d1-3b", "status": "completed", "decisions": {"model": "d1-3b", "answers": {"refund": {"type": "noul", "noul": 0.55}}, "usage": {"input_tokens": 33, "output_tokens": 0}}}
+                return {"model": "d1-3b", "status": "completed", "decisions": {"model": "d1-3b", "answers": {"refund": {"type": "noul", "noul": 0.55}}, "usage": {"input_tokens": 33, "output_tokens": 0, "source": "llama.cpp.systemone"}}}
             if path == "/extract":
                 return {"model": "nuextract-2.0-2b", "status": "completed", "output": {"data": {"invoice_number": "1042", "vendor": "Acme", "total": 85.0}}}
             if path == "/image":
@@ -186,7 +186,8 @@ class AtomTestCase(unittest.TestCase):
         self.assertEqual(manifest["trace"]["path"], "trace.json")
         self.assertEqual(len(manifest["runs"]), 3)
         self.assertEqual(manifest["runs"][0]["artifacts"]["image"]["path"], "run-1/image.png")
-        self.assertTrue(manifest["runs"][0]["checks"]["code"]["checks"]["square_example"])
+        self.assertTrue(manifest["runs"][0]["checks"]["text"]["checks"]["no_data_loss_preserved"])
+        self.assertTrue(manifest["runs"][0]["checks"]["code"]["checks"]["square_examples"])
         self.assertTrue(manifest["runs"][0]["checks"]["extraction"]["checks"]["total"])
         self.assertEqual(len(manifest["runs"][0]["artifacts"]["video"]["sha256"]), 64)
         trace = json.loads((output_dir / "trace.json").read_text())
@@ -199,10 +200,15 @@ class AtomTestCase(unittest.TestCase):
         attributes = {item["key"]: item["value"] for item in spans[1]["attributes"]}
         self.assertEqual(attributes["atom.validation.status"]["stringValue"], "passed")
         self.assertEqual(attributes["gen_ai.usage.input_tokens"]["intValue"], "19")
+        self.assertEqual(attributes["atom.usage.status"]["stringValue"], "reported")
+        self.assertEqual(attributes["atom.usage.source"]["stringValue"], "llama.cpp.usage")
+        self.assertIn('"prompt_tokens": 19', attributes["atom.usage.raw"]["stringValue"])
         decision_attributes = {item["key"]: item["value"] for item in spans[3]["attributes"]}
         self.assertIn('"questions"', decision_attributes["gen_ai.input.messages"]["stringValue"])
         self.assertIn('"noul": 0.55', decision_attributes["atom.response.decisions"]["stringValue"])
         self.assertEqual(decision_attributes["gen_ai.usage.input_tokens"]["intValue"], "33")
+        self.assertEqual(decision_attributes["atom.usage.status"]["stringValue"], "partial")
+        self.assertIn('"output_tokens": 0', decision_attributes["atom.usage.raw"]["stringValue"])
         extraction_attributes = {item["key"]: item["value"] for item in spans[4]["attributes"]}
         self.assertIn('"template"', extraction_attributes["gen_ai.input.messages"]["stringValue"])
         self.assertIn('"total": 85.0', extraction_attributes["atom.response.extraction"]["stringValue"])
@@ -256,12 +262,18 @@ class AtomTestCase(unittest.TestCase):
     def test_smoke_evaluators_reject_incorrect_code_and_extraction(self):
         code = atom_client.evaluate_smoke_output("code", {"output": {"text": "def square(value):\n    return value + value"}})
         self.assertFalse(code["passed"])
-        self.assertFalse(code["checks"]["square_example"])
-        fenced_code = atom_client.evaluate_smoke_output("code", {"output": {"text": "```python\ndef square(x):\n    return x ** 2\n```"}})
+        self.assertFalse(code["checks"]["square_examples"])
+        fenced_code = atom_client.evaluate_smoke_output("code", {"output": {"text": '```python\ndef square(number: float) -> float:\n    """Return a square."""\n    return number * number\n```'}})
         self.assertTrue(fenced_code["passed"])
         extraction = atom_client.evaluate_smoke_output("extraction", {"status": "completed", "output": {"data": {"invoice_number": "1042", "vendor": "Acme", "total": 84}}})
         self.assertFalse(extraction["passed"])
         self.assertFalse(extraction["checks"]["total"])
+
+    def test_text_evaluator_rejects_missing_incident_facts(self):
+        result = atom_client.evaluate_smoke_output("text", {"output": {"text": "- Checkout was down.\n- Payments recovered.\n- Everything is okay."}})
+        self.assertFalse(result["passed"])
+        self.assertFalse(result["checks"]["duration_preserved"])
+        self.assertFalse(result["checks"]["payment_impact_preserved"])
 
     def test_decision_evaluator_accepts_system_one_noul_probability(self):
         result = {"status": "completed", "decisions": {"model": "d1-3b", "answers": {"refund": {"type": "noul", "noul": 0.5499484318099588}}}}
@@ -290,7 +302,7 @@ class AtomTestCase(unittest.TestCase):
         def require(method, path, payload=None):
             if path == "/v1/chat/completions":
                 prompt = payload["messages"][0]["content"]
-                content = "ready" if prompt.startswith("Reply") else "def square(x):\n    return x * x"
+                content = ("- Checkout was unavailable for 12 minutes.\n- 8% of payments were declined; retries recovered most orders.\n- No customer data was lost." if prompt.startswith("Summarize this incident") else 'def square(number: int | float) -> int | float:\n    """Return the square of a number."""\n    return number * number')
                 return {"choices": [{"message": {"content": content}}]}
             if path == "/decide":
                 return {"model": "d1-3b", "status": "completed", "decisions": {"refund": "uncertain"}}
@@ -327,7 +339,7 @@ class AtomTestCase(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(body["status"], "ok")
         self.assertEqual(body["package"], "atom-server")
-        self.assertEqual(body["version"], "0.4.18")
+        self.assertEqual(body["version"], atom.SERVER_VERSION)
 
     def test_logs_requires_authentication_and_returns_tails(self):
         (self.workspace / "logs" / "bootstrap.log").write_text("\n".join(f"line {number}" for number in range(150)), encoding="utf-8")
@@ -380,12 +392,33 @@ class AtomTestCase(unittest.TestCase):
         state = atom.load_state(self.workspace)
         state["models"]["lfm3-1.7b"] = {"path": "C:/model.gguf", "managed": True}
         atom.save_state(self.workspace, state)
-        response = {"choices": [{"message": {"content": "Hello from llama"}}]}
+        response = {"choices": [{"message": {"content": "Hello from llama"}}], "usage": {"prompt_tokens": 5, "completion_tokens": 3, "total_tokens": 8}}
         with patch.object(atom.AtomHandler, "_load_registered_model"), patch.object(atom, "runtime_request", return_value=(200, response)) as request:
             status, body = self.request("POST", "/run", b'{"model":"lfm3-1.7b","input":{"prompt":"Hello","max_tokens":12}}')
         self.assertEqual(status, 200)
         self.assertEqual(body["output"]["text"], "Hello from llama")
+        self.assertEqual(body["usage"], {**response["usage"], "source": "llama.cpp.usage"})
         self.assertEqual(request.call_args.args[2], "/v1/chat/completions")
+
+    def test_openai_chat_forwards_runtime_token_usage(self):
+        response = {"choices": [{"message": {"content": "Hello"}}], "usage": {"prompt_tokens": 7, "completion_tokens": 2, "total_tokens": 9}}
+        with patch.object(atom.AtomHandler, "_load_registered_model"), patch.object(atom, "runtime_request", return_value=(200, response)):
+            status, body = self.request("POST", "/v1/chat/completions", json.dumps({"model": "lfm3-1.7b", "messages": [{"role": "user", "content": "Say hello"}]}))
+        self.assertEqual(status, 200)
+        self.assertEqual(body["usage"], {**response["usage"], "source": "llama.cpp.usage"})
+
+    def test_decision_and_extraction_forward_runtime_token_usage(self):
+        decision_runtime = {"answers": {"refund": {"type": "noul", "noul": 0.8}}, "usage": {"input_tokens": 6, "output_tokens": 0}}
+        with patch.object(atom.AtomHandler, "_load_registered_model"), patch.object(atom, "runtime_request", return_value=(200, decision_runtime)):
+            status, decision = self.request("POST", "/decide", json.dumps({"model": "d1-3b", "state": "Refund the duplicate charge.", "questions": {"refund": {"type": "noul", "instructions": "Is a refund requested?"}}}))
+        self.assertEqual(status, 200)
+        self.assertEqual(decision["decisions"]["usage"], {"input_tokens": 6, "output_tokens": 0, "source": "llama.cpp.systemone"})
+
+        extraction_runtime = {"choices": [{"message": {"content": '{"invoice_number":"1042","vendor":"Acme","total":85}'}}], "usage": {"prompt_tokens": 12, "completion_tokens": 8, "total_tokens": 20}}
+        with patch.object(atom.AtomHandler, "_load_registered_model"), patch.object(atom, "runtime_request", return_value=(200, extraction_runtime)):
+            status, extraction = self.request("POST", "/extract", json.dumps({"document": "Invoice 1042 from Acme, total $85.", "template": {"invoice_number": "string", "vendor": "string", "total": "number"}}))
+        self.assertEqual(status, 200)
+        self.assertEqual(extraction["usage"], {**extraction_runtime["usage"], "source": "llama.cpp.usage"})
 
     def test_run_reports_runtime_failure(self):
         with patch.object(atom, "runtime_connected", return_value=False):
@@ -546,7 +579,7 @@ class AtomTestCase(unittest.TestCase):
         with patch.object(atom, "server_running", return_value=True), patch.object(atom, "runtime_probe", return_value=probe), patch.object(atom, "image_probe", return_value=image), patch.object(atom, "mac_connection_urls", return_value=["http://192.168.1.50:9077"]), redirect_stdout(output):
             self.assertEqual(atom.cli_status(self.workspace), 0)
         status = json.loads(output.getvalue())
-        self.assertEqual(status, {"server": {"status": "running", "version": "0.4.18", "address": "http://192.168.1.50:9077"}, "capabilities": {"text": "ready", "code": "ready", "decision": "ready", "extraction": "ready", "image": "ready", "video": "ready"}})
+        self.assertEqual(status, {"server": {"status": "running", "version": atom.SERVER_VERSION, "address": "http://192.168.1.50:9077"}, "capabilities": {"text": "ready", "code": "ready", "decision": "ready", "extraction": "ready", "image": "ready", "video": "ready"}})
 
     def test_status_blocks_capabilities_after_bootstrap_failure(self):
         state = atom.load_state(self.workspace)
@@ -558,7 +591,7 @@ class AtomTestCase(unittest.TestCase):
         with patch.object(atom, "server_running", return_value=True), patch.object(atom, "runtime_probe", return_value=stopped), patch.object(atom, "image_probe", return_value=image), patch.object(atom, "mac_connection_urls", return_value=[]), redirect_stdout(output):
             self.assertEqual(atom.cli_status(self.workspace), 0)
         status = json.loads(output.getvalue())
-        self.assertEqual(status["server"], {"status": "running", "version": "0.4.18", "address": None})
+        self.assertEqual(status["server"], {"status": "running", "version": atom.SERVER_VERSION, "address": None})
         self.assertEqual(status["capabilities"], {"text": "blocked", "code": "blocked", "decision": "blocked", "extraction": "blocked", "image": "blocked", "video": "blocked"})
 
     def test_load_config_falls_back_when_a_saved_profile_is_not_registered(self):
@@ -573,14 +606,14 @@ class AtomTestCase(unittest.TestCase):
         output = io.StringIO()
         with redirect_stdout(output):
             self.assertEqual(atom.main(["--workspace", str(self.workspace), "version"]), 0)
-        self.assertEqual(output.getvalue().strip(), "atom-server 0.4.18")
+        self.assertEqual(output.getvalue().strip(), f"atom-server {atom.SERVER_VERSION}")
 
     def test_version_flag_reports_the_node_version(self):
         output = io.StringIO()
         with redirect_stdout(output), self.assertRaises(SystemExit) as result:
             atom.main(["--version"])
         self.assertEqual(result.exception.code, 0)
-        self.assertEqual(output.getvalue().strip(), "atom-server 0.4.18")
+        self.assertEqual(output.getvalue().strip(), f"atom-server {atom.SERVER_VERSION}")
 
     def test_stop_removes_a_stale_server_record(self):
         state = atom.load_state(self.workspace)
@@ -614,7 +647,7 @@ class AtomTestCase(unittest.TestCase):
         homebrew_validation = (Path(__file__).resolve().parents[1] / "scripts" / "validate-homebrew-link.sh").read_text()
         self.assertIn('"User"', installer)
         self.assertIn("https://raw.githubusercontent.com/glyfo/atom", installer)
-        self.assertIn('[string]$Version = "server-v0.4.18"', installer)
+        self.assertIn(f'[string]$Version = "server-v{atom.SERVER_VERSION}"', installer)
         self.assertIn("function Clear-StaleAtomServerRecord", installer)
         self.assertIn("function Stop-AtomServices", installer)
         self.assertIn('Join-Path $env:LOCALAPPDATA "Atom"', installer)

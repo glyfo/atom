@@ -15,11 +15,15 @@ atom-smoke/
 
 ## Files
 
-`manifest.json` is the entry point for an automated review. It lists the result, every capability check, elapsed time, artifact path, size, SHA-256 digest, and the OTLP trace location. Its schema identifier is `atom.smoke.manifest/v1`. Text and code checks record `nonempty_text`; code also records Python syntax, function definition, and the result of calling the generated function with `4`. Decision records whether it returned a boolean. Extraction compares the invoice number, vendor, and total with expected values.
+`manifest.json` is the entry point for an automated review. It lists the result, each deterministic check, elapsed time, artifact path, size, SHA-256 digest, and OTLP trace location. Its schema identifier is `atom.smoke.manifest/v1`.
+
+Text generation must return three bullets that preserve the incident duration, payment impact, recovery, and data-loss status. Code generation must return valid Python with a typed `square(number)` function, a docstring, and a multiplication expression that computes the expected values for positive, zero, negative, and decimal inputs. The checker parses the code and evaluates only the restricted multiplication expression. It does not execute generated Python. Decision must return a System One `noul` probability between 0 and 1, and the explicit refund request must score at least 0.5. Extraction must return the expected invoice number, vendor, and total. Image and video checks confirm that Atom wrote files with valid PNG and WebM signatures. They do not score visual content or motion.
 
 `trace.json` uses OTLP JSON. It has one `atom.smoke` root span and one child span for each inference request. Each child span records the full smoke prompt, the full text response or structured decision and extraction response, the requested model, elapsed time, deterministic validation status, and artifact metadata when it creates media. Image and video bytes stay in their files; the trace records their paths, sizes, and SHA-256 digests. The `atom.validation.checks` attribute contains the check results as JSON.
 
-When a runtime returns token usage, the trace records input, output, and total token counts in `gen_ai.usage.*` attributes. Decision requests include input token counts from System One. Missing usage fields mean that the server did not return token accounting for that endpoint. Use latency, tokens, model, and exact workload to compare local runs with cloud estimates. Apply each provider's current pricing separately; smoke traces do not contain cloud prices or GPU rental rates.
+When a runtime returns token usage, the trace preserves the complete usage object in `atom.usage.raw` and records positive token counts in `gen_ai.usage.*`. `atom.usage.source` identifies the reporting endpoint when available. `atom.usage.status` means `reported` when every expected count is positive, `partial` when at least one count is positive but others are zero or missing, `zero_reported` when the runtime returned only zero counts, and `unavailable` when the response had no usage object. A zero count does not mean that Atom sent an empty prompt or received no response. Check `gen_ai.input.messages` and `gen_ai.output.messages` for the actual request and response.
+
+Some runtimes omit token accounting for specific endpoints. Do not estimate cost from missing counts. Use the prompt, response, model, latency, and exact workload to compare local runs with cloud estimates. Apply each provider's current pricing separately. Smoke traces do not include cloud prices or GPU rental rates.
 
 Each `run-N/` directory contains the image and video from one complete pass.
 
@@ -35,7 +39,7 @@ Give the agent the smoke directory and ask it to inspect `manifest.json` first. 
 
 Treat status code `2`, a missing child span, a missing artifact, or a digest mismatch as a failed validation. Compare the summary timings with earlier runs on the same node to find performance changes.
 
-These checks measure functional correctness for fixed examples. They do not score writing quality, broad coding ability, decision quality beyond the returned type, or extraction on unseen documents. They also do not measure distance from a frontier model. Compare models only with the same prompts, scoring rules, hardware, and inference settings. Report latency separately from task accuracy; there is no universal inference speed threshold that makes a model good or bad.
+These checks measure functional correctness for fixed examples. They do not score writing quality, general coding ability, decision quality beyond this refund classification, or extraction on unseen documents. They do not measure distance from a frontier model. Compare models with the same prompts, scoring rules, hardware, and inference settings. Report latency separately from task accuracy. There is no universal speed threshold that makes a model good or bad.
 
 The trace proves that Atom made each request and wrote the returned file. It does not prove that an image or video matches the prompt. Review `image.png` and `video.webm` when visual quality or motion matters.
 

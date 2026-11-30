@@ -30,7 +30,7 @@ from pathlib import Path
 from typing import Any
 
 SERVER_PACKAGE = "atom-server"
-SERVER_VERSION = "0.4.18"
+SERVER_VERSION = "0.4.19"
 MAX_BODY = 32 * 1024 * 1024
 MAX_MEDIA_RESPONSE = 96 * 1024 * 1024
 RUNTIME_TIMEOUT = 30
@@ -974,8 +974,11 @@ class AtomHandler(BaseHTTPRequestHandler):
             raise AtomError("messages must contain nonempty text content")
         with self.server.inference_lock:
             self._load_registered_model(model)
-            text = self._infer_loaded(model, {"prompt": prompt, "max_tokens": body.get("max_tokens", 1024)})
-        self._json(200, {"id": "chatcmpl-" + uuid.uuid4().hex[:16], "object": "chat.completion", "created": int(time.time()), "model": model, "choices": [{"index": 0, "message": {"role": "assistant", "content": text}, "finish_reason": "stop"}], "usage": {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}})
+            text, usage = self._infer_loaded(model, {"prompt": prompt, "max_tokens": body.get("max_tokens", 1024)})
+        response = {"id": "chatcmpl-" + uuid.uuid4().hex[:16], "object": "chat.completion", "created": int(time.time()), "model": model, "choices": [{"index": 0, "message": {"role": "assistant", "content": text}, "finish_reason": "stop"}]}
+        if usage is not None:
+            response["usage"] = usage
+        self._json(200, response)
     def _load_registered_model(self, model: str) -> None:
         config = self.server.config
         definition = config.get("deployments", {}).get("models", {}).get(model)
@@ -995,9 +998,12 @@ class AtomHandler(BaseHTTPRequestHandler):
                 wait_for_deployment(self.server.workspace, str(job["id"]))
         start_managed_runtime(self.server.workspace, config, model)
     def _run_loaded(self, model: str, input_value: dict) -> None:
-        text = self._infer_loaded(model, input_value)
-        self._json(200, {"model": model, "output": {"text": text}, "status": "completed"})
-    def _infer_loaded(self, model: str, input_value: dict) -> str:
+        text, usage = self._infer_loaded(model, input_value)
+        response = {"model": model, "output": {"text": text}, "status": "completed"}
+        if usage is not None:
+            response["usage"] = usage
+        self._json(200, response)
+    def _infer_loaded(self, model: str, input_value: dict) -> tuple[str, dict | None]:
         prompt = input_value.get("prompt")
         if not isinstance(prompt, str) or not prompt.strip():
             raise AtomError("input.prompt is required")
@@ -1010,9 +1016,18 @@ class AtomHandler(BaseHTTPRequestHandler):
         if status >= 400:
             raise AtomError(f"Model inference failed: {response}", 502, "runtime_inference_failed")
         try:
-            return str(response["choices"][0]["message"]["content"])
+            text = str(response["choices"][0]["message"]["content"])
         except (KeyError, IndexError, TypeError):
             raise AtomError("Runtime returned an invalid completion", 502, "runtime_response_invalid")
+        usage = dict(response["usage"]) if isinstance(response.get("usage"), dict) else None
+        if usage is not None:
+            usage.setdefault("source", "llama.cpp.usage")
+        if usage is None and isinstance(response.get("timings"), dict):
+            timings = response["timings"]
+            prompt_tokens, output_tokens = timings.get("prompt_n"), timings.get("predicted_n")
+            if isinstance(prompt_tokens, int) and isinstance(output_tokens, int):
+                usage = {"prompt_tokens": prompt_tokens, "completion_tokens": output_tokens, "total_tokens": prompt_tokens + output_tokens, "source": "runtime.timings"}
+        return text, usage
     def _decide(self, body: dict) -> None:
         model = body.get("model", self.server.config.get("models", {}).get("decision", ["d1-3b"])[0])
         if not isinstance(model, str) or model not in self.server.config.get("models", {}).get("decision", []):
@@ -1027,6 +1042,11 @@ class AtomHandler(BaseHTTPRequestHandler):
             status, response = runtime_request(self.server.config, "POST", "/v1/systemone", payload)
         if status >= 400:
             self._json(status, response); return
+        usage = response.get("usage") if isinstance(response, dict) else None
+        if isinstance(usage, dict):
+            usage = dict(usage)
+            usage.setdefault("source", "llama.cpp.systemone")
+            response["usage"] = usage
         self._json(200, {"model": model, "status": "completed", "decisions": response})
     def _extract(self, body: dict) -> None:
         document, template = body.get("document"), body.get("template")
@@ -1040,12 +1060,16 @@ class AtomHandler(BaseHTTPRequestHandler):
         prompt = "# Template:\n" + json.dumps(template, ensure_ascii=False, indent=2) + "\n" + document.strip()
         with self.server.inference_lock:
             self._load_registered_model(model)
-            text = self._infer_loaded(model, {"prompt": prompt, "max_tokens": 2048, "temperature": 0.0})
+            text, usage = self._infer_loaded(model, {"prompt": prompt, "max_tokens": 2048, "temperature": 0.0})
         try:
             extracted = json.loads(text)
         except json.JSONDecodeError:
-            self._json(200, {"model": model, "status": "completed_with_parse_warning", "output": {"raw_text": text}}); return
-        self._json(200, {"model": model, "status": "completed", "output": {"data": extracted}})
+            response = {"model": model, "status": "completed_with_parse_warning", "output": {"raw_text": text}}
+            if usage is not None: response["usage"] = usage
+            self._json(200, response); return
+        response = {"model": model, "status": "completed", "output": {"data": extracted}}
+        if usage is not None: response["usage"] = usage
+        self._json(200, response)
     def _image(self, body: dict) -> None:
         prompt = body.get("prompt")
         negative_prompt = body.get("negative_prompt", "static shot, still image, frozen frame, no motion, camera locked, blurry, low quality, text, watermark")

@@ -25,7 +25,7 @@ DEFAULT_PORT = 9077
 DEFAULT_RUNTIME = "llama.cpp"
 DEFAULT_MODEL = "lfm3-1.7b"
 CLIENT_PACKAGE = "atom-cli"
-CLIENT_VERSION = "0.5.22"
+CLIENT_VERSION = "0.5.23"
 READY_TIMEOUT_SECONDS = 7200
 MEDIA_RESPONSE_LIMIT = 96 * 1024 * 1024
 SMOKE_PROFILES = {
@@ -346,18 +346,40 @@ def artifact_trace_attributes(result: dict[str, Any]) -> dict[str, Any]:
         attributes["atom.response.decisions"] = json.dumps(result["decisions"], ensure_ascii=False, sort_keys=True)
         usage = result["decisions"].get("usage")
         if isinstance(usage, dict):
+            attributes["atom.usage.raw"] = json.dumps(usage, ensure_ascii=False, sort_keys=True)
+            positive = 0
+            supplied = 0
             for source, target in (("input_tokens", "gen_ai.usage.input_tokens"), ("output_tokens", "gen_ai.usage.output_tokens")):
                 value = usage.get(source)
-                if isinstance(value, int) and value >= 0:
-                    attributes[target] = value
+                if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+                    supplied += 1
+                    if value > 0:
+                        attributes[target] = value
+                        positive += 1
+            attributes["atom.usage.status"] = "reported" if supplied == 2 and positive == 2 else "partial" if positive else "zero_reported"
+            if isinstance(usage.get("source"), str):
+                attributes["atom.usage.source"] = usage["source"]
+        else:
+            attributes["atom.usage.status"] = "unavailable"
     if isinstance(output.get("data"), (dict, list)):
         attributes["atom.response.extraction"] = json.dumps(output["data"], ensure_ascii=False, sort_keys=True)
     usage = result.get("usage")
     if isinstance(usage, dict):
+        attributes["atom.usage.raw"] = json.dumps(usage, ensure_ascii=False, sort_keys=True)
+        positive = 0
+        supplied = 0
         for source, target in (("prompt_tokens", "gen_ai.usage.input_tokens"), ("completion_tokens", "gen_ai.usage.output_tokens"), ("total_tokens", "gen_ai.usage.total_tokens")):
             value = usage.get(source)
-            if isinstance(value, int) and value >= 0:
-                attributes[target] = value
+            if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+                supplied += 1
+                if value > 0:
+                    attributes[target] = value
+                    positive += 1
+        attributes["atom.usage.status"] = "reported" if supplied == 3 and positive == 3 else "partial" if positive else "zero_reported"
+        if isinstance(usage.get("source"), str):
+            attributes["atom.usage.source"] = usage["source"]
+    elif not isinstance(result.get("decisions"), dict):
+        attributes["atom.usage.status"] = "unavailable"
     if isinstance(result.get("model"), str): attributes["gen_ai.response.model"] = result["model"]
     if isinstance(result.get("profile"), str): attributes["gen_ai.response.model"] = result["profile"]
     file_name = result.get("file")
@@ -376,6 +398,14 @@ def evaluate_smoke_output(capability: str, result: dict[str, Any]) -> dict[str, 
     if capability in ("text", "code"):
         value = result.get("output", {}).get("text") if isinstance(result.get("output"), dict) else None
         checks["nonempty_text"] = isinstance(value, str) and bool(value.strip())
+        if capability == "text":
+            normalized = value.lower() if isinstance(value, str) else ""
+            bullets = [line for line in normalized.splitlines() if line.strip().startswith(("- ", "* ", "• "))]
+            checks["three_bullet_summary"] = len(bullets) >= 3
+            checks["duration_preserved"] = "12" in normalized and ("minute" in normalized or "min" in normalized)
+            checks["payment_impact_preserved"] = "8%" in normalized and "payment" in normalized
+            checks["recovery_preserved"] = ("retry" in normalized or "recover" in normalized) and ("most" in normalized or "majority" in normalized)
+            checks["no_data_loss_preserved"] = "data" in normalized and ("no" in normalized or "not" in normalized) and ("lost" in normalized or "loss" in normalized)
         if capability == "code":
             import ast
             source = value.strip() if isinstance(value, str) else ""
@@ -384,18 +414,27 @@ def evaluate_smoke_output(capability: str, result: dict[str, Any]) -> dict[str, 
             source = source.strip()
             try:
                 tree = ast.parse(source)
-                functions = [node for node in tree.body if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))]
+                functions = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "square"]
                 checks["valid_python"] = True
-                checks["defines_function"] = bool(functions)
-                if functions:
-                    namespace: dict[str, Any] = {}
-                    exec(compile(tree, "<atom-smoke-code>", "exec"), {"__builtins__": {}}, namespace)
-                    function = namespace[functions[0].name]
-                    checks["square_example"] = function(4) == 16
+                function = functions[0] if functions else None
+                checks["defines_square_function"] = function is not None and len(function.args.args) == 1 and function.args.args[0].arg == "number"
+                checks["has_type_hint"] = bool(function and function.returns and function.args.args[0].annotation)
+                checks["has_docstring"] = bool(function and function.body and isinstance(function.body[0], ast.Expr) and isinstance(function.body[0].value, ast.Constant) and isinstance(function.body[0].value.value, str))
+                expression = function.body[-1].value if function and function.body and isinstance(function.body[-1], ast.Return) else None
+                checks["square_expression"] = bool(isinstance(expression, ast.BinOp) and isinstance(expression.op, ast.Mult) and isinstance(expression.left, ast.Name) and expression.left.id == "number" and isinstance(expression.right, ast.Name) and expression.right.id == "number")
+                def evaluate(node: ast.AST, number: int | float) -> int | float:
+                    if isinstance(node, ast.Name) and node.id == "number": return number
+                    if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)): return node.value
+                    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Mult): return evaluate(node.left, number) * evaluate(node.right, number)
+                    raise ValueError("unsupported expression")
+                checks["square_examples"] = checks["square_expression"] and all(evaluate(expression, number) == number * number for number in (4, 0, -3, 2.5))
             except Exception:
                 checks["valid_python"] = False
-                checks["defines_function"] = False
-                checks["square_example"] = False
+                checks["defines_square_function"] = False
+                checks["has_type_hint"] = False
+                checks["has_docstring"] = False
+                checks["square_expression"] = False
+                checks["square_examples"] = False
     elif capability == "decision":
         decisions = result.get("decisions")
         checks["completed"] = result.get("status") == "completed"
@@ -403,6 +442,7 @@ def evaluate_smoke_output(capability: str, result: dict[str, Any]) -> dict[str, 
         answer = answers.get("refund") if isinstance(answers, dict) else None
         noul = answer.get("noul") if isinstance(answer, dict) and answer.get("type") == "noul" else None
         checks["refund_decision_present"] = isinstance(noul, (int, float)) and not isinstance(noul, bool) and 0.0 <= noul <= 1.0
+        checks["refund_requested"] = isinstance(noul, (int, float)) and not isinstance(noul, bool) and noul >= 0.5
     elif capability == "extraction":
         data = result.get("output", {}).get("data") if isinstance(result.get("output"), dict) else None
         checks["completed"] = result.get("status") == "completed"
@@ -475,7 +515,7 @@ def run_smoke_check(client: AtomClient, output_dir: Path, runs: int = 3, progres
         run_dir = output_dir / f"run-{number}"
         if progress:
             progress(f"Run {number}/{runs}")
-        text_prompt = "Reply with the word: ready"
+        text_prompt = "Summarize this incident in three concise bullet points: the checkout service failed for 12 minutes, 8% of payments were declined, retries recovered most orders, and no customer data was lost. Include the duration, payment impact, recovery, and data status."
         text_result, elapsed_ms, evaluation = measure("chat", lambda: generate_text(client, text_prompt), {"gen_ai.operation.name": "chat", "gen_ai.request.model": DEFAULT_MODEL, "gen_ai.input.messages": text_prompt, "atom.smoke.run": number}, lambda result: evaluate_smoke_output("text", result))
         text = text_result.get("output", {}).get("text")
         if not isinstance(text, str) or not text.strip():
@@ -484,14 +524,14 @@ def run_smoke_check(client: AtomClient, output_dir: Path, runs: int = 3, progres
         if progress:
             progress(f"  Text generation passed  {format_elapsed_ms(elapsed_ms)}")
 
-        code_prompt = "Return only Python code. Define a function named square(number) that returns number * number."
+        code_prompt = "Return only Python code. Define square(number) for integers and floats. It must return number * number, include a type hint and a short docstring, and handle negative values correctly."
         code, elapsed_ms, evaluation = measure("chat", lambda: generate_code(client, code_prompt), {"gen_ai.operation.name": "chat", "gen_ai.request.model": DEFAULT_MODEL, "gen_ai.input.messages": code_prompt, "atom.smoke.run": number}, lambda result: evaluate_smoke_output("code", result))
         code_text = code.get("output", {}).get("text")
         checks["code"] = {"elapsed_ms": elapsed_ms, **evaluation}
         if progress:
             progress(f"  Code generation passed  {format_elapsed_ms(elapsed_ms)}")
 
-        decision_state = "A customer reports a duplicate charge."
+        decision_state = "A customer says: I was charged twice for this order. Please refund the duplicate charge."
         decision_questions = {"refund": {"type": "noul", "instructions": "Is the customer asking for a refund?"}}
         decision, elapsed_ms, evaluation = measure(
             "decision",
@@ -537,7 +577,7 @@ def run_smoke_check(client: AtomClient, output_dir: Path, runs: int = 3, progres
         values = [run["checks"][name]["elapsed_ms"] for run in iterations]
         summary[name] = {"min_elapsed_ms": min(values), "median_elapsed_ms": round(statistics.median(values)), "max_elapsed_ms": max(values)}
     workloads = {
-        "text": "short reply, nonempty output", "code": "Python function parsed and square(4) equals 16", "decision": "System One noul probability returned", "extraction": "invoice fields match expected values",
+            "text": "incident summary preserves 4 facts in 3 bullets", "code": "Python function parsed and tested on 4, 0, -3, and 2.5", "decision": "System One noul probability returned", "extraction": "invoice fields match expected values",
         "image": f"mountain sunrise, {image_workload['width']}x{image_workload['height']}, {image_workload['steps']} steps",
         "video": f"mountain sunrise with moving clouds, {video_workload['width']}x{video_workload['height']}, {video_workload['frames']} frames, {video_workload['steps']} steps",
     }
