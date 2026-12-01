@@ -43,23 +43,36 @@ Run this command on the Windows node:
 irm https://raw.githubusercontent.com/glyfo/atom/main/install.ps1 -OutFile "$env:TEMP/atom-install.ps1"; & "$env:TEMP/atom-install.ps1"
 ```
 
-Run the same command to install, update, or repair Atom. It preserves the node identity, network settings, and downloaded models in `%LOCALAPPDATA%\Atom`.
+Run the same command once to install, update, or repair Atom. It preserves the node identity, network settings, and downloaded models in `%LOCALAPPDATA%\Atom`.
 
-When the installer finishes, run the `atom start` command that it prints. Atom downloads or verifies the managed models, runtimes, and CUDA DLLs. Do not install or copy DLLs manually. `atom start` prints the Windows IP and a pairing code.
+The installer replaces the server with the current release and preserves the node identity and downloaded files. When it finishes, run the `atom start` command it prints. Atom downloads or verifies every required model profile, runtime, and CUDA DLL, including both Wan video profiles. Do not copy DLLs manually. `atom start` prints the Windows IP and a pairing code.
+
+## Update an existing node once
+
+Run the Windows installer once, then run its printed `atom start` command. On the Mac, update the CLI and run one end-to-end check:
+
+```bash
+brew update && brew upgrade glyfo/atom/atom
+atom test all --runs 1
+```
+
+The test waits for setup, checks all seven inference paths before it starts, then records text-to-video and image-to-video separately. An existing client does not need to pair again. For a new Mac, run `atom connect` with the IP and code from `atom start`.
 
 ## Install the Mac client
 
-Install the client from the [Homebrew Atom tap](https://github.com/glyfo/homebrew-atom). Run these commands on the Mac:
+Install or update the client from the [Homebrew Atom tap](https://github.com/glyfo/homebrew-atom). Run these commands on the Mac:
 
 ```bash
 brew tap glyfo/atom
-brew install glyfo/atom/atom
+brew upgrade glyfo/atom/atom
 atom connect
 ```
 
+For a new client, replace `brew upgrade` with `brew install glyfo/atom/atom`.
+
 Enter the Windows IP and pairing code from `atom start`. `atom connect` verifies the network connection and authorization.
 
-The Mac client and Windows server have separate version numbers and release tags. Run `atom --version` on each machine to see the installed package version. Updating the Homebrew client does not update the Windows server.
+The current release tags are `cli-v0.5.27` and `server-v0.4.23`. The Mac client and Windows server have separate version numbers and release tags. Run `atom --version` on each machine to see the installed package version. Updating the Homebrew client does not update the Windows server.
 
 ## Test Skills
 
@@ -67,7 +80,7 @@ The Mac client and Windows server have separate version numbers and release tags
 atom test all --runs 3
 ```
 
-`atom test all` runs the six remote inference Skills three times with small verification workloads, shows each result and its request time, then prints a pass or fail summary. It saves each image and video under `atom-skills-test/run-1/` through `atom-skills-test/run-3/`.
+`atom test all` checks readiness before inference, then tests seven paths: text, code, decision, extraction, image, text-to-video, and image-to-video. It reports each result and time, and saves `image.png`, `video-text.webm`, and `video-image.webm` under `atom-skills-test/run-1/` through `run-3/`. The default test uses small workloads. Use `--runs 1` for one end-to-end pass.
 
 It also writes `manifest.json` and an OTLP JSON trace for automated review. See [Review test results](docs/test-traces.md).
 
@@ -77,7 +90,7 @@ To measure representative image and video workloads, run:
 atom test all --profile benchmark --runs 1
 ```
 
-The benchmark uses each run's generated image as the input frame for video generation. To supply your own image, generate or choose a PNG or JPEG and run:
+The benchmark uses each run's generated image as the input frame for image-to-video. Both text-to-video and image-to-video run on every profile. To supply your own image, generate or choose a PNG or JPEG and run:
 
 ```bash
 atom video "The climber steps forward as snow blows across the ridge" --input-image frame.png --output clip.webm

@@ -30,7 +30,8 @@ DEFAULT_PORT = 9077
 DEFAULT_RUNTIME = "llama.cpp"
 DEFAULT_MODEL = "lfm3-1.7b"
 CLIENT_PACKAGE = "atom-cli"
-CLIENT_VERSION = "0.5.26"
+CLIENT_VERSION = "0.5.27"
+MIN_SERVER_VERSION = "0.4.23"
 READY_TIMEOUT_SECONDS = 7200
 MEDIA_RESPONSE_LIMIT = 96 * 1024 * 1024
 TEST_PROFILES = {
@@ -423,7 +424,8 @@ def write_test_manifest(output_dir: Path, report: dict[str, Any]) -> Path:
             "checks": iteration["checks"],
             "artifacts": {
                 "image": artifact_metadata(run_dir / "image.png", output_dir),
-                "video": artifact_metadata(run_dir / "video.webm", output_dir),
+                "text_to_video": artifact_metadata(run_dir / "video-text.webm", output_dir),
+                "image_to_video": artifact_metadata(run_dir / "video-image.webm", output_dir),
             },
         })
     document = {
@@ -453,6 +455,37 @@ def write_test_failure_manifest(output_dir: Path, profile_name: str, trace_id: s
     path = output_dir / "manifest.json"
     path.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
     return path
+
+
+def preflight_skill_test(client: AtomClient) -> None:
+    status = client.require("GET", "/status")
+    server = status.get("server", {}) if isinstance(status, dict) else {}
+    server_version = server.get("version") if isinstance(server, dict) else None
+    try:
+        installed_version = tuple(int(part) for part in str(server_version).split("."))
+        minimum_version = tuple(int(part) for part in MIN_SERVER_VERSION.split("."))
+    except ValueError:
+        installed_version = ()
+        minimum_version = tuple(int(part) for part in MIN_SERVER_VERSION.split("."))
+    if installed_version < minimum_version:
+        raise AtomClientError(f"Atom server {server_version or 'unknown'} is too old for the full Skill test. Reinstall server {MIN_SERVER_VERSION} on Windows, then run atom start.")
+
+    capabilities = status.get("capabilities", {}) if isinstance(status, dict) else {}
+    required_capabilities = ("text", "code", "decision", "extraction", "image", "text_to_video", "image_to_video")
+    blocked = [name.replace("_", "-") for name in required_capabilities if capabilities.get(name) != "ready"]
+    if blocked:
+        raise AtomClientError("Skills are not ready: " + ", ".join(blocked) + ". Run atom start on the Windows server, then check atom status.")
+
+    code, video_status = client.request("GET", "/video/status")
+    if code == 404:
+        raise AtomClientError(f"Atom server is missing the full video readiness API. Reinstall server {MIN_SERVER_VERSION} on Windows, then run atom start.")
+    if not 200 <= code < 300:
+        message = video_status.get("error", {}).get("message", f"HTTP {code}")
+        raise AtomClientError(f"Could not check video Skill readiness: {message}")
+    tasks = video_status.get("tasks", {}) if isinstance(video_status, dict) else {}
+    blocked_video = [name.replace("_", "-") for name in ("text_to_video", "image_to_video") if tasks.get(name) != "ready"]
+    if blocked_video:
+        raise AtomClientError("Video Skills are not ready: " + ", ".join(blocked_video) + ". Run atom start on the Windows server, then check atom status.")
 
 
 def artifact_trace_attributes(result: dict[str, Any]) -> dict[str, Any]:
@@ -579,6 +612,14 @@ def evaluate_test_output(capability: str, result: dict[str, Any]) -> dict[str, A
             checks["total"] = float(data["total"]) == 85.0
         except (KeyError, TypeError, ValueError):
             checks["total"] = False
+    elif capability in ("text_to_video", "image_to_video"):
+        checks["profile_reported"] = isinstance(result.get("profile"), str) and bool(result.get("profile"))
+        checks["artifact_written"] = bool(artifact_trace_attributes(result).get("atom.output.sha256"))
+        if capability == "image_to_video":
+            image = result.get("input_image")
+            checks["input_image_recorded"] = isinstance(image, dict) and bool(image.get("sha256"))
+        else:
+            checks["text_conditioning"] = "input_image" not in result
     else:
         checks["artifact_written"] = bool(artifact_trace_attributes(result).get("atom.output.sha256"))
     return {"passed": all(checks.values()), "checks": checks}
@@ -605,6 +646,13 @@ def run_skill_test(client: AtomClient, output_dir: Path, runs: int = 3, progress
     output_dir.mkdir(parents=True, exist_ok=True)
     trace_id, root_span_id = uuid.uuid4().hex, uuid.uuid4().hex[:16]
     spans: list[dict[str, Any]] = []
+    try:
+        preflight_skill_test(client)
+    except Exception as error:
+        ended_ns = time.time_ns()
+        write_test_trace(output_dir, trace_id, root_span_id, started_ns, ended_ns, profile_name, client, spans, error)
+        write_test_failure_manifest(output_dir, profile_name, trace_id, error)
+        raise
 
     def measure(capability: str, operation: Any, attributes: dict[str, Any], evaluator: Optional[Callable[[dict[str, Any]], dict[str, Any]]] = None) -> tuple[dict[str, Any], int, dict[str, Any]]:
         operation_started = time.monotonic()
@@ -636,7 +684,7 @@ def run_skill_test(client: AtomClient, output_dir: Path, runs: int = 3, progress
         return result, elapsed_ms, evaluation
 
     iterations = []
-    previous_video_elapsed_ms: Optional[int] = None
+    previous_video_elapsed_ms: dict[str, int] = {}
     for number in range(1, runs + 1):
         run_started = time.monotonic()
         run_dir = output_dir / f"run-{number}"
@@ -683,32 +731,39 @@ def run_skill_test(client: AtomClient, output_dir: Path, runs: int = 3, progress
         if progress:
             progress(f"  Image           passed  {format_elapsed_ms(elapsed_ms)}")
 
-        if progress:
-            if previous_video_elapsed_ms is None:
-                progress("  Video           running. This first run establishes the time estimate.")
-            else:
-                progress(f"  Video           running. Estimated time: {format_elapsed_ms(previous_video_elapsed_ms)}")
         video_workload = profile["video"]
-        use_image_conditioning = profile_name == "benchmark"
-        input_image_path = run_dir / "image.png" if use_image_conditioning else None
-        _, video_elapsed_ms, evaluation = measure("generate_video", lambda: generate_video(client, TEST_VIDEO_PROMPT, run_dir / "video.webm", video_workload["width"], video_workload["height"], video_workload["frames"], video_workload["fps"], video_workload["steps"], announce=False, input_image=input_image_path), {"gen_ai.operation.name": "generate_video", "gen_ai.input.messages": TEST_VIDEO_PROMPT, "gen_ai.output.type": "video", "atom.video.conditioning": "image" if use_image_conditioning else "text", "atom.test.run": number, "atom.video.width": video_workload["width"], "atom.video.height": video_workload["height"], "atom.video.frames": video_workload["frames"], "atom.video.fps": video_workload["fps"], "atom.sample.steps": video_workload["steps"]}, lambda result: evaluate_test_output("video", result))
-        checks["video"] = {"elapsed_ms": video_elapsed_ms, **evaluation}
         if progress:
-            progress(f"  Video           passed  {format_elapsed_ms(video_elapsed_ms)}")
+            previous = previous_video_elapsed_ms.get("text_to_video")
+            remaining = "First run sets the estimate." if previous is None else f"Estimate: {format_elapsed_ms(previous)}."
+            progress(f"  Text-to-video  running. {remaining}")
+        video_attributes = {"gen_ai.operation.name": "generate_video", "gen_ai.input.messages": TEST_VIDEO_PROMPT, "gen_ai.output.type": "video", "atom.test.run": number, "atom.video.width": video_workload["width"], "atom.video.height": video_workload["height"], "atom.video.frames": video_workload["frames"], "atom.video.fps": video_workload["fps"], "atom.sample.steps": video_workload["steps"]}
+        _, text_video_elapsed_ms, evaluation = measure("text_to_video", lambda: generate_video(client, TEST_VIDEO_PROMPT, run_dir / "video-text.webm", video_workload["width"], video_workload["height"], video_workload["frames"], video_workload["fps"], video_workload["steps"], announce=False), {**video_attributes, "atom.video.conditioning": "text"}, lambda result: evaluate_test_output("text_to_video", result))
+        checks["text_to_video"] = {"elapsed_ms": text_video_elapsed_ms, **evaluation}
+        if progress:
+            progress(f"  Text-to-video  passed  {format_elapsed_ms(text_video_elapsed_ms)}")
+            previous = previous_video_elapsed_ms.get("image_to_video")
+            remaining = "First run sets the estimate." if previous is None else f"Estimate: {format_elapsed_ms(previous)}."
+            progress(f"  Image-to-video running. {remaining}")
+        image_video_path = run_dir / "image.png"
+        _, image_video_elapsed_ms, evaluation = measure("image_to_video", lambda: generate_video(client, TEST_VIDEO_PROMPT, run_dir / "video-image.webm", video_workload["width"], video_workload["height"], video_workload["frames"], video_workload["fps"], video_workload["steps"], announce=False, input_image=image_video_path), {**video_attributes, "atom.video.conditioning": "image", "atom.video.input_image.path": str(image_video_path)}, lambda result: evaluate_test_output("image_to_video", result))
+        checks["image_to_video"] = {"elapsed_ms": image_video_elapsed_ms, **evaluation}
+        if progress:
+            progress(f"  Image-to-video passed  {format_elapsed_ms(image_video_elapsed_ms)}")
             if number < runs:
                 run_elapsed_ms = round((time.monotonic() - run_started) * 1000)
                 progress(f"  Estimated remaining test time: {format_elapsed_ms(run_elapsed_ms * (runs - number))}")
-        previous_video_elapsed_ms = video_elapsed_ms
+        previous_video_elapsed_ms = {"text_to_video": text_video_elapsed_ms, "image_to_video": image_video_elapsed_ms}
         iterations.append({"run": number, "checks": checks})
 
     summary = {}
-    for name in ("text", "code", "decision", "extraction", "image", "video"):
+    for name in ("text", "code", "decision", "extraction", "image", "text_to_video", "image_to_video"):
         values = [run["checks"][name]["elapsed_ms"] for run in iterations]
         summary[name] = {"min_elapsed_ms": min(values), "median_elapsed_ms": round(statistics.median(values)), "max_elapsed_ms": max(values)}
     workloads = {
             "text": "incident summary preserves 4 facts in 3 bullets", "code": "Python function parsed and tested on 4, 0, -3, and 2.5", "decision": "System One noul probability returned", "extraction": "invoice fields match expected values",
         "image": f"Himalayan expedition film still, {image_workload['width']}x{image_workload['height']}, {image_workload['steps']} steps",
-        "video": f"climber, camera move, blowing snow, and moving clouds; {'image-conditioned, ' if profile_name == 'benchmark' else ''}{video_workload['width']}x{video_workload['height']}, {video_workload['frames']} frames at {video_workload['fps']} fps, {video_workload['steps']} steps",
+        "text_to_video": f"climber, camera move, blowing snow, and moving clouds; {video_workload['width']}x{video_workload['height']}, {video_workload['frames']} frames at {video_workload['fps']} fps, {video_workload['steps']} steps",
+        "image_to_video": f"same prompt and image.png as initial frame; {video_workload['width']}x{video_workload['height']}, {video_workload['frames']} frames at {video_workload['fps']} fps, {video_workload['steps']} steps",
     }
     ended_ns = time.time_ns()
     trace_path = write_test_trace(output_dir, trace_id, root_span_id, started_ns, ended_ns, profile_name, client, spans)
@@ -719,16 +774,17 @@ def run_skill_test(client: AtomClient, output_dir: Path, runs: int = 3, progress
 
 
 def skill_test_summary(report: dict[str, Any]) -> str:
-    labels = {"text": "Text generation", "code": "Code generation", "decision": "Decision", "extraction": "Extraction", "image": "Image", "video": "Video"}
+    labels = {"text": "Text generation", "code": "Code generation", "decision": "Decision", "extraction": "Extraction", "image": "Image", "text_to_video": "Text-to-video", "image_to_video": "Image-to-video"}
+    names = ("text", "code", "decision", "extraction", "image", "text_to_video", "image_to_video")
     title = "Inference benchmark passed" if report["profile"] == "benchmark" else "Inference validation passed"
     lines = ["", title, f"Profile: {report['profile']} ({report['profile_description']}).", f"Completed {report['runs']} runs in {format_elapsed_ms(report['total_elapsed_ms'])}.", ""]
     if report["runs"] == 1:
         lines.extend(["Single end-to-end measurement.", ""])
-        for name in ("text", "code", "decision", "extraction", "image", "video"):
+        for name in names:
             lines.append(f"  {labels[name]:<15} passed  {format_elapsed_ms(report['summary'][name]['median_elapsed_ms'])}")
         output_text = f"Test outputs: {report['output_dir']}/run-1"
     else:
-        for name in ("text", "code", "decision", "extraction", "image", "video"):
+        for name in names:
             timing = report["summary"][name]
             range_text = f"{format_elapsed_ms(timing['min_elapsed_ms'])}–{format_elapsed_ms(timing['max_elapsed_ms'])}"
             lines.append(f"  {labels[name]:<15} passed  median {format_elapsed_ms(timing['median_elapsed_ms'])}  range {range_text}")
@@ -843,7 +899,8 @@ def main(argv: Optional[list[str]] = None) -> int:
                     print("Testing prompt-to-image and image-to-motion.")
                     output = run_prompt_to_motion_test(client, args.output_dir)
                 else:
-                    print(f"Testing all Atom Skills with {args.runs} {args.profile} runs.")
+                    noun = "run" if args.runs == 1 else "runs"
+                    print(f"Testing all Atom inference paths with {args.runs} {args.profile} {noun}.")
                     output = run_skill_test(client, args.output_dir, args.runs, progress=print, profile_name=args.profile)
             elif args.command == "logs": output = client.require("GET", "/logs")
             elif args.command == "image": output = generate_image(client, args.prompt, args.output, args.width, args.height, args.steps)

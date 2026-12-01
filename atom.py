@@ -31,7 +31,7 @@ from pathlib import Path
 from typing import Any
 
 SERVER_PACKAGE = "atom-server"
-SERVER_VERSION = "0.4.22"
+SERVER_VERSION = "0.4.23"
 MAX_BODY = 32 * 1024 * 1024
 MAX_MEDIA_RESPONSE = 96 * 1024 * 1024
 MAX_INIT_IMAGE_BYTES = 12 * 1024 * 1024
@@ -882,19 +882,15 @@ class AtomHandler(BaseHTTPRequestHandler):
             elif self.path == "/video/status":
                 state = load_state(self.server.workspace)
                 configured = self.server.config.get("video", {})
-                registered = state.get("video_profiles", {}) if isinstance(state.get("video_profiles"), dict) else {}
-                legacy = state.get("video_profile", {}) if isinstance(state.get("video_profile"), dict) else {}
-                def is_ready(profile_id: str) -> bool:
-                    profile_state = registered.get(profile_id)
-                    if not isinstance(profile_state, dict) and legacy.get("id") == profile_id:
-                        profile_state = legacy
-                    components = profile_state.get("components", {}) if isinstance(profile_state, dict) else {}
-                    return bool(profile_state and profile_state.get("ready")) and all(Path(str(path)).is_file() for path in components.values())
                 t2v_id = str(configured.get("default_profile", ""))
                 i2v_id = str(configured.get("image_to_video_profile", ""))
-                self._json(200, {"id": t2v_id, "ready": is_ready(t2v_id), "tasks": {
-                    "text_to_video": "ready" if is_ready(t2v_id) else "blocked",
-                    "image_to_video": "ready" if i2v_id and is_ready(i2v_id) else "blocked",
+                image_runtime = image_probe(self.server.config)
+                runtime_ready = bool(image_runtime["model_api"] and image_runtime["models"])
+                t2v_ready = runtime_ready and video_profile_is_ready(state, t2v_id, allow_legacy_default=True)
+                i2v_ready = runtime_ready and bool(i2v_id) and video_profile_is_ready(state, i2v_id)
+                self._json(200, {"id": t2v_id, "ready": t2v_ready, "tasks": {
+                    "text_to_video": "ready" if t2v_ready else "blocked",
+                    "image_to_video": "ready" if i2v_ready else "blocked",
                 }})
             elif self.path == "/models": self._models()
             elif self.path == "/capabilities": self._capabilities()
@@ -1214,14 +1210,14 @@ class AtomHandler(BaseHTTPRequestHandler):
         }
         if init_image is not None:
             payload["init_image"] = init_image
-        log_event("video generation requested", profile=profile, frames=frames, resolution=f"{width}x{height}")
+        log_event("video generation requested", profile=profile_id, frames=frames, resolution=f"{width}x{height}")
         result = self._native_generation("vid_gen", payload)
         media = result.get("result", {})
         encoded = media.get("b64_json") if isinstance(media, dict) else None
         if not isinstance(encoded, str) or media.get("mime_type") != "video/webm":
             raise AtomError("stable-diffusion.cpp returned no WebM video", 502, "video_response_invalid")
-        self._json(200, {"status": "completed", "profile": profile, "mime_type": "video/webm", "fps": media.get("fps", fps), "frame_count": media.get("frame_count", frames), "b64_json": encoded})
-        log_event("video generation completed", profile=profile, frames=media.get("frame_count", frames))
+        self._json(200, {"status": "completed", "profile": profile_id, "mime_type": "video/webm", "fps": media.get("fps", fps), "frame_count": media.get("frame_count", frames), "b64_json": encoded})
+        log_event("video generation completed", profile=profile_id, frames=media.get("frame_count", frames))
 
 
 def server_running(config: dict) -> bool:
@@ -1372,6 +1368,20 @@ def capability_status(service: dict[str, str], name: str) -> dict[str, str]:
     return {"status": "blocked", "detail": service.get("detail", f"The {name} service is not ready.")}
 
 
+def video_profile_is_ready(state: dict[str, Any], profile_id: str, allow_legacy_default: bool = False) -> bool:
+    if not profile_id:
+        return False
+    registered = state.get("video_profiles") if isinstance(state.get("video_profiles"), dict) else {}
+    profile_state = registered.get(profile_id)
+    legacy = state.get("video_profile") if isinstance(state.get("video_profile"), dict) else {}
+    if not isinstance(profile_state, dict) and (legacy.get("id") == profile_id or (allow_legacy_default and legacy.get("id") is None)):
+        profile_state = legacy
+    if not isinstance(profile_state, dict) or not profile_state.get("ready"):
+        return False
+    components = profile_state.get("components", {})
+    return isinstance(components, dict) and all(Path(str(path)).is_file() for path in components.values())
+
+
 def node_status(workspace: Path, config: dict) -> dict[str, Any]:
     state = load_state(workspace)
     bootstrap = state.get("bootstrap") if isinstance(state.get("bootstrap"), dict) else {"status": "not_started"}
@@ -1379,9 +1389,12 @@ def node_status(workspace: Path, config: dict) -> dict[str, Any]:
     text = status_entry(bool(probe["port_open"] and probe["health"] and probe["models"]), bootstrap, "Text generation is not running.")
     image_probe_result = image_probe(config)
     image = status_entry(bool(image_probe_result["model_api"] and image_probe_result["models"]), bootstrap, "Image generation is not running.")
-    video_state = state.get("video_profile") if isinstance(state.get("video_profile"), dict) else {}
-    video_ready = bool(video_state.get("ready")) and all(Path(str(path)).is_file() for path in video_state.get("components", {}).values())
-    video = status_entry(video_ready, bootstrap, "Video generation is not installed.")
+    video_config = config.get("video", {})
+    video_id = str(video_config.get("default_profile", ""))
+    image_video_id = str(video_config.get("image_to_video_profile", ""))
+    diffusion_runtime_ready = bool(image_probe_result["model_api"] and image_probe_result["models"])
+    video = status_entry(diffusion_runtime_ready and video_profile_is_ready(state, video_id, allow_legacy_default=True), bootstrap, "Text-to-video is not installed.")
+    image_video = status_entry(diffusion_runtime_ready and video_profile_is_ready(state, image_video_id), bootstrap, "Image-to-video is not installed.")
     capabilities = {
         "text": capability_status(text, "text"),
         "code": capability_status(text, "text"),
@@ -1389,6 +1402,8 @@ def node_status(workspace: Path, config: dict) -> dict[str, Any]:
         "extraction": capability_status(text, "text"),
         "image": capability_status(image, "image"),
         "video": capability_status(video, "video"),
+        "text_to_video": capability_status(video, "text-to-video"),
+        "image_to_video": capability_status(image_video, "image-to-video"),
     }
     addresses = mac_connection_urls(config)
     report = {
