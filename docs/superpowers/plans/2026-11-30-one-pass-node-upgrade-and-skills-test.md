@@ -52,7 +52,8 @@
 ### Task 4: Validate the one-pass workflow
 
 - [x] Run the unit suite and static checks after implementation. `python3 -m unittest discover -s tests` passed all 57 tests; Python compilation, `atom.json` parsing, and `git diff --check` passed.
-- [ ] Upgrade the Mac CLI to `0.5.27` and reinstall the Windows server once at `0.4.23`.
-- [ ] Run `atom start` and confirm all seven Skills report ready.
-- [ ] Run `atom test all --runs 1`; inspect both video files, the manifest, and the trace on the GPU node.
-- [ ] If the Windows node cannot be controlled from this environment, leave only the hardware execution unchecked and state the exact blocker.
+- [x] Upgrade the Mac CLI to `0.5.27` with the published Homebrew formula.
+- [ ] Reinstall the Windows server once at `0.4.23`, then run `atom start`. Atom's HTTP API does not expose a server installer or remote PowerShell, so this install must run on Windows.
+- [ ] Confirm all seven Skills report ready after setup.
+- [x] Run `atom test all --runs 1` against the current node. The `0.5.27` client stopped before inference because the node still reports `0.4.21`; it wrote a failed manifest and OTLP root trace.
+- [ ] After the reinstall, run `atom test all --runs 1` and inspect both video files, the manifest, and trace on the GPU node.
