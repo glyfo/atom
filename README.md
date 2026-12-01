@@ -6,22 +6,34 @@ Atom has two packages: `atom-server` runs on Windows, and `atom-cli` runs on mac
 
 The Windows node owns model downloads, runtimes, and CUDA dependencies. Macs connect to Atom on port `9077` with a bearer token. llama.cpp and stable-diffusion.cpp stay inside the Windows node.
 
-## Capabilities
+## Skills
 
-| Capability | Model | Command |
+| Skill | Runtime | Command |
 | --- | --- | --- |
 | Text generation | Liquid LFM3-1.7B | `atom text` |
 | Code generation | Liquid LFM3-1.7B | `atom code` |
 | Decisions | Liquid d1-3B | `atom decide` |
 | Extraction | NuExtract 2.0 | `atom extract` |
-| Images | Z-Image-Turbo | `atom image` |
+| Prompt to image | Z-Image-Turbo | `atom skill prompt-to-image --prompt "..."` |
 | Text-to-video | Wan 2.1 T2V 1.3B | `atom video` |
+| Image-to-video | Wan 2.1 VACE 1.3B Q4_K_M | `atom video "..." --input-image frame.png` |
+| Image pan and zoom | Local FFmpeg | `atom skill image-to-motion --input image.png` |
+| Script to captions | Local Python | `atom skill script-to-captions --input cues.json --output captions.srt` |
+| Audio inspect | Local FFmpeg | `atom skill audio-inspect --input voiceover.wav` |
+| Video validate | Local FFmpeg | `atom skill video-validate --input scene.mp4` |
+| LinkedIn render plan | Local Python | `atom skill linkedin-render-plan --input scenes.json --output render-plan.json` |
+
+A Skill receives an input and returns an output. A Skill can run on the Windows GPU node or the Mac. `prompt-to-image` creates a PNG on the Windows GPU node. `atom video --input-image` sends a PNG or JPEG to the Windows node and uses Wan VACE to generate a conditioned video. The local `image-to-motion` command applies a deterministic FFmpeg pan-and-zoom effect. It does not use a video model. Use `atom skill list` after you connect to check remote and local Skill status.
+
+The four planning and verification Skills run entirely on the Mac. They do not need a model, GPU, remote node, or network. `script-to-captions` reads a JSON object with a `cues` array. Each cue has `start_seconds`, `end_seconds`, and `text`. `linkedin-render-plan` reads a `scenes` array. Each scene has `video` and `duration_seconds`. It writes a 1080x1920 plan at 30 fps with safe areas. `image-to-motion`, `audio-inspect`, and `video-validate` require FFmpeg. Install it with `brew install ffmpeg`.
 
 ## Requirements
 
 - A Windows node with Python 3.10 or later and an NVIDIA GPU.
 - A Mac with Homebrew for the client.
 - A private network. Do not expose port `9077` to the public internet.
+
+The VACE video profile adds about 1.5 GB of model files. Video generation uses CPU weight offload when needed, which can increase render time.
 
 ## Install the Windows server
 
@@ -47,25 +59,52 @@ atom connect
 
 Enter the Windows IP and pairing code from `atom start`. `atom connect` verifies the network connection and authorization.
 
-## Validate the node
+The Mac client and Windows server have separate version numbers and release tags. Run `atom --version` on each machine to see the installed package version. Updating the Homebrew client does not update the Windows server.
+
+## Test Skills
 
 ```bash
-atom smoke
+atom test all --runs 3
 ```
 
-`atom smoke` is the only validation command. It runs all six capabilities three times with small verification workloads, shows each result and its request time, then prints a pass or fail summary. It saves each image and video under `atom-smoke/run-1/` through `atom-smoke/run-3/`.
+`atom test all` runs the six remote inference Skills three times with small verification workloads, shows each result and its request time, then prints a pass or fail summary. It saves each image and video under `atom-skills-test/run-1/` through `atom-skills-test/run-3/`.
 
-It also writes `manifest.json` and an OTLP JSON trace for automated review. See [Review smoke results](docs/smoke-traces.md).
+It also writes `manifest.json` and an OTLP JSON trace for automated review. See [Review test results](docs/test-traces.md).
 
 To measure representative image and video workloads, run:
 
 ```bash
-atom smoke --profile benchmark --runs 1
+atom test all --profile benchmark --runs 1
 ```
+
+The benchmark uses each run's generated image as the input frame for video generation. To supply your own image, generate or choose a PNG or JPEG and run:
+
+```bash
+atom video "The climber steps forward as snow blows across the ridge" --input-image frame.png --output clip.webm
+```
+
+The input image must be 12 MB or smaller. The GPU node downloads the VACE model on `atom start` before the first request can run.
+
+To validate both Skills as one content pipeline, run this one-shot Skill test. It generates one remote image, renders one local MP4, and writes a manifest under the selected directory.
+
+```bash
+atom test prompt-to-motion --runs 1
+```
+
+## Status and logs
+
+```bash
+atom status
+atom status --details
+atom logs
+```
+
+`atom status --details` reports the server status, system, models, and Skill status. `atom logs` retrieves recent server logs.
+
 
 ## Troubleshoot
 
-If `atom smoke` fails, run this command on the Mac:
+If a Skill test fails, run this command on the Mac:
 
 ```bash
 atom logs

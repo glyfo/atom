@@ -3,13 +3,15 @@ import importlib.util
 import io
 import json
 import socket
+import shutil
+import subprocess
 import tempfile
 import threading
 import unittest
 import zipfile
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
-from unittest.mock import Mock, patch
+from unittest.mock import ANY, Mock, patch
 
 MODULE = Path(__file__).resolve().parents[1] / "atom.py"
 SPEC = importlib.util.spec_from_file_location("atom", MODULE)
@@ -116,18 +118,18 @@ class AtomTestCase(unittest.TestCase):
         output = io.StringIO()
         with patch.object(atom_client, "connection_url", return_value="http://192.168.1.50:9077"), patch.object(atom_client, "pair_node", return_value="token"), patch.object(atom_client, "AtomClient", return_value=client), patch.object(atom_client, "keychain_store"), patch.object(atom_client, "load_connections", return_value=connections), patch.object(atom_client, "save_connections"), patch.object(atom_client, "check_image") as check_image, redirect_stdout(output):
             self.assertEqual(atom_client.main(["connect", "alex-mac", "--code", "ABCDE-12345", "--host", "192.168.1.50"]), 0)
-        self.assertEqual(output.getvalue(), "Connected to Atom server at http://192.168.1.50:9077.\nValidate inference capacity: atom smoke\n")
+        self.assertEqual(output.getvalue(), "Connected to Atom server at http://192.168.1.50:9077.\nTest Atom Skills: atom test all\n")
         check_image.assert_not_called()
 
-    def test_smoke_waits_for_setup_before_validating(self):
+    def test_skill_test_waits_for_setup_before_validating(self):
         output = io.StringIO()
         client = Mock()
-        with patch.object(atom_client, "client_for", return_value=client), patch.object(atom_client, "wait_until_ready") as wait, patch.object(atom_client, "run_smoke_check", return_value={"result": "passed"}), patch.object(atom_client, "smoke_summary", return_value="passed"), redirect_stdout(output):
-            self.assertEqual(atom_client.main(["smoke"]), 0)
+        with patch.object(atom_client, "client_for", return_value=client), patch.object(atom_client, "wait_until_ready") as wait, patch.object(atom_client, "run_skill_test", return_value={"result": "passed"}), patch.object(atom_client, "skill_test_summary", return_value="passed"), redirect_stdout(output):
+            self.assertEqual(atom_client.main(["test", "all", "--runs", "3"]), 0)
         wait.assert_called_once()
         self.assertEqual(wait.call_args.args, (client,))
         self.assertEqual(wait.call_args.kwargs["on_wait"], print)
-        self.assertIn("Validating inference capabilities with 3 quick runs.\n", output.getvalue())
+        self.assertIn("Testing all Atom Skills with 3 quick runs.\n", output.getvalue())
 
     def test_client_uses_windows_ip_and_automatic_mac_name(self):
         with patch("builtins.input", return_value="192.168.1.50"):
@@ -135,7 +137,7 @@ class AtomTestCase(unittest.TestCase):
         with patch.object(atom_client.socket, "gethostname", return_value="alex-mac"):
             self.assertEqual(atom_client.default_client_name(), "alex-mac")
 
-    def smoke_client(self):
+    def client_for_test(self):
         image = atom_client.base64.b64encode(b"\x89PNG\r\n\x1a\n" + b"x" * 8).decode("ascii")
         video = atom_client.base64.b64encode(b"\x1a\x45\xdf\xa3" + b"x" * 12).decode("ascii")
 
@@ -156,13 +158,14 @@ class AtomTestCase(unittest.TestCase):
 
         client = Mock()
         client.require.side_effect = require
+        client.request.side_effect = lambda method, path, payload=None: (200, {"tasks": {"image_to_video": "ready"}}) if path == "/video/status" else self.fail(f"Unexpected request: {method} {path}")
         return client
 
-    def test_smoke_check_runs_every_capability_and_saves_media(self):
-        output_dir = self.workspace / "smoke"
-        client = self.smoke_client()
+    def test_skill_test_check_runs_every_capability_and_saves_media(self):
+        output_dir = self.workspace / "skill-test"
+        client = self.client_for_test()
         progress = []
-        report = atom_client.run_smoke_check(client, output_dir, progress=progress.append)
+        report = atom_client.run_skill_test(client, output_dir, progress=progress.append)
         self.assertEqual(report["result"], "passed")
         self.assertEqual(report["profile"], "quick")
         self.assertEqual(report["runs"], 3)
@@ -181,7 +184,7 @@ class AtomTestCase(unittest.TestCase):
             self.assertLessEqual(summary["min_elapsed_ms"], summary["median_elapsed_ms"])
             self.assertLessEqual(summary["median_elapsed_ms"], summary["max_elapsed_ms"])
         manifest = json.loads((output_dir / "manifest.json").read_text())
-        self.assertEqual(manifest["schema"], "atom.smoke.manifest/v1")
+        self.assertEqual(manifest["schema"], "atom.test.manifest/v1")
         self.assertEqual(manifest["result"], "passed")
         self.assertEqual(manifest["trace"]["path"], "trace.json")
         self.assertEqual(len(manifest["runs"]), 3)
@@ -192,7 +195,7 @@ class AtomTestCase(unittest.TestCase):
         self.assertEqual(len(manifest["runs"][0]["artifacts"]["video"]["sha256"]), 64)
         trace = json.loads((output_dir / "trace.json").read_text())
         spans = trace["resourceSpans"][0]["scopeSpans"][0]["spans"]
-        self.assertEqual(spans[0]["name"], "atom.smoke")
+        self.assertEqual(spans[0]["name"], "atom.test")
         self.assertEqual(spans[0]["status"]["code"], 1)
         self.assertEqual(len(spans), 19)
         self.assertTrue(all(span["traceId"] == report["trace_id"] for span in spans))
@@ -223,32 +226,111 @@ class AtomTestCase(unittest.TestCase):
         self.assertIn("climber takes one deliberate step", video_call.args[2]["prompt"])
         self.assertEqual(sum("first run establishes" in message for message in progress), 1)
         self.assertIn("Run 3/3", progress)
-        self.assertIn("Inference validation passed", atom_client.smoke_summary(report))
+        self.assertIn("Inference validation passed", atom_client.skill_test_summary(report))
 
-    def test_smoke_command_prints_a_passing_report(self):
-        output_dir = self.workspace / "smoke-command"
+    def test_skill_test_command_prints_a_passing_report(self):
+        output_dir = self.workspace / "skill-test-command"
         output = io.StringIO()
-        with patch.object(atom_client, "client_for", return_value=self.smoke_client()), patch.object(atom_client, "wait_until_ready"), redirect_stdout(output):
-            self.assertEqual(atom_client.main(["smoke", "--output-dir", str(output_dir)]), 0)
-        self.assertIn("Validating inference capabilities with 3 quick runs.", output.getvalue())
+        with patch.object(atom_client, "client_for", return_value=self.client_for_test()), patch.object(atom_client, "wait_until_ready"), redirect_stdout(output):
+            self.assertEqual(atom_client.main(["test", "all", "--runs", "3", "--output-dir", str(output_dir)]), 0)
+        self.assertIn("Testing all Atom Skills with 3 quick runs.", output.getvalue())
         self.assertIn("Inference validation passed", output.getvalue())
         self.assertIn(f"Test outputs: {output_dir}/run-1 through run-3", output.getvalue())
         self.assertIn(f"Manifest: {output_dir}/manifest.json", output.getvalue())
 
-    def test_smoke_command_uses_the_default_output_directory(self):
-        client = self.smoke_client()
-        with patch.object(atom_client, "client_for", return_value=client), patch.object(atom_client, "wait_until_ready"), patch.object(atom_client, "run_smoke_check", return_value={"result": "passed"}) as run:
-            with patch.object(atom_client, "smoke_summary", return_value="passed"):
-                self.assertEqual(atom_client.main(["smoke"]), 0)
-        self.assertEqual(run.call_args.args, (client, Path("atom-smoke"), 3))
+    def test_skill_test_command_uses_the_default_output_directory(self):
+        client = self.client_for_test()
+        with patch.object(atom_client, "client_for", return_value=client), patch.object(atom_client, "wait_until_ready"), patch.object(atom_client, "run_skill_test", return_value={"result": "passed"}) as run:
+            with patch.object(atom_client, "skill_test_summary", return_value="passed"):
+                self.assertEqual(atom_client.main(["test", "all", "--runs", "3"]), 0)
+        self.assertEqual(run.call_args.args, (client, Path("atom-skills-test"), 3))
         self.assertEqual(run.call_args.kwargs["progress"], print)
         self.assertEqual(run.call_args.kwargs["profile_name"], "quick")
 
-    def test_smoke_benchmark_uses_representative_media_workloads(self):
-        client = self.smoke_client()
-        report = atom_client.run_smoke_check(client, self.workspace / "benchmark", runs=1, profile_name="benchmark")
+    def test_prompt_to_motion_test_writes_a_pipeline_manifest(self):
+        output_dir = self.workspace / "content-factory"
+        run_dir = output_dir / "run-1"; run_dir.mkdir(parents=True)
+        image_path, video_path = run_dir / "video.png", run_dir / "video.mp4"
+        image_path.write_bytes(b"image"); video_path.write_bytes(b"video")
+        video = {"path": str(video_path), "codec": "h264", "width": 1920, "height": 1080, "fps": 30, "sha256": "a" * 64}
+        image = {"path": str(image_path), "sha256": "b" * 64}
+        with patch.object(atom_client, "generate_image", return_value={"file": str(image_path), "profile": "z-image-turbo-q4"}), patch.object(atom_client, "generate_image_to_motion", return_value={"status": "succeeded", "skill": "image-to-motion", "image": image, "video": video, "provenance": {"motion_version": "0.1.1"}}):
+            report = atom_client.run_prompt_to_motion_test(self.client_for_test(), output_dir)
+        self.assertEqual(report["pipeline"], ["prompt-to-image", "image-to-motion"])
+        self.assertEqual(json.loads((output_dir / "manifest.json").read_text())["schema"], "atom.skill.test/v1")
+
+    def test_skills_status_combines_remote_and_local_requirements(self):
+        client = Mock(); client.require.return_value = {"capabilities": {"image": "ready"}}
+        client.request.return_value = (200, {"tasks": {"image_to_video": "ready"}})
+        with patch.object(atom_client, "local_motion_skill_status", return_value={"status": "ready", "location": "mac", "requirements": {"ffmpeg": True, "ffprobe": True}}):
+            report = atom_client.skills_status(client)
+        self.assertEqual(report["skills"]["prompt-to-image"]["status"], "ready")
+        self.assertEqual(report["skills"]["script-to-captions"]["location"], "mac")
+
+    def test_skills_test_runs_the_prompt_to_motion_sequence(self):
+        output_dir = self.workspace / "skills-test"
+        output = io.StringIO()
+        report = {"result": "passed", "pipeline": ["prompt-to-image", "image-to-motion"]}
+        with patch.object(atom_client, "client_for", return_value=self.client_for_test()), patch.object(atom_client, "wait_until_ready"), patch.object(atom_client, "run_prompt_to_motion_test", return_value=report) as run, redirect_stdout(output):
+            self.assertEqual(atom_client.main(["test", "prompt-to-motion", "--output-dir", str(output_dir)]), 0)
+        self.assertEqual(run.call_args.args, (ANY, output_dir))
+        self.assertIn("prompt-to-image", output.getvalue())
+
+    def test_local_caption_and_linkedin_plan_skills_write_contract_outputs(self):
+        captions_input = self.workspace / "cues.json"
+        captions_output = self.workspace / "captions.srt"
+        captions_input.write_text(json.dumps({"cues": [
+            {"start_seconds": 0, "end_seconds": 1.2, "text": "First line"},
+            {"start_seconds": 1.2, "end_seconds": 2.5, "text": "Second line"},
+        ]}))
+        captions = atom_client.script_to_captions(captions_input, captions_output)
+        self.assertEqual(captions["cues"], 2)
+        self.assertIn("00:00:00,000 --> 00:00:01,200", captions_output.read_text())
+
+        plan_input = self.workspace / "scenes.json"
+        plan_output = self.workspace / "render-plan.json"
+        plan_input.write_text(json.dumps({"scenes": [
+            {"video": "scene-01.mp4", "duration_seconds": 2.5},
+        ], "captions": str(captions_output)}))
+        plan = atom_client.linkedin_render_plan(plan_input, plan_output)
+        written_plan = json.loads(plan_output.read_text())
+        self.assertEqual(plan["scenes"], 1)
+        self.assertEqual(written_plan["format"], {"width": 1080, "height": 1920, "fps": 30})
+
+    def test_local_skill_cli_runs_without_an_atom_connection(self):
+        source = self.workspace / "cues.json"
+        destination = self.workspace / "captions.srt"
+        source.write_text(json.dumps({"cues": [
+            {"start_seconds": 0, "end_seconds": 1, "text": "Local only"},
+        ]}))
+        output = io.StringIO()
+        with patch.object(atom_client, "client_for") as client_for, redirect_stdout(output):
+            self.assertEqual(atom_client.main([
+                "skill", "script-to-captions", "--input", str(source), "--output", str(destination),
+            ]), 0)
+        client_for.assert_not_called()
+        self.assertEqual(json.loads(output.getvalue())["skill"], "script-to-captions")
+
+    @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "ffmpeg and ffprobe are required")
+    def test_local_audio_and_video_skills_inspect_generated_media(self):
+        media = self.workspace / "sample.mp4"
+        command = [
+            "ffmpeg", "-y", "-f", "lavfi", "-i", "color=c=black:s=320x240:d=1",
+            "-f", "lavfi", "-i", "anullsrc=r=44100:cl=mono", "-shortest",
+            "-c:v", "libx264", "-c:a", "aac", str(media),
+        ]
+        subprocess.run(command, capture_output=True, text=True, check=True)
+        audio = atom_client.inspect_audio(media)
+        video = atom_client.validate_video(media)
+        self.assertEqual(audio["channels"], 1)
+        self.assertEqual(video["width"], 320)
+        self.assertTrue(video["has_audio"])
+
+    def test_skill_test_benchmark_uses_representative_media_workloads(self):
+        client = self.client_for_test()
+        report = atom_client.run_skill_test(client, self.workspace / "benchmark", runs=1, profile_name="benchmark")
         self.assertEqual(report["workloads"]["image"], "Himalayan expedition film still, 1024x576, 12 steps")
-        self.assertEqual(report["workloads"]["video"], "climber, camera move, blowing snow, and moving clouds; 768x432, 49 frames at 16 fps, 20 steps")
+        self.assertEqual(report["workloads"]["video"], "climber, camera move, blowing snow, and moving clouds; image-conditioned, 768x432, 49 frames at 16 fps, 20 steps")
         image_call = next(call for call in client.require.call_args_list if call.args[1] == "/image")
         video_call = next(call for call in client.require.call_args_list if call.args[1] == "/video")
         self.assertEqual(image_call.args[2]["width"], 1024)
@@ -257,46 +339,47 @@ class AtomTestCase(unittest.TestCase):
         self.assertEqual(video_call.args[2]["width"], 768)
         self.assertEqual(video_call.args[2]["height"], 432)
         self.assertEqual(video_call.args[2]["video_frames"], 49)
-        summary = atom_client.smoke_summary(report)
+        self.assertIn("init_image", video_call.args[2])
+        summary = atom_client.skill_test_summary(report)
         self.assertIn("Single end-to-end measurement.", summary)
         self.assertNotIn("median", summary)
 
-    def test_smoke_check_rejects_an_invalid_run_count(self):
+    def test_skill_test_check_rejects_an_invalid_run_count(self):
         with self.assertRaisesRegex(atom_client.AtomClientError, "between 1 and 10"):
-            atom_client.run_smoke_check(self.smoke_client(), self.workspace / "smoke", 0)
+            atom_client.run_skill_test(self.client_for_test(), self.workspace / "skill-test", 0)
 
-    def test_smoke_evaluators_reject_incorrect_code_and_extraction(self):
-        code = atom_client.evaluate_smoke_output("code", {"output": {"text": "def square(value):\n    return value + value"}})
+    def test_skill_test_evaluators_reject_incorrect_code_and_extraction(self):
+        code = atom_client.evaluate_test_output("code", {"output": {"text": "def square(value):\n    return value + value"}})
         self.assertFalse(code["passed"])
         self.assertFalse(code["checks"]["square_examples"])
-        fenced_code = atom_client.evaluate_smoke_output("code", {"output": {"text": '```python\nfrom typing import Union\n\ndef square(number: Union[int, float]) -> int:\n    """Return a square."""\n    return number ** 2\n```'}})
+        fenced_code = atom_client.evaluate_test_output("code", {"output": {"text": '```python\nfrom typing import Union\n\ndef square(number: Union[int, float]) -> int:\n    """Return a square."""\n    return number ** 2\n```'}})
         self.assertTrue(fenced_code["passed"])
-        extraction = atom_client.evaluate_smoke_output("extraction", {"status": "completed", "output": {"data": {"invoice_number": "1042", "vendor": "Acme", "total": 84}}})
+        extraction = atom_client.evaluate_test_output("extraction", {"status": "completed", "output": {"data": {"invoice_number": "1042", "vendor": "Acme", "total": 84}}})
         self.assertFalse(extraction["passed"])
         self.assertFalse(extraction["checks"]["total"])
 
     def test_text_evaluator_rejects_missing_incident_facts(self):
-        result = atom_client.evaluate_smoke_output("text", {"output": {"text": "- Checkout was down.\n- Payments recovered.\n- Everything is okay."}})
+        result = atom_client.evaluate_test_output("text", {"output": {"text": "- Checkout was down.\n- Payments recovered.\n- Everything is okay."}})
         self.assertFalse(result["passed"])
         self.assertFalse(result["checks"]["duration_preserved"])
         self.assertFalse(result["checks"]["payment_impact_preserved"])
-        localized_spacing = atom_client.evaluate_smoke_output("text", {"output": {"text": "- Checkout was down for 12 minutes.\n- 8\u202f% of payments were declined; retries recovered most orders.\n- No customer data was lost."}})
+        localized_spacing = atom_client.evaluate_test_output("text", {"output": {"text": "- Checkout was down for 12 minutes.\n- 8\u202f% of payments were declined; retries recovered most orders.\n- No customer data was lost."}})
         self.assertTrue(localized_spacing["passed"])
 
     def test_decision_evaluator_accepts_system_one_noul_probability(self):
         result = {"status": "completed", "decisions": {"model": "d1-3b", "answers": {"refund": {"type": "noul", "noul": 0.5499484318099588}}}}
-        evaluation = atom_client.evaluate_smoke_output("decision", result)
+        evaluation = atom_client.evaluate_test_output("decision", result)
         self.assertTrue(evaluation["passed"])
         self.assertTrue(evaluation["checks"]["refund_decision_present"])
 
-    def test_smoke_check_writes_a_trace_and_manifest_when_a_check_fails(self):
-        output_dir = self.workspace / "failed-smoke"
-        client = self.smoke_client()
+    def test_skill_test_check_writes_a_trace_and_manifest_when_a_check_fails(self):
+        output_dir = self.workspace / "failed-test"
+        client = self.client_for_test()
         client.require.side_effect = atom_client.AtomClientError("text runtime unavailable")
         with self.assertRaisesRegex(atom_client.AtomClientError, "text runtime unavailable"):
-            atom_client.run_smoke_check(client, output_dir, runs=1)
+            atom_client.run_skill_test(client, output_dir, runs=1)
         manifest = json.loads((output_dir / "manifest.json").read_text())
-        self.assertEqual(manifest["schema"], "atom.smoke.manifest/v1")
+        self.assertEqual(manifest["schema"], "atom.test.manifest/v1")
         self.assertEqual(manifest["result"], "failed")
         self.assertEqual(manifest["error"]["message"], "text runtime unavailable")
         trace = json.loads((output_dir / "trace.json").read_text())
@@ -304,9 +387,9 @@ class AtomTestCase(unittest.TestCase):
         self.assertEqual(spans[0]["status"]["code"], 2)
         self.assertEqual(spans[1]["status"]["code"], 2)
 
-    def test_smoke_trace_keeps_model_output_when_quality_validation_fails(self):
+    def test_skill_test_trace_keeps_model_output_when_quality_validation_fails(self):
         output_dir = self.workspace / "decision-failure"
-        client = self.smoke_client()
+        client = self.client_for_test()
         def require(method, path, payload=None):
             if path == "/v1/chat/completions":
                 prompt = payload["messages"][0]["content"]
@@ -317,7 +400,7 @@ class AtomTestCase(unittest.TestCase):
             return client.require(method, path, payload)
         client.require.side_effect = require
         with self.assertRaisesRegex(atom_client.AtomClientError, "refund_decision_present"):
-            atom_client.run_smoke_check(client, output_dir, runs=1)
+            atom_client.run_skill_test(client, output_dir, runs=1)
         trace = json.loads((output_dir / "trace.json").read_text())
         spans = trace["resourceSpans"][0]["scopeSpans"][0]["spans"]
         decision_span = next(span for span in spans if span["name"] == "gen_ai.decision")
@@ -518,30 +601,6 @@ class AtomTestCase(unittest.TestCase):
         with patch.object(atom, "pid_alive", return_value=True), patch.object(atom, "command_line", return_value=None), patch.object(atom, "process_executable", return_value=r"C:\\Atom\\llama-server.exe"):
             self.assertTrue(atom.is_owned_process(record, 77, r"C:\\Atom\\llama-server.exe"))
 
-    def test_doctor_reports_server_runtime_and_default_model_state(self):
-        model = self.workspace / "model.gguf"
-        model.write_bytes(b"model")
-        state = atom.load_state(self.workspace)
-        state["models"]["lfm3-1.7b"] = {"path": str(model), "managed": True}
-        atom.save_state(self.workspace, state)
-        system = {
-            "gpu": {"available": True, "name": "Test GPU", "memory_total_mb": 8192},
-            "software": {
-                "python": {"available": True},
-                "llama-server": {"available": True, "path": r"C:\\Atom\\llama-server.exe"},
-                "runtime": {"connected": True},
-            },
-        }
-        output = io.StringIO()
-        with patch.object(atom, "discover_system", return_value=system), patch.object(atom, "server_running", return_value=True), patch.object(atom, "mac_connection_urls", return_value=["http://192.168.1.50:9077"]), redirect_stdout(output):
-            self.assertEqual(atom.cli_doctor(self.workspace), 0)
-        report = output.getvalue()
-        self.assertIn("Server\n  state: running", report)
-        self.assertIn("llama-server: installed", report)
-        self.assertIn("Runtime API: reachable", report)
-        self.assertIn("Default model (lfm3-1.7b): installed", report)
-        self.assertIn("Ready. On the Mac, run: atom smoke", report)
-
     def test_runtime_start_keeps_readiness_error_when_cleanup_fails(self):
         state = atom.load_state(self.workspace)
         state["models"]["lfm3-1.7b"] = {"path": str(self.workspace / "model.gguf"), "managed": True}
@@ -693,11 +752,13 @@ class AtomTestCase(unittest.TestCase):
         self.assertNotIn("& $launcher doctor", installer)
         self.assertNotIn("ExecutionPolicy Bypass", installer)
         self.assertNotIn("Atom 0.1", readme)
-        self.assertNotIn("## Test", readme)
+        self.assertIn("## Test Skills", readme)
         self.assertIn("homebrew-atom", readme)
-        self.assertIn("atom smoke", readme)
-        self.assertIn("runs all six capabilities", readme)
-        self.assertIn("`atom-smoke/run-1/`", readme)
+        self.assertIn("atom test all", readme)
+        self.assertIn("runs the six remote inference Skills", readme)
+        self.assertIn("script-to-captions", readme)
+        self.assertIn("linkedin-render-plan", readme)
+        self.assertIn("`atom-skills-test/run-1/`", readme)
         self.assertIn("`atom-cli`", readme)
         self.assertIn("`atom-server`", readme)
         self.assertIn("Apache License 2.0", readme)

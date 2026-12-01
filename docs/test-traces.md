@@ -1,9 +1,9 @@
-# Review smoke results
+# Review test results
 
-`atom smoke` writes a complete record under its output directory. The default directory is `atom-smoke/`.
+`atom test all` writes a record under its output directory. The default directory is `atom-skills-test/`.
 
 ```
-atom-smoke/
+atom-skills-test/
   manifest.json
   trace.json
   run-1/
@@ -15,28 +15,28 @@ atom-smoke/
 
 ## Files
 
-`manifest.json` is the entry point for an automated review. It lists the result, each deterministic check, elapsed time, artifact path, size, SHA-256 digest, and OTLP trace location. Its schema identifier is `atom.smoke.manifest/v1`.
+`manifest.json` is the entry point for an automated review. It lists the result, each deterministic check, elapsed time, artifact path, size, SHA-256 digest, and OTLP trace location. Its schema identifier is `atom.test.manifest/v1`.
 
 Text generation must return three bullets that preserve the incident duration, payment impact, recovery, and data-loss status. Code generation must return valid Python with a typed `square(number)` function, a docstring, and a multiplication or power-by-two expression that computes expected values for positive, zero, negative, and decimal inputs. The checker parses the code and evaluates only that restricted expression. It does not execute generated Python. Decision must return a System One `noul` probability between 0 and 1, and the explicit refund request must score at least 0.5. Extraction must return the expected invoice number, vendor, and total. Image and video checks confirm that Atom wrote files with valid PNG and WebM signatures. They do not score visual content or motion.
 
-The benchmark image workload is a 1024×576 film still at 12 steps. The video workload is a 768×432, 49-frame clip at 16 fps and 20 steps. The prompts describe a climber on a Himalayan ridge, with a camera move, blowing snow, and moving clouds. These are short creative previews, not finished YouTube assets.
+The benchmark image workload is a 1024×576 film still at 12 steps. The video workload uses that run's image as the initial frame for a 768×432, 49-frame clip at 16 fps and 20 steps. The prompts describe a climber on a Himalayan ridge, with a camera move, blowing snow, and moving clouds. These are short creative previews, not finished YouTube assets.
 
-`trace.json` uses OTLP JSON. It has one `atom.smoke` root span and one child span for each inference request. Each child span records the full smoke prompt, the full text response or structured decision and extraction response, the requested model, elapsed time, deterministic validation status, and artifact metadata when it creates media. Image and video bytes stay in their files; the trace records their paths, sizes, and SHA-256 digests. The `atom.validation.checks` attribute contains the check results as JSON.
+`trace.json` uses OTLP JSON. It has one `atom.test` root span and one child span for each inference request. Each child span records the test prompt, the text response or structured decision and extraction response, the requested model, elapsed time, deterministic validation status, and artifact metadata when it creates media. Image and video bytes stay in their files. The trace records their paths, sizes, and SHA-256 digests. The video span also records the input image path, size, format, and SHA-256 digest. The `atom.validation.checks` attribute contains the check results as JSON.
 
 When a runtime returns token usage, the trace preserves the complete usage object in `atom.usage.raw` and records positive token counts in `gen_ai.usage.*`. `atom.usage.source` identifies the reporting endpoint when available. `atom.usage.status` means `reported` when every expected count is positive, `partial` when at least one count is positive but others are zero or missing, `zero_reported` when the runtime returned only zero counts, and `unavailable` when the response had no usage object. A zero count does not mean that Atom sent an empty prompt or received no response. Check `gen_ai.input.messages` and `gen_ai.output.messages` for the actual request and response.
 
-Some runtimes omit token accounting for specific endpoints. Do not estimate cost from missing counts. Use the prompt, response, model, latency, and exact workload to compare local runs with cloud estimates. Apply each provider's current pricing separately. Smoke traces do not include cloud prices or GPU rental rates.
+Some runtimes omit token accounting for specific endpoints. Do not estimate cost from missing counts. Use the prompt, response, model, latency, and exact workload to compare local runs with cloud estimates. Apply each provider's current pricing separately. Test traces do not include cloud prices or GPU rental rates.
 
 Each `run-N/` directory contains the image and video from one complete pass.
 
 ## Review with an agent
 
-Give the agent the smoke directory and ask it to inspect `manifest.json` first. A passing run has all of these properties:
+Give the agent the test directory and ask it to inspect `manifest.json` first. A passing run has all of these properties:
 
 - `result` is `passed`.
 - Every entry in `runs` has six checks: text, code, decision, extraction, image, and video.
 - Every artifact path exists and its SHA-256 digest matches the manifest.
-- The trace has an `atom.smoke` span with status code `1` and six child spans per run, each with status code `1`.
+- The trace has an `atom.test` span with status code `1` and six child spans per run, each with status code `1`.
 - The reported timings match the `atom.elapsed_ms` attributes in the trace.
 
 Treat status code `2`, a missing child span, a missing artifact, or a digest mismatch as a failed validation. Compare the summary timings with earlier runs on the same node to find performance changes.
@@ -45,4 +45,4 @@ These checks measure functional correctness for fixed examples. They do not scor
 
 The trace proves that Atom made each request and wrote the returned file. It does not prove that an image or video matches the prompt. Review `image.png` and `video.webm` when visual quality or motion matters.
 
-Smoke inputs are fixed examples. The trace stores their full prompts and text or structured outputs. Do not use this capture path for production prompts, documents, or model output unless your data policy permits it.
+Test inputs are fixed examples. The trace stores their full prompts and text or structured outputs. Do not use this capture path for production prompts, documents, or model output unless your data policy permits it.

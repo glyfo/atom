@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import ctypes
 import hashlib
 import hmac
@@ -30,9 +31,10 @@ from pathlib import Path
 from typing import Any
 
 SERVER_PACKAGE = "atom-server"
-SERVER_VERSION = "0.4.21"
+SERVER_VERSION = "0.4.22"
 MAX_BODY = 32 * 1024 * 1024
 MAX_MEDIA_RESPONSE = 96 * 1024 * 1024
+MAX_INIT_IMAGE_BYTES = 12 * 1024 * 1024
 RUNTIME_TIMEOUT = 30
 PAIRING_TTL_SECONDS = 600
 PAIRING_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
@@ -40,7 +42,7 @@ DEFAULT_CONFIG = {
     "id": "atom-01", "host": "0.0.0.0", "port": 9077, "default_model": "lfm3-1.7b",
     "runtime": {"type": "llama.cpp", "executable": "auto", "endpoint": "http://127.0.0.1:8080", "managed": False},
     "image": {"default_profile": "z-image-turbo-q4", "endpoint": "http://127.0.0.1:7861", "profiles": {}},
-    "video": {"default_profile": "wan21-t2v-1.3b-q4", "profiles": {}},
+    "video": {"default_profile": "wan21-t2v-1.3b-q4", "image_to_video_profile": "wan21-vace-1.3b-q4km", "profiles": {}},
     "gpu": {"enabled": True, "max_active_runtimes": 1},
     "models": {"agent": "lfm3-1.7b", "code": "lfm3-1.7b", "decision": ["d1-3b"], "extraction": "nuextract-2.0-2b"},
     "deployments": {"runtimes": {}, "models": {}},
@@ -561,10 +563,27 @@ class DeploymentManager:
 
     def deploy_video_stack(self) -> dict[str, Path]:
         video = self.config.get("video", {})
-        profile_id = str(video.get("default_profile", ""))
-        profile = video.get("profiles", {}).get(profile_id)
+        profile_ids = list(dict.fromkeys(filter(None, (
+            str(video.get("default_profile", "")),
+            str(video.get("image_to_video_profile", "")),
+        ))))
+        profiles = {}
+        for profile_id in profile_ids:
+            profiles[profile_id] = self.deploy_video_profile(profile_id)
+        default_profile = str(video.get("default_profile", ""))
+        found = {}
+        for profile_id, components in profiles.items():
+            found[profile_id] = {key: str(value) for key, value in components.items()}
+        state = load_state(self.workspace)
+        state["video_profiles"] = {key: {"id": key, "components": value, "ready": True} for key, value in found.items()}
+        state["video_profile"] = state["video_profiles"].get(default_profile)
+        save_state(self.workspace, state)
+        return profiles.get(default_profile, {})
+
+    def deploy_video_profile(self, profile_id: str) -> dict[str, Path]:
+        profile = self.config.get("video", {}).get("profiles", {}).get(profile_id)
         if not isinstance(profile, dict):
-            raise AtomError("Configured video profile is not registered", 500, "video_registry_error")
+            raise AtomError(f"Configured video profile is not registered: {profile_id}", 500, "video_registry_error")
         found = {}
         log_event("provisioning video profile", profile=profile_id, mode=profile.get("mode"))
         for slot, definition in profile.get("components", {}).items():
@@ -589,9 +608,6 @@ class DeploymentManager:
             log_event("video component verified", component=slot, path=destination.name)
         if set(found) != {"diffusion_model", "t5xxl", "vae"}:
             raise AtomError("Wan video profile requires diffusion_model, t5xxl, and vae", 500, "video_registry_error")
-        state = load_state(self.workspace)
-        state["video_profile"] = {"id": profile_id, "components": {key: str(value) for key, value in found.items()}, "ready": True}
-        save_state(self.workspace, state)
         return found
 
     def _download_image_runtime(self, definition: dict) -> Path:
@@ -865,10 +881,21 @@ class AtomHandler(BaseHTTPRequestHandler):
             elif self.path == "/image/status": self._json(200, image_probe(self.server.config))
             elif self.path == "/video/status":
                 state = load_state(self.server.workspace)
-                video = state.get("video_profile", {})
-                components = video.get("components", {}) if isinstance(video, dict) else {}
-                ready = bool(video.get("ready")) and all(Path(str(path)).is_file() for path in components.values())
-                self._json(200, {"id": video.get("id", self.server.config.get("video", {}).get("default_profile")), "ready": ready})
+                configured = self.server.config.get("video", {})
+                registered = state.get("video_profiles", {}) if isinstance(state.get("video_profiles"), dict) else {}
+                legacy = state.get("video_profile", {}) if isinstance(state.get("video_profile"), dict) else {}
+                def is_ready(profile_id: str) -> bool:
+                    profile_state = registered.get(profile_id)
+                    if not isinstance(profile_state, dict) and legacy.get("id") == profile_id:
+                        profile_state = legacy
+                    components = profile_state.get("components", {}) if isinstance(profile_state, dict) else {}
+                    return bool(profile_state and profile_state.get("ready")) and all(Path(str(path)).is_file() for path in components.values())
+                t2v_id = str(configured.get("default_profile", ""))
+                i2v_id = str(configured.get("image_to_video_profile", ""))
+                self._json(200, {"id": t2v_id, "ready": is_ready(t2v_id), "tasks": {
+                    "text_to_video": "ready" if is_ready(t2v_id) else "blocked",
+                    "image_to_video": "ready" if i2v_id and is_ready(i2v_id) else "blocked",
+                }})
             elif self.path == "/models": self._models()
             elif self.path == "/capabilities": self._capabilities()
             elif self.path == "/v1/models": self._models_openai()
@@ -1093,9 +1120,9 @@ class AtomHandler(BaseHTTPRequestHandler):
             raise AtomError("stable-diffusion.cpp returned no image", 502, "image_response_invalid")
         self._json(200, {"status": "completed", "profile": profile, "data": [{"b64_json": images[0]["b64_json"]}]})
 
-    def _profile_model_files(self, kind: str) -> dict[str, str]:
+    def _profile_model_files(self, kind: str, profile_id: str | None = None) -> dict[str, str]:
         config = self.server.config[kind]
-        profile_id = config["default_profile"]
+        profile_id = profile_id or config["default_profile"]
         profile = config.get("profiles", {}).get(profile_id)
         if not isinstance(profile, dict):
             raise AtomError(f"Configured {kind} profile is not registered", 500, f"{kind}_registry_error")
@@ -1151,19 +1178,42 @@ class AtomHandler(BaseHTTPRequestHandler):
             raise AtomError("video_frames must be 5 to 81 and fps must be 1 to 30")
         if not isinstance(steps, int) or not 1 <= steps <= 50:
             raise AtomError("steps must be between 1 and 50")
-        video_state = load_state(self.server.workspace).get("video_profile", {})
+        init_image = body.get("init_image")
+        if init_image is not None:
+            if not isinstance(init_image, str) or len(init_image) > ((MAX_INIT_IMAGE_BYTES * 4 // 3) + 8):
+                raise AtomError("init_image must be a base64 PNG or JPEG no larger than 12 MB")
+            try:
+                image_bytes = base64.b64decode(init_image, validate=True)
+            except (ValueError, TypeError) as error:
+                raise AtomError("init_image must be valid base64 PNG or JPEG") from error
+            if len(image_bytes) > MAX_INIT_IMAGE_BYTES or not (image_bytes.startswith(b"\x89PNG\r\n\x1a\n") or image_bytes.startswith(b"\xff\xd8\xff")):
+                raise AtomError("init_image must be a PNG or JPEG no larger than 12 MB")
+        video_config = self.server.config.get("video", {})
+        profile_id = str(video_config.get("image_to_video_profile")) if init_image is not None else str(video_config.get("default_profile", ""))
+        video_states = load_state(self.server.workspace).get("video_profiles", {})
+        video_state = video_states.get(profile_id) if isinstance(video_states, dict) else None
+        if not isinstance(video_state, dict):
+            legacy_state = load_state(self.server.workspace).get("video_profile", {})
+            legacy_id = legacy_state.get("id") if isinstance(legacy_state, dict) else None
+            is_default_profile = profile_id == str(video_config.get("default_profile", ""))
+            video_state = legacy_state if isinstance(legacy_state, dict) and legacy_id in (None, profile_id) and is_default_profile else {}
         if not video_state.get("ready"):
-            raise AtomError("Video model is not installed. Run atom start on Windows and check logs/bootstrap.log.", 503, "video_model_unavailable")
-        model_files = self._profile_model_files("video")
-        profile = self.server.config["video"]["default_profile"]
+            task = "Image-to-video" if init_image is not None else "Video"
+            raise AtomError(f"{task} model is not installed. Run atom start on Windows.", 503, "video_model_unavailable")
+        profile = video_config.get("profiles", {}).get(profile_id)
+        if not isinstance(profile, dict):
+            raise AtomError(f"Video profile is not registered: {profile_id}", 500, "video_registry_error")
+        model_files = self._profile_model_files("video", profile_id)
         payload = {
             "prompt": prompt.strip(), "negative_prompt": negative_prompt.strip(),
             "width": width, "height": height, "video_frames": frames, "fps": fps,
             "seed": -1, "output_format": "webm",
             "sample_params": {"scheduler": "discrete", "sample_method": "euler", "sample_steps": steps,
                               "guidance": {"txt_cfg": 6.0, "img_cfg": 5.0, "distilled_guidance": 3.5}},
-            "model": {"recipe": "wan21-t2v", "models": model_files}
+            "model": {"recipe": profile.get("recipe", "wan21-t2v"), "models": model_files}
         }
+        if init_image is not None:
+            payload["init_image"] = init_image
         log_event("video generation requested", profile=profile, frames=frames, resolution=f"{width}x{height}")
         result = self._native_generation("vid_gen", payload)
         media = result.get("result", {})
@@ -1353,55 +1403,6 @@ def cli_status(workspace: Path) -> int:
     return 0
 
 
-def cli_doctor(workspace: Path) -> int:
-    config = load_config(workspace)
-    state = load_state(workspace)
-    system = discover_system(config, workspace)
-    gpu, software = system["gpu"], system["software"]
-    server_is_running = server_running(config)
-    runtime = state.get("runtime_process") if isinstance(state.get("runtime_process"), dict) else None
-    runtime_is_running = bool(runtime and isinstance(runtime.get("pid"), int) and is_owned_process(runtime, runtime["pid"]))
-    default_model = str(config["default_model"])
-    model = state.get("models", {}).get(default_model)
-    model_is_installed = isinstance(model, dict) and Path(str(model.get("path", ""))).is_file()
-    urls = mac_connection_urls(config)
-
-    print(f"Atom server {SERVER_VERSION} doctor\n")
-    print("Server")
-    print(f"  state: {'running' if server_is_running else 'stopped'}")
-    print(f"  listening: http://{config['host']}:{config['port']}")
-    if urls:
-        print(f"  Mac address: {urls[0]}")
-    print("\nRuntime")
-    executable = software["llama-server"].get("path")
-    print(f"  llama-server: {'installed' if executable else 'not installed'}" + (f" ({executable})" if executable else ""))
-    print(f"  managed process: {'running' if runtime_is_running else 'not running'}" + (f" (PID {runtime['pid']})" if runtime_is_running else ""))
-    print(f"  Runtime API: {'reachable' if software['runtime']['connected'] else 'not reachable'}")
-    video_state = state.get("video_profile", {})
-    video_components = video_state.get("components", {}) if isinstance(video_state, dict) else {}
-    video_ready = bool(video_state.get("ready")) and all(Path(str(path)).is_file() for path in video_components.values())
-    print("\nVideo")
-    print(f"  profile: {config.get('video', {}).get('default_profile')}")
-    print(f"  model files: {'ready' if video_ready else 'not installed'}")
-    print("\nModels")
-    print(f"  Default model ({default_model}): {'installed' if model_is_installed else 'not installed'}" + (f" ({model['path']})" if model_is_installed else ""))
-    print(f"  installed models: {sum(1 for value in state.get('models', {}).values() if isinstance(value, dict) and Path(str(value.get('path', ''))).is_file())}")
-    print("\nSystem")
-    print(f"  Python 3.10+: {'ready' if software['python']['available'] else 'missing'}")
-    print(f"  workspace: {workspace}")
-    print(f"  NVIDIA GPU: {gpu['name'] if gpu['available'] else 'not detected'}")
-    print(f"  free disk: {system.get('disk_free_mb', 'unknown')} MB")
-
-    if not server_is_running:
-        next_step = "Start Atom: atom start"
-    elif not executable or not model_is_installed or not software["runtime"]["connected"]:
-        next_step = "Restart services: atom stop; atom start"
-    else:
-        next_step = "Ready. On the Mac, run: atom smoke"
-    print(f"\n{next_step}")
-    return 0
-
-
 def cli_pair(workspace: Path) -> int:
     code, _ = create_pairing(workspace)
     print(f"Pairing code: {code}\nThe code expires in 10 minutes and works once.\nOn the Mac: atom connect")
@@ -1421,16 +1422,16 @@ def cli_version(workspace: Path) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="atom"); parser.add_argument("--version", action="version", version=f"{SERVER_PACKAGE} {SERVER_VERSION}"); parser.add_argument("--workspace", type=Path, default=default_workspace()); parser.add_argument("--marker", help=argparse.SUPPRESS)
-    parser.add_argument("command", metavar="COMMAND", help="doctor, pair, revoke, start, status, stop, or version"); parser.add_argument("identifier", nargs="?"); args = parser.parse_args(argv)
+    parser.add_argument("command", metavar="COMMAND", help="pair, revoke, start, status, stop, or version"); parser.add_argument("identifier", nargs="?"); args = parser.parse_args(argv)
     initialize_workspace(args.workspace)
-    if args.command not in {"doctor", "pair", "revoke", "start", "stop", "status", "version", "__serve", "__prepare"}:
+    if args.command not in {"pair", "revoke", "start", "stop", "status", "version", "__serve", "__prepare"}:
         parser.error(f"unknown command: {args.command}")
     if args.command == "revoke":
         if not args.identifier: parser.error("revoke requires a client name or ID")
         return cli_revoke(args.workspace, args.identifier)
     if args.command == "__serve": return serve(args.workspace, marker=args.marker)
     if args.command == "__prepare": prepare_services(args.workspace); return 0
-    return {"doctor": cli_doctor, "pair": cli_pair, "start": cli_start, "stop": cli_stop, "status": cli_status, "version": cli_version}[args.command](args.workspace)
+    return {"pair": cli_pair, "start": cli_start, "stop": cli_stop, "status": cli_status, "version": cli_version}[args.command](args.workspace)
 
 
 if __name__ == "__main__":

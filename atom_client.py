@@ -10,6 +10,7 @@ import json
 import base64
 import os
 import re
+import shutil
 import socket
 import statistics
 import subprocess
@@ -22,14 +23,17 @@ import uuid
 from pathlib import Path
 from typing import Any, Callable, Optional, Tuple
 
+from motion_image import MotionImageError, render as render_motion_image
+from local_skills import LocalSkillError, inspect_audio, linkedin_render_plan, script_to_captions, validate_video
+
 DEFAULT_PORT = 9077
 DEFAULT_RUNTIME = "llama.cpp"
 DEFAULT_MODEL = "lfm3-1.7b"
 CLIENT_PACKAGE = "atom-cli"
-CLIENT_VERSION = "0.5.25"
+CLIENT_VERSION = "0.5.26"
 READY_TIMEOUT_SECONDS = 7200
 MEDIA_RESPONSE_LIMIT = 96 * 1024 * 1024
-SMOKE_PROFILES = {
+TEST_PROFILES = {
     "quick": {
         "description": "small verification workloads, not a throughput benchmark",
         "image": {"width": 256, "height": 256, "steps": 4},
@@ -41,13 +45,13 @@ SMOKE_PROFILES = {
         "video": {"width": 768, "height": 432, "frames": 49, "fps": 16, "steps": 20},
     },
 }
-SMOKE_IMAGE_PROMPT = (
+TEST_IMAGE_PROMPT = (
     "Create a cinematic 16:9 photorealistic travel-film still. A lone mountaineer in a vivid vermilion jacket stands on the right third of a knife-edge Himalayan ridge, seen from behind, looking toward a vast snow-covered summit. "
     "Jagged ice and wind-carved snow frame the foreground; a short line of prayer flags crosses the middle distance; layered peaks and a sea of clouds recede into atmospheric haze. "
     "Amber sunrise light strikes the summit while the valley stays deep blue. Show crisp ice texture, a clear subject silhouette, strong foreground-to-background depth, natural cinematic color, and open sky in the upper left. "
     "Photorealistic editorial photography. Keep the frame free of writing, letter shapes, numbers, signage, graphics, logos, and watermarks. No extra people."
 )
-SMOKE_VIDEO_PROMPT = (
+TEST_VIDEO_PROMPT = (
     "Opening shot for a cinematic mountain travel film. Begin just behind one climber in a vermilion jacket on a knife-edge Himalayan ridge. "
     "In one continuous shot, the camera glides forward and slightly right, revealing a vast summit above a sea of clouds. The climber takes one deliberate step and steadies against the wind; the jacket and prayer flags flutter, fine snow streams over the ridge, and cloud layers roll from left to right. "
     "Golden sunrise light moves across the distant summit while the foreground remains cool blue. Keep the horizon steady, the climber and mountain shapes coherent, and the motion smooth and visible. "
@@ -211,12 +215,112 @@ def generate_image(client: AtomClient, prompt: str, output: Path, width: int = 1
     return {"result": "saved", "profile": response.get("profile"), "file": str(output), "bytes": len(image_data)}
 
 
-def generate_video(client: AtomClient, prompt: str, output: Path, width: int = 832, height: int = 480, frames: int = 33, fps: int = 16, steps: int = 20, announce: bool = True) -> dict[str, Any]:
+def generate_image_to_motion(image: Path, output: Path, duration: float = 8, preset: str = "cinematic") -> dict[str, Any]:
+    """Animate one supplied image locally on this Mac."""
+    video = output if output.suffix.lower() == ".mp4" else output.with_suffix(".mp4")
+    try:
+        motion = render_motion_image(image, video, preset, duration)
+    except MotionImageError as error:
+        raise AtomClientError(str(error)) from error
+    image_artifact = {"path": str(image), "bytes": image.stat().st_size, "sha256": hashlib.sha256(image.read_bytes()).hexdigest()}
+    video_artifact = {**motion, "bytes": video.stat().st_size, "sha256": hashlib.sha256(video.read_bytes()).hexdigest()}
+    return {"status": "succeeded", "skill": "image-to-motion", "image": image_artifact, "video": video_artifact,
+            "provenance": {"motion_version": "0.1.1"}}
+
+
+def run_prompt_to_motion_test(client: AtomClient, output_dir: Path) -> dict[str, Any]:
+    """Prove the two-Skill prompt-to-image then image-to-motion pipeline."""
+    started = time.monotonic()
+    run_dir = output_dir / "run-1"
+    generated = generate_image(client, TEST_IMAGE_PROMPT, run_dir / "image.png", 1024, 576, 12)
+    result = generate_image_to_motion(Path(generated["file"]), run_dir / "video.mp4")
+    manifest = {
+        "schema": "atom.skill.test/v1",
+        "result": "passed",
+        "pipeline": ["prompt-to-image", "image-to-motion"],
+        "artifacts": {"image": result["image"], "video": result["video"]},
+        "provenance": {"image_skill": "prompt-to-image", "image_profile": generated.get("profile"), **result["provenance"]},
+        "elapsed_ms": round((time.monotonic() - started) * 1000),
+    }
+    output_dir.mkdir(parents=True, exist_ok=True)
+    manifest_path = output_dir / "manifest.json"
+    manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    return {**manifest, "manifest_file": str(manifest_path)}
+
+
+def local_motion_skill_status() -> dict[str, Any]:
+    requirements = {name: bool(shutil.which(name)) for name in ("ffmpeg", "ffprobe")}
+    return {"status": "ready" if all(requirements.values()) else "blocked", "location": "mac", "requirements": requirements}
+
+
+def local_utility_skill_status() -> dict[str, Any]:
+    ffprobe_ready = bool(shutil.which("ffprobe"))
+    return {
+        "script-to-captions": {"status": "ready", "location": "mac"},
+        "linkedin-render-plan": {"status": "ready", "location": "mac"},
+        "audio-inspect": {"status": "ready" if ffprobe_ready else "blocked", "location": "mac", "requirements": {"ffprobe": ffprobe_ready}},
+        "video-validate": {"status": "ready" if ffprobe_ready else "blocked", "location": "mac", "requirements": {"ffprobe": ffprobe_ready}},
+    }
+
+
+def skills_status(client: AtomClient) -> dict[str, Any]:
+    remote = client.require("GET", "/status").get("capabilities", {})
+    video_code, video_response = client.request("GET", "/video/status")
+    if video_code == 404:
+        video = {}
+    elif 200 <= video_code < 300:
+        video = video_response.get("tasks", {})
+    else:
+        message = video_response.get("error", {}).get("message", f"HTTP {video_code}")
+        raise AtomClientError(f"Could not read video readiness: {message}")
+    motion = local_motion_skill_status()
+    image_ready = remote.get("image") == "ready"
+    return {"skills": {
+        "prompt-to-image": {"status": "ready" if image_ready else "blocked", "location": "windows-gpu"},
+        "text-to-video": {"status": remote.get("video", "blocked"), "location": "windows-gpu"},
+        "image-to-video": {"status": video.get("image_to_video", "blocked"), "location": "windows-gpu"},
+        "image-to-motion": motion,
+        **local_utility_skill_status(),
+    }}
+
+
+def status_details(client: AtomClient) -> dict[str, Any]:
+    return {"status": client.require("GET", "/status"), "system": client.require("GET", "/system"), "models": client.require("GET", "/models"), **skills_status(client)}
+
+
+def generate_video(client: AtomClient, prompt: str, output: Path, width: int = 832, height: int = 480, frames: int = 33, fps: int = 16, steps: int = 20, announce: bool = True, input_image: Optional[Path] = None) -> dict[str, Any]:
     if not prompt.strip():
         raise AtomClientError("A video prompt is required")
     if announce:
         print("Generating video. This can take several minutes.", file=sys.stderr)
-    response = client.require("POST", "/video", {"prompt": prompt, "width": width, "height": height, "video_frames": frames, "fps": fps, "steps": steps})
+    request = {"prompt": prompt, "width": width, "height": height, "video_frames": frames, "fps": fps, "steps": steps}
+    input_metadata = None
+    if input_image is not None:
+        if not input_image.is_file():
+            raise AtomClientError(f"Input image does not exist: {input_image}")
+        status, video_status = client.request("GET", "/video/status")
+        if status == 404:
+            raise AtomClientError("Image-to-video requires an updated Atom server. Update the Windows server, then run atom start.")
+        if not 200 <= status < 300:
+            message = video_status.get("error", {}).get("message", f"HTTP {status}")
+            raise AtomClientError(f"Could not check image-to-video readiness: {message}")
+        if video_status.get("tasks", {}).get("image_to_video") != "ready":
+            raise AtomClientError("Image-to-video is not ready. Run atom start on the Windows server.")
+        image_data = input_image.read_bytes()
+        if len(image_data) > 12 * 1024 * 1024:
+            raise AtomClientError("Input image must be no larger than 12 MB")
+        if image_data.startswith(b"\x89PNG\r\n\x1a\n"):
+            mime_type = "image/png"
+        elif image_data.startswith(b"\xff\xd8\xff"):
+            mime_type = "image/jpeg"
+        else:
+            raise AtomClientError("Input image must be a PNG or JPEG")
+        request["init_image"] = base64.b64encode(image_data).decode("ascii")
+        input_metadata = {
+            "path": str(input_image), "bytes": len(image_data),
+            "sha256": hashlib.sha256(image_data).hexdigest(), "mime_type": mime_type,
+        }
+    response = client.require("POST", "/video", request)
     try:
         video_data = base64.b64decode(response["b64_json"], validate=True)
     except (KeyError, TypeError, ValueError) as error:
@@ -226,7 +330,10 @@ def generate_video(client: AtomClient, prompt: str, output: Path, width: int = 8
     output = output if output.suffix.lower() == ".webm" else output.with_suffix(".webm")
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_bytes(video_data)
-    return {"result": "saved", "profile": response.get("profile"), "file": str(output), "bytes": len(video_data), "fps": response.get("fps", fps), "frames": response.get("frame_count", frames)}
+    result = {"result": "saved", "profile": response.get("profile"), "file": str(output), "bytes": len(video_data), "fps": response.get("fps", fps), "frames": response.get("frame_count", frames)}
+    if input_metadata:
+        result["input_image"] = input_metadata
+    return result
 
 
 def generate_text(client: AtomClient, prompt: str, model: str = DEFAULT_MODEL) -> dict[str, Any]:
@@ -277,18 +384,18 @@ def trace_span(trace_id: str, span_id: str, parent_span_id: str, name: str, star
     }
 
 
-def write_smoke_trace(output_dir: Path, trace_id: str, root_span_id: str, started_ns: int, ended_ns: int, profile_name: str, client: AtomClient, spans: list[dict[str, Any]], error: Optional[Exception] = None) -> Path:
+def write_test_trace(output_dir: Path, trace_id: str, root_span_id: str, started_ns: int, ended_ns: int, profile_name: str, client: AtomClient, spans: list[dict[str, Any]], error: Optional[Exception] = None) -> Path:
     base_url = getattr(client, "base_url", "")
     endpoint = urllib.parse.urlparse(base_url if isinstance(base_url, str) else "")
     root_attributes = {
-        "gen_ai.provider.name": "atom", "gen_ai.operation.name": "smoke", "atom.smoke.profile": profile_name,
+        "gen_ai.provider.name": "atom", "gen_ai.operation.name": "skill-test", "atom.test.profile": profile_name,
         "atom.result": "failed" if error else "passed", "server.address": endpoint.hostname or "", "server.port": endpoint.port or 80,
     }
-    root = trace_span(trace_id, root_span_id, "", "atom.smoke", started_ns, ended_ns, root_attributes, error)
+    root = trace_span(trace_id, root_span_id, "", "atom.test", started_ns, ended_ns, root_attributes, error)
     document = {
         "resourceSpans": [{
             "resource": {"attributes": [otlp_attribute("service.name", "atom-cli"), otlp_attribute("service.version", CLIENT_VERSION)]},
-            "scopeSpans": [{"scope": {"name": "atom.smoke", "version": "1.0"}, "spans": [root, *spans]}],
+            "scopeSpans": [{"scope": {"name": "atom.test", "version": "1.0"}, "spans": [root, *spans]}],
         }],
         "atom": {"trace_format": "otlp-json", "trace_id": trace_id, "profile": profile_name},
     }
@@ -305,7 +412,7 @@ def artifact_metadata(path: Path, output_dir: Path) -> dict[str, Any]:
     }
 
 
-def write_smoke_manifest(output_dir: Path, report: dict[str, Any]) -> Path:
+def write_test_manifest(output_dir: Path, report: dict[str, Any]) -> Path:
     runs = []
     for iteration in report["iterations"]:
         run_number = iteration["run"]
@@ -320,7 +427,7 @@ def write_smoke_manifest(output_dir: Path, report: dict[str, Any]) -> Path:
             },
         })
     document = {
-        "schema": "atom.smoke.manifest/v1",
+        "schema": "atom.test.manifest/v1",
         "result": report["result"],
         "profile": report["profile"],
         "runs": runs,
@@ -334,9 +441,9 @@ def write_smoke_manifest(output_dir: Path, report: dict[str, Any]) -> Path:
     return path
 
 
-def write_smoke_failure_manifest(output_dir: Path, profile_name: str, trace_id: str, error: Exception) -> Path:
+def write_test_failure_manifest(output_dir: Path, profile_name: str, trace_id: str, error: Exception) -> Path:
     document = {
-        "schema": "atom.smoke.manifest/v1",
+        "schema": "atom.test.manifest/v1",
         "result": "failed",
         "profile": profile_name,
         "runs": [],
@@ -393,6 +500,12 @@ def artifact_trace_attributes(result: dict[str, Any]) -> dict[str, Any]:
         attributes["atom.usage.status"] = "unavailable"
     if isinstance(result.get("model"), str): attributes["gen_ai.response.model"] = result["model"]
     if isinstance(result.get("profile"), str): attributes["gen_ai.response.model"] = result["profile"]
+    input_image = result.get("input_image") if isinstance(result.get("input_image"), dict) else None
+    if input_image:
+        attributes["atom.video.input_image.path"] = input_image.get("path", "")
+        attributes["atom.video.input_image.bytes"] = input_image.get("bytes", 0)
+        attributes["atom.video.input_image.sha256"] = input_image.get("sha256", "")
+        attributes["atom.video.input_image.mime_type"] = input_image.get("mime_type", "")
     file_name = result.get("file")
     if isinstance(file_name, str):
         artifact = Path(file_name)
@@ -403,7 +516,7 @@ def artifact_trace_attributes(result: dict[str, Any]) -> dict[str, Any]:
     return attributes
 
 
-def evaluate_smoke_output(capability: str, result: dict[str, Any]) -> dict[str, Any]:
+def evaluate_test_output(capability: str, result: dict[str, Any]) -> dict[str, Any]:
     """Apply deterministic contract checks; this does not score subjective quality."""
     checks: dict[str, Any] = {}
     if capability in ("text", "code"):
@@ -481,12 +594,12 @@ def format_elapsed_ms(elapsed_ms: int | float) -> str:
     return f"{minutes} min {seconds:02d} s"
 
 
-def run_smoke_check(client: AtomClient, output_dir: Path, runs: int = 3, progress: Optional[Callable[[str], None]] = None, profile_name: str = "quick") -> dict[str, Any]:
+def run_skill_test(client: AtomClient, output_dir: Path, runs: int = 3, progress: Optional[Callable[[str], None]] = None, profile_name: str = "quick") -> dict[str, Any]:
     if not 1 <= runs <= 10:
-        raise AtomClientError("Smoke runs must be between 1 and 10")
-    profile = SMOKE_PROFILES.get(profile_name)
+        raise AtomClientError("Skill test runs must be between 1 and 10")
+    profile = TEST_PROFILES.get(profile_name)
     if not profile:
-        raise AtomClientError("Smoke profile must be quick or benchmark")
+        raise AtomClientError("Skill test profile must be quick or benchmark")
     started = time.monotonic()
     started_ns = time.time_ns()
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -514,8 +627,8 @@ def run_smoke_check(client: AtomClient, output_dir: Path, runs: int = 3, progres
                 if isinstance(result.get("model"), str):
                     failure_attributes["gen_ai.response.model"] = result["model"]
             spans.append(trace_span(trace_id, uuid.uuid4().hex[:16], root_span_id, f"gen_ai.{capability}", started_operation_ns, ended_operation_ns, failure_attributes, error))
-            write_smoke_trace(output_dir, trace_id, root_span_id, started_ns, ended_operation_ns, profile_name, client, spans, error)
-            write_smoke_failure_manifest(output_dir, profile_name, trace_id, error)
+            write_test_trace(output_dir, trace_id, root_span_id, started_ns, ended_operation_ns, profile_name, client, spans, error)
+            write_test_failure_manifest(output_dir, profile_name, trace_id, error)
             raise
         ended_operation_ns = time.time_ns()
         elapsed_ms = round((time.monotonic() - operation_started) * 1000)
@@ -530,7 +643,7 @@ def run_smoke_check(client: AtomClient, output_dir: Path, runs: int = 3, progres
         if progress:
             progress(f"Run {number}/{runs}")
         text_prompt = "Summarize this incident in three concise bullet points: the checkout service failed for 12 minutes, 8% of payments were declined, retries recovered most orders, and no customer data was lost. Include the duration, payment impact, recovery, and data status."
-        text_result, elapsed_ms, evaluation = measure("chat", lambda: generate_text(client, text_prompt), {"gen_ai.operation.name": "chat", "gen_ai.request.model": DEFAULT_MODEL, "gen_ai.input.messages": text_prompt, "atom.smoke.run": number}, lambda result: evaluate_smoke_output("text", result))
+        text_result, elapsed_ms, evaluation = measure("chat", lambda: generate_text(client, text_prompt), {"gen_ai.operation.name": "chat", "gen_ai.request.model": DEFAULT_MODEL, "gen_ai.input.messages": text_prompt, "atom.test.run": number}, lambda result: evaluate_test_output("text", result))
         text = text_result.get("output", {}).get("text")
         if not isinstance(text, str) or not text.strip():
             raise AtomClientError("Text check returned no output")
@@ -539,7 +652,7 @@ def run_smoke_check(client: AtomClient, output_dir: Path, runs: int = 3, progres
             progress(f"  Text generation passed  {format_elapsed_ms(elapsed_ms)}")
 
         code_prompt = "Return only Python code. Define square(number) for integers and floats. It must return number * number, include a type hint and a short docstring, and handle negative values correctly."
-        code, elapsed_ms, evaluation = measure("chat", lambda: generate_code(client, code_prompt), {"gen_ai.operation.name": "chat", "gen_ai.request.model": DEFAULT_MODEL, "gen_ai.input.messages": code_prompt, "atom.smoke.run": number}, lambda result: evaluate_smoke_output("code", result))
+        code, elapsed_ms, evaluation = measure("chat", lambda: generate_code(client, code_prompt), {"gen_ai.operation.name": "chat", "gen_ai.request.model": DEFAULT_MODEL, "gen_ai.input.messages": code_prompt, "atom.test.run": number}, lambda result: evaluate_test_output("code", result))
         code_text = code.get("output", {}).get("text")
         checks["code"] = {"elapsed_ms": elapsed_ms, **evaluation}
         if progress:
@@ -550,8 +663,8 @@ def run_smoke_check(client: AtomClient, output_dir: Path, runs: int = 3, progres
         decision, elapsed_ms, evaluation = measure(
             "decision",
             lambda: decide(client, decision_state, decision_questions),
-            {"gen_ai.operation.name": "decision", "gen_ai.request.model": "d1-3b", "gen_ai.input.messages": json.dumps({"state": decision_state, "questions": decision_questions}, ensure_ascii=False, sort_keys=True), "atom.smoke.run": number},
-            lambda result: evaluate_smoke_output("decision", result),
+            {"gen_ai.operation.name": "decision", "gen_ai.request.model": "d1-3b", "gen_ai.input.messages": json.dumps({"state": decision_state, "questions": decision_questions}, ensure_ascii=False, sort_keys=True), "atom.test.run": number},
+            lambda result: evaluate_test_output("decision", result),
         )
         checks["decision"] = {"elapsed_ms": elapsed_ms, **evaluation}
         if progress:
@@ -559,13 +672,13 @@ def run_smoke_check(client: AtomClient, output_dir: Path, runs: int = 3, progres
 
         extraction_document = "Invoice 1042 from Acme, total $85.00."
         extraction_template = {"invoice_number": "string", "vendor": "string", "total": "number"}
-        extraction, elapsed_ms, evaluation = measure("extract", lambda: extract(client, extraction_document, extraction_template), {"gen_ai.operation.name": "extract", "gen_ai.request.model": "nuextract-2.0-2b", "gen_ai.input.messages": json.dumps({"document": extraction_document, "template": extraction_template}, ensure_ascii=False, sort_keys=True), "atom.smoke.run": number}, lambda result: evaluate_smoke_output("extraction", result))
+        extraction, elapsed_ms, evaluation = measure("extract", lambda: extract(client, extraction_document, extraction_template), {"gen_ai.operation.name": "extract", "gen_ai.request.model": "nuextract-2.0-2b", "gen_ai.input.messages": json.dumps({"document": extraction_document, "template": extraction_template}, ensure_ascii=False, sort_keys=True), "atom.test.run": number}, lambda result: evaluate_test_output("extraction", result))
         checks["extraction"] = {"elapsed_ms": elapsed_ms, **evaluation}
         if progress:
             progress(f"  Extraction      passed  {format_elapsed_ms(elapsed_ms)}")
 
         image_workload = profile["image"]
-        _, elapsed_ms, evaluation = measure("generate_image", lambda: generate_image(client, SMOKE_IMAGE_PROMPT, run_dir / "image.png", image_workload["width"], image_workload["height"], image_workload["steps"]), {"gen_ai.operation.name": "generate_image", "gen_ai.input.messages": SMOKE_IMAGE_PROMPT, "gen_ai.output.type": "image", "atom.smoke.run": number, "atom.image.width": image_workload["width"], "atom.image.height": image_workload["height"], "atom.sample.steps": image_workload["steps"]}, lambda result: evaluate_smoke_output("image", result))
+        _, elapsed_ms, evaluation = measure("generate_image", lambda: generate_image(client, TEST_IMAGE_PROMPT, run_dir / "image.png", image_workload["width"], image_workload["height"], image_workload["steps"]), {"gen_ai.operation.name": "generate_image", "gen_ai.input.messages": TEST_IMAGE_PROMPT, "gen_ai.output.type": "image", "atom.test.run": number, "atom.image.width": image_workload["width"], "atom.image.height": image_workload["height"], "atom.sample.steps": image_workload["steps"]}, lambda result: evaluate_test_output("image", result))
         checks["image"] = {"elapsed_ms": elapsed_ms, **evaluation}
         if progress:
             progress(f"  Image           passed  {format_elapsed_ms(elapsed_ms)}")
@@ -576,7 +689,9 @@ def run_smoke_check(client: AtomClient, output_dir: Path, runs: int = 3, progres
             else:
                 progress(f"  Video           running. Estimated time: {format_elapsed_ms(previous_video_elapsed_ms)}")
         video_workload = profile["video"]
-        _, video_elapsed_ms, evaluation = measure("generate_video", lambda: generate_video(client, SMOKE_VIDEO_PROMPT, run_dir / "video.webm", video_workload["width"], video_workload["height"], video_workload["frames"], video_workload["fps"], video_workload["steps"], announce=False), {"gen_ai.operation.name": "generate_video", "gen_ai.input.messages": SMOKE_VIDEO_PROMPT, "gen_ai.output.type": "video", "atom.smoke.run": number, "atom.video.width": video_workload["width"], "atom.video.height": video_workload["height"], "atom.video.frames": video_workload["frames"], "atom.video.fps": video_workload["fps"], "atom.sample.steps": video_workload["steps"]}, lambda result: evaluate_smoke_output("video", result))
+        use_image_conditioning = profile_name == "benchmark"
+        input_image_path = run_dir / "image.png" if use_image_conditioning else None
+        _, video_elapsed_ms, evaluation = measure("generate_video", lambda: generate_video(client, TEST_VIDEO_PROMPT, run_dir / "video.webm", video_workload["width"], video_workload["height"], video_workload["frames"], video_workload["fps"], video_workload["steps"], announce=False, input_image=input_image_path), {"gen_ai.operation.name": "generate_video", "gen_ai.input.messages": TEST_VIDEO_PROMPT, "gen_ai.output.type": "video", "atom.video.conditioning": "image" if use_image_conditioning else "text", "atom.test.run": number, "atom.video.width": video_workload["width"], "atom.video.height": video_workload["height"], "atom.video.frames": video_workload["frames"], "atom.video.fps": video_workload["fps"], "atom.sample.steps": video_workload["steps"]}, lambda result: evaluate_test_output("video", result))
         checks["video"] = {"elapsed_ms": video_elapsed_ms, **evaluation}
         if progress:
             progress(f"  Video           passed  {format_elapsed_ms(video_elapsed_ms)}")
@@ -593,17 +708,17 @@ def run_smoke_check(client: AtomClient, output_dir: Path, runs: int = 3, progres
     workloads = {
             "text": "incident summary preserves 4 facts in 3 bullets", "code": "Python function parsed and tested on 4, 0, -3, and 2.5", "decision": "System One noul probability returned", "extraction": "invoice fields match expected values",
         "image": f"Himalayan expedition film still, {image_workload['width']}x{image_workload['height']}, {image_workload['steps']} steps",
-        "video": f"climber, camera move, blowing snow, and moving clouds; {video_workload['width']}x{video_workload['height']}, {video_workload['frames']} frames at {video_workload['fps']} fps, {video_workload['steps']} steps",
+        "video": f"climber, camera move, blowing snow, and moving clouds; {'image-conditioned, ' if profile_name == 'benchmark' else ''}{video_workload['width']}x{video_workload['height']}, {video_workload['frames']} frames at {video_workload['fps']} fps, {video_workload['steps']} steps",
     }
     ended_ns = time.time_ns()
-    trace_path = write_smoke_trace(output_dir, trace_id, root_span_id, started_ns, ended_ns, profile_name, client, spans)
+    trace_path = write_test_trace(output_dir, trace_id, root_span_id, started_ns, ended_ns, profile_name, client, spans)
     report = {"result": "passed", "profile": profile_name, "profile_description": profile["description"], "workloads": workloads, "runs": runs, "output_dir": str(output_dir), "trace_file": str(trace_path), "trace_id": trace_id, "total_elapsed_ms": round((time.monotonic() - started) * 1000), "summary": summary, "iterations": iterations}
-    manifest_path = write_smoke_manifest(output_dir, report)
+    manifest_path = write_test_manifest(output_dir, report)
     report["manifest_file"] = str(manifest_path)
     return report
 
 
-def smoke_summary(report: dict[str, Any]) -> str:
+def skill_test_summary(report: dict[str, Any]) -> str:
     labels = {"text": "Text generation", "code": "Code generation", "decision": "Decision", "extraction": "Extraction", "image": "Image", "video": "Video"}
     title = "Inference benchmark passed" if report["profile"] == "benchmark" else "Inference validation passed"
     lines = ["", title, f"Profile: {report['profile']} ({report['profile_description']}).", f"Completed {report['runs']} runs in {format_elapsed_ms(report['total_elapsed_ms'])}.", ""]
@@ -646,11 +761,41 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser.add_argument("--version", action="version", version=f"{CLIENT_PACKAGE} {CLIENT_VERSION}")
     sub = parser.add_subparsers(dest="command", required=True)
     connect = sub.add_parser("connect"); connect.add_argument("name", nargs="?"); connect.add_argument("--url"); connect.add_argument("--host"); connect.add_argument("--port", type=int, default=DEFAULT_PORT); connect.add_argument("--code")
-    status = sub.add_parser("status"); status.add_argument("name", nargs="?")
+    status = sub.add_parser("status"); status.add_argument("name", nargs="?"); status.add_argument("--details", action="store_true")
+    skills = sub.add_parser("skill", help="List or execute an Atom Skill"); skills.add_argument("--name")
+    skills_sub = skills.add_subparsers(dest="skill_command")
+    skills_sub.add_parser("list", help="Show Skills and where they run")
+    skill_prompt = skills_sub.add_parser("prompt-to-image", help="Generate an image on the Windows GPU node")
+    skill_prompt.add_argument("--prompt", required=True)
+    skill_prompt.add_argument("--output", type=Path, default=Path("atom-image.png"))
+    skill_prompt.add_argument("--width", type=int, default=1024)
+    skill_prompt.add_argument("--height", type=int, default=576)
+    skill_prompt.add_argument("--steps", type=int, default=12)
+    skill_motion = skills_sub.add_parser("image-to-motion", help="Animate an existing image locally on this Mac")
+    skill_motion.add_argument("--input", required=True, type=Path)
+    skill_motion.add_argument("--output", type=Path, default=Path("atom-motion.mp4"))
+    skill_motion.add_argument("--duration", type=float, default=8)
+    skill_motion.add_argument("--preset", choices=("cinematic", "gentle", "static"), default="cinematic")
+    for name, help_text in (
+        ("script-to-captions", "Write an SRT file from timed cue JSON"),
+        ("linkedin-render-plan", "Create a vertical render plan from scene JSON"),
+    ):
+        item = skills_sub.add_parser(name, help=help_text)
+        item.add_argument("--input", required=True, type=Path)
+        item.add_argument("--output", required=True, type=Path)
+    audio_inspect = skills_sub.add_parser("audio-inspect", help="Inspect a local audio file")
+    audio_inspect.add_argument("--input", required=True, type=Path)
+    video_validate = skills_sub.add_parser("video-validate", help="Validate a local MP4 video file")
+    video_validate.add_argument("--input", required=True, type=Path)
+    test = sub.add_parser("test", help="Validate one Atom Skill or a Skill sequence")
+    test.add_argument("target", choices=("all", "prompt-to-motion"))
+    test.add_argument("--name")
+    test.add_argument("--output-dir", type=Path, default=Path("atom-skills-test"))
+    test.add_argument("--runs", type=int, default=1)
+    test.add_argument("--profile", choices=tuple(TEST_PROFILES), default="quick")
     logs = sub.add_parser("logs", help="Fetch diagnostic logs from the Windows node"); logs.add_argument("name", nargs="?")
-    smoke = sub.add_parser("smoke", help="Validate inference capabilities or benchmark representative workloads"); smoke.add_argument("--name"); smoke.add_argument("--output-dir", type=Path, default=Path("atom-smoke")); smoke.add_argument("--runs", type=int, default=3); smoke.add_argument("--profile", choices=tuple(SMOKE_PROFILES), default="quick")
     image = sub.add_parser("image"); image.add_argument("prompt"); image.add_argument("--name"); image.add_argument("--output", type=Path, default=Path("atom-image.png")); image.add_argument("--width", type=int, default=1024); image.add_argument("--height", type=int, default=1024); image.add_argument("--steps", type=int, default=8)
-    video = sub.add_parser("video"); video.add_argument("prompt"); video.add_argument("--name"); video.add_argument("--output", type=Path, default=Path("atom-video.webm")); video.add_argument("--width", type=int, default=832); video.add_argument("--height", type=int, default=480); video.add_argument("--frames", type=int, default=33); video.add_argument("--fps", type=int, default=16); video.add_argument("--steps", type=int, default=20)
+    video = sub.add_parser("video"); video.add_argument("prompt"); video.add_argument("--name"); video.add_argument("--input-image", type=Path, help="Condition video generation on a PNG or JPEG image"); video.add_argument("--output", type=Path, default=Path("atom-video.webm")); video.add_argument("--width", type=int, default=832); video.add_argument("--height", type=int, default=480); video.add_argument("--frames", type=int, default=33); video.add_argument("--fps", type=int, default=16); video.add_argument("--steps", type=int, default=20)
     text = sub.add_parser("text"); text.add_argument("prompt"); text.add_argument("--name"); text.add_argument("--model", default=DEFAULT_MODEL)
     code = sub.add_parser("code"); code.add_argument("prompt"); code.add_argument("--name"); code.add_argument("--model", default=DEFAULT_MODEL)
     decision = sub.add_parser("decide"); decision.add_argument("state"); decision.add_argument("--questions", required=True, help="JSON object with System One typed questions"); decision.add_argument("--model", default="d1-3b"); decision.add_argument("--name")
@@ -665,23 +810,44 @@ def main(argv: Optional[list[str]] = None) -> int:
             token = pair_node(url, name, code)
             client = AtomClient(url, token); client.require("GET", "/health")
             keychain_store(name, token); connections = load_connections(); connections["nodes"][name] = {"url": url.rstrip("/")}; connections["default"] = name; save_connections(connections)
-            print(f"Connected to Atom server at {url.rstrip('/')}.\nValidate inference capacity: atom smoke")
+            print(f"Connected to Atom server at {url.rstrip('/')}.\nTest Atom Skills: atom test all")
             return 0
         elif args.command == "version":
             print(f"{CLIENT_PACKAGE} {CLIENT_VERSION}"); return 0
+        elif args.command == "skill" and args.skill_command == "image-to-motion":
+            output = generate_image_to_motion(args.input, args.output, args.duration, args.preset)
+        elif args.command == "skill" and args.skill_command in ("script-to-captions", "linkedin-render-plan", "audio-inspect", "video-validate"):
+            try:
+                if args.skill_command == "script-to-captions":
+                    output = script_to_captions(args.input, args.output)
+                elif args.skill_command == "linkedin-render-plan":
+                    output = linkedin_render_plan(args.input, args.output)
+                elif args.skill_command == "audio-inspect":
+                    output = inspect_audio(args.input)
+                else:
+                    output = validate_video(args.input)
+            except LocalSkillError as error:
+                raise AtomClientError(str(error)) from error
         else:
             client = client_for(args.name)
-            if args.command == "status": output = client.require("GET", "/status")
-            elif args.command == "logs": output = client.require("GET", "/logs")
-            elif args.command == "smoke":
-                wait_until_ready(client, on_wait=print)
-                if args.profile == "benchmark":
-                    print(f"Benchmarking representative inference workloads with {args.runs} runs. This can take several minutes.")
+            if args.command == "status": output = status_details(client) if args.details else client.require("GET", "/status")
+            elif args.command == "skill":
+                if args.skill_command in (None, "list"):
+                    output = skills_status(client)
                 else:
-                    print(f"Validating inference capabilities with {args.runs} quick runs.")
-                output = run_smoke_check(client, args.output_dir, args.runs, progress=print, profile_name=args.profile)
+                    output = generate_image(client, args.prompt, args.output, args.width, args.height, args.steps)
+            elif args.command == "test":
+                wait_until_ready(client, on_wait=print)
+                if args.target == "prompt-to-motion":
+                    if args.runs != 1: raise AtomClientError("prompt-to-motion test uses exactly one run")
+                    print("Testing prompt-to-image and image-to-motion.")
+                    output = run_prompt_to_motion_test(client, args.output_dir)
+                else:
+                    print(f"Testing all Atom Skills with {args.runs} {args.profile} runs.")
+                    output = run_skill_test(client, args.output_dir, args.runs, progress=print, profile_name=args.profile)
+            elif args.command == "logs": output = client.require("GET", "/logs")
             elif args.command == "image": output = generate_image(client, args.prompt, args.output, args.width, args.height, args.steps)
-            elif args.command == "video": output = generate_video(client, args.prompt, args.output, args.width, args.height, args.frames, args.fps, args.steps)
+            elif args.command == "video": output = generate_video(client, args.prompt, args.output, args.width, args.height, args.frames, args.fps, args.steps, input_image=args.input_image)
             elif args.command == "text": output = generate_text(client, args.prompt, args.model)
             elif args.command == "code": output = generate_code(client, args.prompt, args.model)
             elif args.command == "decide":
@@ -695,8 +861,8 @@ def main(argv: Optional[list[str]] = None) -> int:
                 if not isinstance(template, dict): raise AtomClientError("--template must be a JSON object")
                 output = extract(client, args.document, template)
             else: parser.error(f"unknown command: {args.command}")
-        if args.command == "smoke":
-            print(smoke_summary(output))
+        if args.command == "test":
+            print(json.dumps(output, indent=2) if args.target == "prompt-to-motion" else skill_test_summary(output))
         else:
             print(json.dumps(output, indent=2))
         return 0
