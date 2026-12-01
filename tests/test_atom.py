@@ -143,7 +143,7 @@ class AtomTestCase(unittest.TestCase):
 
         def require(method, path, payload=None):
             if path == "/status":
-                return {"server": {"version": "0.4.23"}, "capabilities": {name: "ready" for name in ("text", "code", "decision", "extraction", "image", "text_to_video", "image_to_video")}}
+                return {"server": {"version": "0.4.24"}, "capabilities": {name: "ready" for name in ("text", "code", "decision", "extraction", "image", "text_to_video", "image_to_video")}}
             if path == "/v1/chat/completions":
                 prompt = payload["messages"][0]["content"]
                 content = ("- Checkout was unavailable for 12 minutes.\n- 8% of payments were declined; retries recovered most orders.\n- No customer data was lost." if prompt.startswith("Summarize this incident") else 'from typing import Union\n\ndef square(number: Union[int, float]) -> int:\n    """Return the square of number."""\n    return number ** 2')
@@ -369,7 +369,7 @@ class AtomTestCase(unittest.TestCase):
         client = self.client_for_test()
         client.require.side_effect = lambda method, path, payload=None: {"server": {"version": "0.4.21"}, "capabilities": {}} if path == "/status" else self.fail(f"Unexpected inference request: {path}")
         output_dir = self.workspace / "old-server"
-        with self.assertRaisesRegex(atom_client.AtomClientError, "Reinstall server 0.4.23"):
+        with self.assertRaisesRegex(atom_client.AtomClientError, "Reinstall server 0.4.24"):
             atom_client.run_skill_test(client, output_dir, runs=1)
         self.assertFalse(any(call.args[1] in ("/image", "/video", "/decide", "/extract") for call in client.require.call_args_list))
         manifest = json.loads((output_dir / "manifest.json").read_text())
@@ -394,6 +394,16 @@ class AtomTestCase(unittest.TestCase):
         self.assertFalse(result["checks"]["payment_impact_preserved"])
         localized_spacing = atom_client.evaluate_test_output("text", {"output": {"text": "- Checkout was down for 12 minutes.\n- 8\u202f% of payments were declined; retries recovered most orders.\n- No customer data was lost."}})
         self.assertTrue(localized_spacing["passed"])
+        restored_orders = atom_client.evaluate_test_output("text", {"output": {"text": "- Checkout was down for 12 minutes.\n- 8% of payments failed.\n- Retries restored most orders; no customer data was lost."}})
+        self.assertTrue(restored_orders["passed"])
+
+    def test_newsletter_drafting_disables_lfm_thinking_and_sets_output_budget(self):
+        client = Mock()
+        client.require.return_value = {"choices": [{"message": {"content": "{}"}}], "usage": {}}
+        atom_client.generate_text(client, "Draft storyboard", max_tokens=2048, chat_template_kwargs={"enable_thinking": False})
+        payload = client.require.call_args.args[2]
+        self.assertEqual(payload["max_tokens"], 2048)
+        self.assertEqual(payload["chat_template_kwargs"], {"enable_thinking": False})
 
     def test_decision_evaluator_accepts_system_one_noul_probability(self):
         result = {"status": "completed", "decisions": {"model": "d1-3b", "answers": {"refund": {"type": "noul", "noul": 0.5499484318099588}}}}
@@ -406,7 +416,7 @@ class AtomTestCase(unittest.TestCase):
         client = self.client_for_test()
         def fail_inference(method, path, payload=None):
             if path == "/status":
-                return {"server": {"version": "0.4.23"}, "capabilities": {name: "ready" for name in ("text", "code", "decision", "extraction", "image", "text_to_video", "image_to_video")}}
+                return {"server": {"version": "0.4.24"}, "capabilities": {name: "ready" for name in ("text", "code", "decision", "extraction", "image", "text_to_video", "image_to_video")}}
             raise atom_client.AtomClientError("text runtime unavailable")
         client.require.side_effect = fail_inference
         with self.assertRaisesRegex(atom_client.AtomClientError, "text runtime unavailable"):
@@ -425,7 +435,7 @@ class AtomTestCase(unittest.TestCase):
         client = self.client_for_test()
         def require(method, path, payload=None):
             if path == "/status":
-                return {"server": {"version": "0.4.23"}, "capabilities": {name: "ready" for name in ("text", "code", "decision", "extraction", "image", "text_to_video", "image_to_video")}}
+                return {"server": {"version": "0.4.24"}, "capabilities": {name: "ready" for name in ("text", "code", "decision", "extraction", "image", "text_to_video", "image_to_video")}}
             if path == "/v1/chat/completions":
                 prompt = payload["messages"][0]["content"]
                 content = ("- Checkout was unavailable for 12 minutes.\n- 8% of payments were declined; retries recovered most orders.\n- No customer data was lost." if prompt.startswith("Summarize this incident") else 'def square(number: int | float) -> int | float:\n    """Return the square of a number."""\n    return number * number')
@@ -528,10 +538,14 @@ class AtomTestCase(unittest.TestCase):
 
     def test_openai_chat_forwards_runtime_token_usage(self):
         response = {"choices": [{"message": {"content": "Hello"}}], "usage": {"prompt_tokens": 7, "completion_tokens": 2, "total_tokens": 9}}
-        with patch.object(atom.AtomHandler, "_load_registered_model"), patch.object(atom, "runtime_request", return_value=(200, response)):
-            status, body = self.request("POST", "/v1/chat/completions", json.dumps({"model": "lfm3-1.7b", "messages": [{"role": "user", "content": "Say hello"}]}))
+        with patch.object(atom.AtomHandler, "_load_registered_model"), patch.object(atom, "runtime_request", return_value=(200, response)) as request:
+            status, body = self.request("POST", "/v1/chat/completions", json.dumps({"model": "lfm3-1.7b", "messages": [{"role": "system", "content": "Answer briefly."}, {"role": "user", "content": "Say hello"}], "max_tokens": 256, "chat_template_kwargs": {"enable_thinking": False}}))
         self.assertEqual(status, 200)
         self.assertEqual(body["usage"], {**response["usage"], "source": "llama.cpp.usage"})
+        forwarded = request.call_args.args[3]
+        self.assertEqual(forwarded["messages"][0]["role"], "system")
+        self.assertEqual(forwarded["chat_template_kwargs"], {"enable_thinking": False})
+        self.assertEqual(forwarded["max_tokens"], 256)
 
     def test_decision_and_extraction_forward_runtime_token_usage(self):
         decision_runtime = {"answers": {"refund": {"type": "noul", "noul": 0.8}}, "usage": {"input_tokens": 6, "output_tokens": 0}}
@@ -558,7 +572,7 @@ class AtomTestCase(unittest.TestCase):
         state["video_profiles"] = {"wan21-vace-1.3b-q4km": {"ready": True, "components": {}}}
         atom.save_state(self.workspace, state)
         generated = {"result": {"b64_json": "encoded-video", "mime_type": "video/webm", "fps": 16, "frame_count": 49}}
-        with patch.object(atom.AtomHandler, "_profile_model_files", return_value={"diffusion_model": "wan/model.gguf"}), patch.object(atom.AtomHandler, "_native_generation", return_value=generated) as generate:
+        with patch.object(atom, "image_model_catalog_paths", return_value=set()), patch.object(atom, "video_profile_catalogued", return_value=True), patch.object(atom.AtomHandler, "_profile_model_files", return_value={"diffusion_model": "wan/model.gguf"}), patch.object(atom.AtomHandler, "_native_generation", return_value=generated) as generate:
             status, body = self.request("POST", "/video", json.dumps({"prompt": "A climber crosses a windy ridge.", "width": 768, "height": 432, "video_frames": 49, "fps": 16, "steps": 20}))
         self.assertEqual(status, 200)
         self.assertEqual(body["frame_count"], 49)
@@ -572,7 +586,7 @@ class AtomTestCase(unittest.TestCase):
         atom.save_state(self.workspace, state)
         image = atom_client.base64.b64encode(b"\x89PNG\r\n\x1a\n" + b"x" * 8).decode("ascii")
         generated = {"result": {"b64_json": "encoded-video", "mime_type": "video/webm", "fps": 16, "frame_count": 49}}
-        with patch.object(atom.AtomHandler, "_profile_model_files", return_value={"diffusion_model": "vace/model.gguf"}), patch.object(atom.AtomHandler, "_native_generation", return_value=generated) as generate:
+        with patch.object(atom, "image_model_catalog_paths", return_value=set()), patch.object(atom, "video_profile_catalogued", return_value=True), patch.object(atom.AtomHandler, "_profile_model_files", return_value={"diffusion_model": "vace/model.gguf"}), patch.object(atom.AtomHandler, "_native_generation", return_value=generated) as generate:
             status, body = self.request("POST", "/video", json.dumps({"prompt": "A mountaineer walks into the wind.", "init_image": image, "width": 768, "height": 432, "video_frames": 49, "fps": 16, "steps": 20}))
         self.assertEqual(status, 200)
         self.assertEqual(body["profile"], "wan21-vace-1.3b-q4km")
@@ -590,12 +604,12 @@ class AtomTestCase(unittest.TestCase):
             "wan21-vace-1.3b-q4km": {"ready": True, "components": {"model": str(self.workspace / "missing.gguf")}},
         }
         atom.save_state(self.workspace, state)
-        with patch.object(atom, "image_probe", return_value={"model_api": True, "models": ["z-image-turbo-q4"]}):
+        with patch.object(atom, "image_probe", return_value={"model_api": True, "models": ["z-image-turbo-q4"]}), patch.object(atom, "image_model_catalog_paths", return_value={"diffusion_models/model.gguf"}), patch.object(atom, "video_profile_catalogued", return_value=True):
             status, body = self.request("GET", "/video/status")
         self.assertEqual(status, 200)
         self.assertEqual(body["tasks"], {"text_to_video": "ready", "image_to_video": "blocked"})
         (self.workspace / "missing.gguf").write_bytes(b"model")
-        with patch.object(atom, "image_probe", return_value={"model_api": True, "models": ["z-image-turbo-q4"]}):
+        with patch.object(atom, "image_probe", return_value={"model_api": True, "models": ["z-image-turbo-q4"]}), patch.object(atom, "image_model_catalog_paths", return_value={"diffusion_models/model.gguf"}), patch.object(atom, "video_profile_catalogued", return_value=True):
             _, body = self.request("GET", "/video/status")
         self.assertEqual(body["tasks"]["image_to_video"], "ready")
         with patch.object(atom, "image_probe", return_value={"model_api": False}):
@@ -609,6 +623,25 @@ class AtomTestCase(unittest.TestCase):
             status, _ = self.request("POST", "/image", json.dumps({"prompt": "A cinematic mountain scene.", "width": 1024, "height": 576, "steps": 12}))
         self.assertEqual(status, 200)
         self.assertIn("text", generate.call_args.args[1]["negative_prompt"])
+
+    def test_video_provisioning_refreshes_stable_diffusion_model_catalog(self):
+        with patch.object(atom, "image_request", return_value=(200, {"errors": []})) as request:
+            atom.refresh_image_model_catalog(atom.load_config(self.workspace))
+        request.assert_called_once_with(atom.load_config(self.workspace), "POST", "/sdcpp/v1/models/refresh", {})
+
+    def test_video_provisioning_fails_if_catalog_refresh_fails(self):
+        with patch.object(atom, "image_request", return_value=(404, {"error": "not found"})):
+            with self.assertRaisesRegex(atom.AtomError, "could not refresh its model catalog"):
+                atom.refresh_image_model_catalog(atom.load_config(self.workspace))
+
+    def test_video_readiness_requires_every_profile_file_in_runtime_catalog(self):
+        config = atom.load_config(self.workspace)
+        profile = config["video"]["profiles"]["wan21-vace-1.3b-q4km"]
+        paths = {definition["destination"].removeprefix("models/") for definition in profile["components"].values()}
+        self.assertTrue(atom.video_profile_catalogued(config, "wan21-vace-1.3b-q4km", paths))
+        paths.remove(next(iter(paths)))
+        self.assertFalse(atom.video_profile_catalogued(config, "wan21-vace-1.3b-q4km", paths))
+        self.assertFalse(atom.video_profile_catalogued(config, "wan21-vace-1.3b-q4km", None))
 
     def test_deployment_target_validation_and_job_transition(self):
         self.assertEqual(self.request("POST", "/deploy", b'{"type":"model","target":"unknown"}')[0], 400)
@@ -737,7 +770,7 @@ class AtomTestCase(unittest.TestCase):
         state["bootstrap"] = {"status": "ready"}
         atom.save_state(self.workspace, state)
         output = io.StringIO()
-        with patch.object(atom, "server_running", return_value=True), patch.object(atom, "runtime_probe", return_value=probe), patch.object(atom, "image_probe", return_value=image), patch.object(atom, "mac_connection_urls", return_value=["http://192.168.1.50:9077"]), redirect_stdout(output):
+        with patch.object(atom, "server_running", return_value=True), patch.object(atom, "runtime_probe", return_value=probe), patch.object(atom, "image_probe", return_value=image), patch.object(atom, "image_model_catalog_paths", return_value={"diffusion_models/model.gguf"}), patch.object(atom, "video_profile_catalogued", return_value=True), patch.object(atom, "mac_connection_urls", return_value=["http://192.168.1.50:9077"]), redirect_stdout(output):
             self.assertEqual(atom.cli_status(self.workspace), 0)
         status = json.loads(output.getvalue())
         self.assertEqual(status, {"server": {"status": "running", "version": atom.SERVER_VERSION, "address": "http://192.168.1.50:9077"}, "capabilities": {"text": "ready", "code": "ready", "decision": "ready", "extraction": "ready", "image": "ready", "video": "ready", "text_to_video": "ready", "image_to_video": "ready"}})

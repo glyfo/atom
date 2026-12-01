@@ -42,8 +42,8 @@ DEFAULT_PORT = 9077
 DEFAULT_RUNTIME = "llama.cpp"
 DEFAULT_MODEL = "lfm3-1.7b"
 CLIENT_PACKAGE = "atom-cli"
-CLIENT_VERSION = "0.5.28"
-MIN_SERVER_VERSION = "0.4.23"
+CLIENT_VERSION = "0.5.29"
+MIN_SERVER_VERSION = "0.4.24"
 READY_TIMEOUT_SECONDS = 7200
 MEDIA_RESPONSE_LIMIT = 96 * 1024 * 1024
 TEST_PROFILES = {
@@ -365,10 +365,19 @@ def generate_video(client: AtomClient, prompt: str, output: Path, width: int = 8
     return result
 
 
-def generate_text(client: AtomClient, prompt: str, model: str = DEFAULT_MODEL) -> dict[str, Any]:
+def generate_text(
+    client: AtomClient,
+    prompt: str,
+    model: str = DEFAULT_MODEL,
+    max_tokens: int = 1024,
+    chat_template_kwargs: Optional[dict[str, Any]] = None,
+) -> dict[str, Any]:
     if not prompt.strip():
         raise AtomClientError("A text prompt is required")
-    response = client.require("POST", "/v1/chat/completions", {"model": model, "messages": [{"role": "user", "content": prompt}], "stream": False})
+    payload = {"model": model, "messages": [{"role": "user", "content": prompt}], "stream": False, "max_tokens": max_tokens}
+    if chat_template_kwargs:
+        payload["chat_template_kwargs"] = chat_template_kwargs
+    response = client.require("POST", "/v1/chat/completions", payload)
     try:
         text = response["choices"][0]["message"]["content"]
     except (KeyError, IndexError, TypeError) as error:
@@ -409,7 +418,7 @@ def compose_newsletter_project(args: argparse.Namespace, client: Optional[AtomCl
         except StoryboardError as error:
             raise AtomClientError(str(error)) from error
         started = time.monotonic()
-        response = generate_text(client, prompt, args.model)
+        response = generate_text(client, prompt, args.model, max_tokens=2048, chat_template_kwargs={"enable_thinking": False})
         elapsed_ms = round((time.monotonic() - started) * 1000)
         raw_response = response["output"]["text"]
         try:
@@ -682,7 +691,13 @@ def evaluate_test_output(capability: str, result: dict[str, Any]) -> dict[str, A
             checks["three_bullet_summary"] = len(bullets) >= 3
             checks["duration_preserved"] = "12" in normalized and ("minute" in normalized or "min" in normalized)
             checks["payment_impact_preserved"] = bool(re.search(r"\b8\s*%", normalized) or "8 percent" in normalized or "eight percent" in normalized) and "payment" in normalized
-            checks["recovery_preserved"] = ("retry" in normalized or "recover" in normalized) and ("most" in normalized or "majority" in normalized)
+            # Accept common inflections and faithful paraphrases (for example,
+            # "retries restored most orders"). This is a factual-preservation
+            # check, not a required phrase match.
+            checks["recovery_preserved"] = (
+                ("retr" in normalized or "recover" in normalized or "restor" in normalized)
+                and ("most" in normalized or "majority" in normalized)
+            )
             checks["no_data_loss_preserved"] = "data" in normalized and ("no" in normalized or "not" in normalized) and ("lost" in normalized or "loss" in normalized)
         if capability == "code":
             import ast

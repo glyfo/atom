@@ -31,7 +31,7 @@ from pathlib import Path
 from typing import Any
 
 SERVER_PACKAGE = "atom-server"
-SERVER_VERSION = "0.4.23"
+SERVER_VERSION = "0.4.24"
 MAX_BODY = 32 * 1024 * 1024
 MAX_MEDIA_RESPONSE = 96 * 1024 * 1024
 MAX_INIT_IMAGE_BYTES = 12 * 1024 * 1024
@@ -327,6 +327,25 @@ def image_request(config: dict, method: str, path: str, payload: dict | None = N
         raise AtomError(f"stable-diffusion.cpp is unavailable: {error}", 503, "image_runtime_unavailable") from error
 
 
+def refresh_image_model_catalog(config: dict) -> None:
+    """Make newly provisioned image/video components visible to sdcpp."""
+    status, response = image_request(config, "POST", "/sdcpp/v1/models/refresh", {})
+    if status < 200 or status >= 300:
+        raise AtomError(
+            f"stable-diffusion.cpp could not refresh its model catalog: {response}",
+            502,
+            "image_catalog_refresh_failed",
+        )
+    errors = response.get("errors", []) if isinstance(response, dict) else []
+    if errors:
+        raise AtomError(
+            f"stable-diffusion.cpp found errors while refreshing its model catalog: {errors}",
+            502,
+            "image_catalog_refresh_failed",
+        )
+    log_event("stable-diffusion model catalog refreshed")
+
+
 def image_probe(config: dict) -> dict[str, Any]:
     parsed = urllib.parse.urlparse(str(config["image"]["endpoint"]))
     host, port = parsed.hostname or "127.0.0.1", parsed.port or 80
@@ -339,6 +358,40 @@ def image_probe(config: dict) -> dict[str, Any]:
     except (AtomError, OSError) as error:
         result["error"] = str(error)
     return result
+
+
+def image_model_catalog_paths(config: dict) -> set[str] | None:
+    """Return the model files indexed by stable-diffusion.cpp, if available."""
+    status, response = image_request(config, "GET", "/sdcpp/v1/model-files")
+    if not 200 <= status < 300 or not isinstance(response, dict) or not isinstance(response.get("files"), list):
+        return None
+    paths = set()
+    for item in response["files"]:
+        if not isinstance(item, dict):
+            continue
+        relative = item.get("relative_path", item.get("id"))
+        if isinstance(relative, str):
+            paths.add(relative.replace("\\", "/").lstrip("/"))
+    return paths
+
+
+def video_profile_catalogued(config: dict, profile_id: str, catalog_paths: set[str] | None) -> bool:
+    if catalog_paths is None:
+        return False
+    profile = config.get("video", {}).get("profiles", {}).get(profile_id)
+    components = profile.get("components") if isinstance(profile, dict) else None
+    if not isinstance(components, dict) or not components:
+        return False
+    for definition in components.values():
+        destination = definition.get("destination") if isinstance(definition, dict) else None
+        if not isinstance(destination, str):
+            return False
+        relative = Path(destination).as_posix()
+        if relative.startswith("models/"):
+            relative = relative[len("models/"):]
+        if relative not in catalog_paths:
+            return False
+    return True
 
 
 def start_image_runtime(workspace: Path, config: dict, components: dict[str, Path]) -> dict:
@@ -685,6 +738,7 @@ def prepare_services(workspace: Path) -> None:
         profile = DeploymentManager(workspace, config).deploy_image_stack()
         start_image_runtime(workspace, config, profile)
         DeploymentManager(workspace, config).deploy_video_stack()
+        refresh_image_model_catalog(config)
     except Exception as error:
         state = load_state(workspace)
         state["bootstrap"] = {"status": "failed", "completed_at": int(time.time()), "detail": str(error), "log": "logs/bootstrap.log"}
@@ -886,8 +940,9 @@ class AtomHandler(BaseHTTPRequestHandler):
                 i2v_id = str(configured.get("image_to_video_profile", ""))
                 image_runtime = image_probe(self.server.config)
                 runtime_ready = bool(image_runtime["model_api"] and image_runtime["models"])
-                t2v_ready = runtime_ready and video_profile_is_ready(state, t2v_id, allow_legacy_default=True)
-                i2v_ready = runtime_ready and bool(i2v_id) and video_profile_is_ready(state, i2v_id)
+                catalog_paths = image_model_catalog_paths(self.server.config) if runtime_ready else None
+                t2v_ready = runtime_ready and video_profile_is_ready(state, t2v_id, allow_legacy_default=True) and video_profile_catalogued(self.server.config, t2v_id, catalog_paths)
+                i2v_ready = runtime_ready and bool(i2v_id) and video_profile_is_ready(state, i2v_id) and video_profile_catalogued(self.server.config, i2v_id, catalog_paths)
                 self._json(200, {"id": t2v_id, "ready": t2v_ready, "tasks": {
                     "text_to_video": "ready" if t2v_ready else "blocked",
                     "image_to_video": "ready" if i2v_ready else "blocked",
@@ -987,17 +1042,19 @@ class AtomHandler(BaseHTTPRequestHandler):
         messages = body.get("messages")
         if not isinstance(model, str) or not isinstance(messages, list) or not messages:
             raise AtomError("model and nonempty messages are required")
-        prompt_parts = []
         for message in messages:
             if not isinstance(message, dict) or not isinstance(message.get("content"), str):
                 raise AtomError("messages must contain text content")
-            prompt_parts.append(f"{message.get('role', 'user')}: {message['content']}")
-        prompt = "\n".join(prompt_parts)
-        if not prompt.strip():
+        if not any(message["content"].strip() for message in messages):
             raise AtomError("messages must contain nonempty text content")
         with self.server.inference_lock:
             self._load_registered_model(model)
-            text, usage = self._infer_loaded(model, {"prompt": prompt, "max_tokens": body.get("max_tokens", 1024)})
+            inference = {"messages": messages, "max_tokens": body.get("max_tokens", 1024)}
+            if isinstance(body.get("chat_template_kwargs"), dict):
+                inference["chat_template_kwargs"] = body["chat_template_kwargs"]
+            if isinstance(body.get("reasoning_effort"), str):
+                inference["reasoning_effort"] = body["reasoning_effort"]
+            text, usage = self._infer_loaded(model, inference)
         response = {"id": "chatcmpl-" + uuid.uuid4().hex[:16], "object": "chat.completion", "created": int(time.time()), "model": model, "choices": [{"index": 0, "message": {"role": "assistant", "content": text}, "finish_reason": "stop"}]}
         if usage is not None:
             response["usage"] = usage
@@ -1028,13 +1085,23 @@ class AtomHandler(BaseHTTPRequestHandler):
         self._json(200, response)
     def _infer_loaded(self, model: str, input_value: dict) -> tuple[str, dict | None]:
         prompt = input_value.get("prompt")
-        if not isinstance(prompt, str) or not prompt.strip():
+        messages = input_value.get("messages")
+        if isinstance(messages, list):
+            if not messages or any(not isinstance(message, dict) or not isinstance(message.get("content"), str) for message in messages):
+                raise AtomError("input.messages must contain text messages")
+        elif isinstance(prompt, str) and prompt.strip():
+            messages = [{"role": "user", "content": prompt}]
+        else:
             raise AtomError("input.prompt is required")
-        payload = {"model": model, "messages": [{"role": "user", "content": prompt}], "stream": False}
+        payload = {"model": model, "messages": messages, "stream": False}
         if isinstance(input_value.get("max_tokens"), int) and 1 <= input_value["max_tokens"] <= 8192:
             payload["max_tokens"] = input_value["max_tokens"]
         if isinstance(input_value.get("temperature"), (int, float)):
             payload["temperature"] = max(0.0, min(2.0, float(input_value["temperature"])))
+        if isinstance(input_value.get("chat_template_kwargs"), dict):
+            payload["chat_template_kwargs"] = input_value["chat_template_kwargs"]
+        if isinstance(input_value.get("reasoning_effort"), str):
+            payload["reasoning_effort"] = input_value["reasoning_effort"]
         status, response = runtime_request(self.server.config, "POST", "/v1/chat/completions", payload)
         if status >= 400:
             raise AtomError(f"Model inference failed: {response}", 502, "runtime_inference_failed")
@@ -1199,6 +1266,8 @@ class AtomHandler(BaseHTTPRequestHandler):
         profile = video_config.get("profiles", {}).get(profile_id)
         if not isinstance(profile, dict):
             raise AtomError(f"Video profile is not registered: {profile_id}", 500, "video_registry_error")
+        if not video_profile_catalogued(self.server.config, profile_id, image_model_catalog_paths(self.server.config)):
+            raise AtomError("Video model is not registered with stable-diffusion.cpp. Run atom start on Windows.", 503, "video_model_unavailable")
         model_files = self._profile_model_files("video", profile_id)
         payload = {
             "prompt": prompt.strip(), "negative_prompt": negative_prompt.strip(),
@@ -1393,8 +1462,9 @@ def node_status(workspace: Path, config: dict) -> dict[str, Any]:
     video_id = str(video_config.get("default_profile", ""))
     image_video_id = str(video_config.get("image_to_video_profile", ""))
     diffusion_runtime_ready = bool(image_probe_result["model_api"] and image_probe_result["models"])
-    video = status_entry(diffusion_runtime_ready and video_profile_is_ready(state, video_id, allow_legacy_default=True), bootstrap, "Text-to-video is not installed.")
-    image_video = status_entry(diffusion_runtime_ready and video_profile_is_ready(state, image_video_id), bootstrap, "Image-to-video is not installed.")
+    catalog_paths = image_model_catalog_paths(config) if diffusion_runtime_ready else None
+    video = status_entry(diffusion_runtime_ready and video_profile_is_ready(state, video_id, allow_legacy_default=True) and video_profile_catalogued(config, video_id, catalog_paths), bootstrap, "Text-to-video is not installed or registered with stable-diffusion.cpp.")
+    image_video = status_entry(diffusion_runtime_ready and video_profile_is_ready(state, image_video_id) and video_profile_catalogued(config, image_video_id, catalog_paths), bootstrap, "Image-to-video is not installed or registered with stable-diffusion.cpp.")
     capabilities = {
         "text": capability_status(text, "text"),
         "code": capability_status(text, "text"),
