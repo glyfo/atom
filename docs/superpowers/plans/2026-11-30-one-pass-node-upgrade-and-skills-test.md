@@ -47,7 +47,7 @@
 - [x] Bump to `atom-server 0.4.23` and `atom-cli 0.5.27`.
 - [x] Point the Windows installer at `server-v0.4.23`.
 - [x] Document the one-time order: reinstall Windows server, run the printed `atom start`, connect the Mac client, then run `atom test all`.
-- [ ] Publish server and CLI tags from the reviewed source snapshot, then update and publish the Homebrew formula with the downloaded archive checksum.
+- [x] Publish server and CLI tags from the reviewed source snapshot, then update and publish the Homebrew formula with the downloaded archive checksum.
 
 ### Task 4: Validate the one-pass workflow
 
