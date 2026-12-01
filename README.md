@@ -17,15 +17,45 @@ The Windows node owns model downloads, runtimes, and CUDA dependencies. Macs con
 | Prompt to image | Z-Image-Turbo | `atom skill prompt-to-image --prompt "..."` |
 | Text-to-video | Wan 2.1 T2V 1.3B | `atom video` |
 | Image-to-video | Wan 2.1 VACE 1.3B Q4_K_M | `atom video "..." --input-image frame.png` |
+| Newsletter to scene project | Atom text + local composition | `atom skill scene-compose --newsletter newsletter.md --output-dir linkedin-project` |
+| Scene project to LinkedIn MP4 | Chromium + FFmpeg on Mac CPU | `atom skill scene-render --input-dir linkedin-project --output linkedin-video.mp4` |
 | Image pan and zoom | Local FFmpeg | `atom skill image-to-motion --input image.png` |
 | Script to captions | Local Python | `atom skill script-to-captions --input cues.json --output captions.srt` |
 | Audio inspect | Local FFmpeg | `atom skill audio-inspect --input voiceover.wav` |
 | Video validate | Local FFmpeg | `atom skill video-validate --input scene.mp4` |
 | LinkedIn render plan | Local Python | `atom skill linkedin-render-plan --input scenes.json --output render-plan.json` |
 
-A Skill receives an input and returns an output. A Skill can run on the Windows GPU node or the Mac. `prompt-to-image` creates a PNG on the Windows GPU node. `atom video --input-image` sends a PNG or JPEG to the Windows node and uses Wan VACE to generate a conditioned video. The local `image-to-motion` command applies a deterministic FFmpeg pan-and-zoom effect. It does not use a video model. Use `atom skill list` after you connect to check remote and local Skill status.
+A Skill receives an input and returns an output. A Skill can run on the Windows GPU node or the Mac. `prompt-to-image` creates a PNG on the Windows GPU node. `atom video --input-image` sends a PNG or JPEG to the Windows node and uses Wan VACE to generate a conditioned video. The local `image-to-motion` command applies a deterministic FFmpeg pan-and-zoom effect. It does not use a video model. Use `atom skill list` to see local Skills. Connect first to include the Windows inference Skills.
 
-The four planning and verification Skills run entirely on the Mac. They do not need a model, GPU, remote node, or network. `script-to-captions` reads a JSON object with a `cues` array. Each cue has `start_seconds`, `end_seconds`, and `text`. `linkedin-render-plan` reads a `scenes` array. Each scene has `video` and `duration_seconds`. It writes a 1080x1920 plan at 30 fps with safe areas. `image-to-motion`, `audio-inspect`, and `video-validate` require FFmpeg. Install it with `brew install ffmpeg`.
+`scene-compose` turns newsletter text into an editable storyboard and a scene project. Newsletter drafting uses Atom's connected text service. Editing an existing storyboard and rendering run on the Mac. `scene-render` creates a 1080 × 1920, 30 fps MP4 with Chromium and FFmpeg. See [Create a LinkedIn video from a newsletter](docs/newsletter-video-workflow.md) for setup and review steps.
+
+`script-to-captions`, `linkedin-render-plan`, `audio-inspect`, and `video-validate` run on the Mac. `script-to-captions` reads a JSON object with a `cues` array. Each cue has `start_seconds`, `end_seconds`, and `text`. `linkedin-render-plan` reads a `scenes` array. Each scene has `video` and `duration_seconds`. It writes a 1080 × 1920 plan at 30 fps with safe areas. `image-to-motion`, `audio-inspect`, `video-validate`, and `scene-render` require FFmpeg. Install it with `brew install ffmpeg`.
+
+## Create a LinkedIn video from a newsletter
+
+Install the local render runtime once on the Mac:
+
+```bash
+brew install ffmpeg
+python3 -m venv "$HOME/.atom-media"
+"$HOME/.atom-media/bin/python" -m pip install playwright==1.57.0
+"$HOME/.atom-media/bin/python" -m playwright install chromium
+```
+
+Put the virtual environment first in `PATH` when running `atom` so the CLI can use its Playwright package:
+
+```bash
+PATH="$HOME/.atom-media/bin:$PATH" atom skill scene-compose --newsletter newsletter.md --source-url https://example.com/newsletter --duration 45 --output-dir linkedin-project
+```
+
+Review and edit `linkedin-project/storyboard.json`. To rebuild the scene project from your edits, run:
+
+```bash
+PATH="$HOME/.atom-media/bin:$PATH" atom skill scene-compose --storyboard linkedin-project/storyboard.json --pattern hook-story-cta --output-dir linkedin-project
+PATH="$HOME/.atom-media/bin:$PATH" atom skill scene-render --input-dir linkedin-project --output linkedin-video.mp4
+```
+
+The first command needs a connected Atom text service. Storyboard editing and rendering work without a node connection. Review the storyboard before rendering. The render uses CPU and takes about as long as the video duration, plus encoding time. The project keeps the source newsletter, generated draft and response, editable storyboard, scene HTML, and a manifest with hashes and timings. Phase 1 uses supplied images and text or shape layouts. It does not generate narration or new images and video.
 
 ## Requirements
 
@@ -72,7 +102,7 @@ For a new client, replace `brew upgrade` with `brew install glyfo/atom/atom`.
 
 Enter the Windows IP and pairing code from `atom start`. `atom connect` verifies the network connection and authorization.
 
-The current release tags are `cli-v0.5.27` and `server-v0.4.23`. The Mac client and Windows server have separate version numbers and release tags. Run `atom --version` on each machine to see the installed package version. Updating the Homebrew client does not update the Windows server.
+The current release tags are `cli-v0.5.28` and `server-v0.4.23`. The Mac client and Windows server have separate version numbers and release tags. Run `atom --version` on each machine to see the installed package version. Updating the Homebrew client does not update the Windows server.
 
 ## Test Skills
 

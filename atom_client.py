@@ -15,6 +15,7 @@ import socket
 import statistics
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.parse
@@ -25,12 +26,23 @@ from typing import Any, Callable, Optional, Tuple
 
 from motion_image import MotionImageError, render as render_motion_image
 from local_skills import LocalSkillError, inspect_audio, linkedin_render_plan, script_to_captions, validate_video
+from media_scene import PATTERNS, SceneError, compose as compose_scene
+from media_render import RenderError, render as render_scene, requirements as media_render_requirements
+from newsletter_storyboard import (
+    DEFAULT_DURATION_SECONDS,
+    StoryboardError,
+    build_prompt as build_storyboard_prompt,
+    load_storyboard,
+    parse_response as parse_storyboard_response,
+    source_metadata,
+    validate_storyboard,
+)
 
 DEFAULT_PORT = 9077
 DEFAULT_RUNTIME = "llama.cpp"
 DEFAULT_MODEL = "lfm3-1.7b"
 CLIENT_PACKAGE = "atom-cli"
-CLIENT_VERSION = "0.5.27"
+CLIENT_VERSION = "0.5.28"
 MIN_SERVER_VERSION = "0.4.23"
 READY_TIMEOUT_SECONDS = 7200
 MEDIA_RESPONSE_LIMIT = 96 * 1024 * 1024
@@ -264,6 +276,24 @@ def local_utility_skill_status() -> dict[str, Any]:
     }
 
 
+def local_media_skill_status() -> dict[str, Any]:
+    requirements = media_render_requirements()
+    render_ready = all(requirements.values())
+    return {
+        "scene-compose": {"status": "ready", "location": "mac", "newsletter_drafting": "requires_connected_atom_text"},
+        "scene-render": {"status": "ready" if render_ready else "blocked", "location": "mac-cpu", "requirements": requirements},
+    }
+
+
+def local_skills_status() -> dict[str, Any]:
+    motion = local_motion_skill_status()
+    return {
+        "image-to-motion": motion,
+        **local_utility_skill_status(),
+        **local_media_skill_status(),
+    }
+
+
 def skills_status(client: AtomClient) -> dict[str, Any]:
     remote = client.require("GET", "/status").get("capabilities", {})
     video_code, video_response = client.request("GET", "/video/status")
@@ -274,14 +304,12 @@ def skills_status(client: AtomClient) -> dict[str, Any]:
     else:
         message = video_response.get("error", {}).get("message", f"HTTP {video_code}")
         raise AtomClientError(f"Could not read video readiness: {message}")
-    motion = local_motion_skill_status()
     image_ready = remote.get("image") == "ready"
     return {"skills": {
         "prompt-to-image": {"status": "ready" if image_ready else "blocked", "location": "windows-gpu"},
         "text-to-video": {"status": remote.get("video", "blocked"), "location": "windows-gpu"},
         "image-to-video": {"status": video.get("image_to_video", "blocked"), "location": "windows-gpu"},
-        "image-to-motion": motion,
-        **local_utility_skill_status(),
+        **local_skills_status(),
     }}
 
 
@@ -346,6 +374,99 @@ def generate_text(client: AtomClient, prompt: str, model: str = DEFAULT_MODEL) -
     except (KeyError, IndexError, TypeError) as error:
         raise AtomClientError("Atom returned an invalid text-generation response") from error
     return {"model": model, "output": {"text": text}, "status": "completed", "usage": response.get("usage")}
+
+
+def _write_json(path: Path, value: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    descriptor, temporary_name = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as output:
+            json.dump(value, output, ensure_ascii=False, indent=2)
+            output.write("\n")
+        os.replace(temporary_name, path)
+    finally:
+        Path(temporary_name).unlink(missing_ok=True)
+
+
+def compose_newsletter_project(args: argparse.Namespace, client: Optional[AtomClient] = None) -> dict[str, Any]:
+    output_dir = args.output_dir.expanduser().resolve()
+    output_dir.mkdir(parents=True, exist_ok=True)
+    source_path: Optional[Path]
+    generation: Optional[dict[str, Any]] = None
+    selected_pattern = args.pattern
+    if args.newsletter is not None:
+        source_path = args.newsletter.expanduser().resolve()
+        try:
+            source_text = source_path.read_text(encoding="utf-8")
+        except OSError as error:
+            raise AtomClientError(f"Cannot read newsletter: {source_path}") from error
+        if len(source_text.encode("utf-8")) > 2 * 1024 * 1024:
+            raise AtomClientError("Newsletter must be 2 MB or smaller")
+        if client is None:
+            raise AtomClientError("Newsletter drafting requires a connected Atom server. Run: atom connect")
+        try:
+            prompt = build_storyboard_prompt(source_text, args.duration, args.audience, args.tone, args.source_url)
+        except StoryboardError as error:
+            raise AtomClientError(str(error)) from error
+        started = time.monotonic()
+        response = generate_text(client, prompt, args.model)
+        elapsed_ms = round((time.monotonic() - started) * 1000)
+        raw_response = response["output"]["text"]
+        try:
+            storyboard = validate_storyboard(parse_storyboard_response(raw_response), source_text, args.duration, args.source_url)
+        except StoryboardError as error:
+            draft_path = output_dir / "draft.json"
+            _write_json(draft_path, {"schema": "atom.newsletter-draft/v1", "status": "needs_review", "prompt": prompt, "raw_response": raw_response, "error": str(error), "source": source_metadata(source_text, source_path, args.source_url)})
+            raise AtomClientError(f"Atom drafted a storyboard that needs editing: {error}. Raw response: {draft_path}") from error
+        _write_json(output_dir / "storyboard.json", storyboard)
+        source_copy = output_dir / "source.md"
+        source_copy.write_text(source_text, encoding="utf-8")
+        draft = {
+            "schema": "atom.newsletter-draft/v1", "status": "drafted", "model": response["model"],
+            "elapsed_ms": elapsed_ms, "usage": response.get("usage"), "prompt": prompt,
+            "raw_response": raw_response, "storyboard": storyboard,
+            "source": source_metadata(source_text, source_path, args.source_url),
+        }
+        draft_path = output_dir / "draft.json"
+        _write_json(draft_path, draft)
+        generation = {"model": response["model"], "elapsed_ms": elapsed_ms, "usage": response.get("usage"), "draft_path": "draft.json", "draft_sha256": hashlib.sha256(draft_path.read_bytes()).hexdigest()}
+    else:
+        storyboard_path = args.storyboard.expanduser().resolve()
+        source_path = args.source.expanduser().resolve() if args.source else output_dir / "source.md"
+        try:
+            source_text = source_path.read_text(encoding="utf-8")
+        except OSError as error:
+            raise AtomClientError(f"Cannot read newsletter source: {source_path}. Pass --source or use the original project directory.") from error
+        try:
+            storyboard = load_storyboard(storyboard_path, source_text, args.source_url)
+        except StoryboardError as error:
+            raise AtomClientError(str(error)) from error
+        manifest_path = output_dir / "manifest.json"
+        if manifest_path.is_file():
+            try:
+                old_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+                generation = old_manifest.get("generation")
+                selected_pattern = selected_pattern or old_manifest.get("pattern")
+            except (OSError, json.JSONDecodeError):
+                generation = None
+        selected_pattern = selected_pattern or "hook-story-cta"
+        _write_json(output_dir / "storyboard.json", storyboard)
+    try:
+        selected_pattern = selected_pattern or "hook-story-cta"
+        result = compose_scene(storyboard, selected_pattern, output_dir, source_text=source_text, source_path=source_path, source_url=args.source_url or storyboard.get("source_url"), generation=generation)
+    except (SceneError, OSError) as error:
+        raise AtomClientError(str(error)) from error
+    result["draft"] = str(output_dir / "draft.json") if (output_dir / "draft.json").is_file() else None
+    return result
+
+
+def render_scene_project(args: argparse.Namespace) -> dict[str, Any]:
+    def progress(message: str) -> None:
+        print(message, file=sys.stderr)
+    try:
+        return render_scene(args.input_dir, args.output, args.preset, progress=progress)
+    except RenderError as error:
+        raise AtomClientError(str(error)) from error
 
 
 def generate_code(client: AtomClient, prompt: str, model: str = DEFAULT_MODEL) -> dict[str, Any]:
@@ -832,6 +953,22 @@ def main(argv: Optional[list[str]] = None) -> int:
     skill_motion.add_argument("--output", type=Path, default=Path("atom-motion.mp4"))
     skill_motion.add_argument("--duration", type=float, default=8)
     skill_motion.add_argument("--preset", choices=("cinematic", "gentle", "static"), default="cinematic")
+    compose = skills_sub.add_parser("scene-compose", help="Draft and compose a newsletter into a LinkedIn scene project")
+    compose_input = compose.add_mutually_exclusive_group(required=True)
+    compose_input.add_argument("--newsletter", type=Path, help="Newsletter source in Markdown or plain text")
+    compose_input.add_argument("--storyboard", type=Path, help="Edit and recompose an existing project storyboard")
+    compose.add_argument("--source", type=Path, help="Newsletter source for a storyboard outside its project folder")
+    compose.add_argument("--source-url")
+    compose.add_argument("--duration", type=int, default=DEFAULT_DURATION_SECONDS, help="Target video length from 30 to 60 seconds")
+    compose.add_argument("--audience", default="LinkedIn professionals")
+    compose.add_argument("--tone", default="clear, informed, and conversational")
+    compose.add_argument("--model", default=DEFAULT_MODEL)
+    compose.add_argument("--pattern", choices=PATTERNS)
+    compose.add_argument("--output-dir", type=Path, default=Path("newsletter-video"))
+    render = skills_sub.add_parser("scene-render", help="Render a composed LinkedIn scene project to MP4")
+    render.add_argument("--input-dir", required=True, type=Path)
+    render.add_argument("--output", type=Path, default=Path("linkedin-video.mp4"))
+    render.add_argument("--preset", choices=("linkedin",), default="linkedin")
     for name, help_text in (
         ("script-to-captions", "Write an SRT file from timed cue JSON"),
         ("linkedin-render-plan", "Create a vertical render plan from scene JSON"),
@@ -872,6 +1009,16 @@ def main(argv: Optional[list[str]] = None) -> int:
             print(f"{CLIENT_PACKAGE} {CLIENT_VERSION}"); return 0
         elif args.command == "skill" and args.skill_command == "image-to-motion":
             output = generate_image_to_motion(args.input, args.output, args.duration, args.preset)
+        elif args.command == "skill" and args.skill_command == "scene-render":
+            output = render_scene_project(args)
+        elif args.command == "skill" and args.skill_command == "scene-compose":
+            client = client_for(args.name) if args.newsletter is not None else None
+            output = compose_newsletter_project(args, client)
+        elif args.command == "skill" and args.skill_command in (None, "list"):
+            try:
+                output = skills_status(client_for(args.name))
+            except AtomClientError:
+                output = {"server": "not connected", "skills": local_skills_status()}
         elif args.command == "skill" and args.skill_command in ("script-to-captions", "linkedin-render-plan", "audio-inspect", "video-validate"):
             try:
                 if args.skill_command == "script-to-captions":
@@ -887,11 +1034,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         else:
             client = client_for(args.name)
             if args.command == "status": output = status_details(client) if args.details else client.require("GET", "/status")
-            elif args.command == "skill":
-                if args.skill_command in (None, "list"):
-                    output = skills_status(client)
-                else:
-                    output = generate_image(client, args.prompt, args.output, args.width, args.height, args.steps)
+            elif args.command == "skill": output = generate_image(client, args.prompt, args.output, args.width, args.height, args.steps)
             elif args.command == "test":
                 wait_until_ready(client, on_wait=print)
                 if args.target == "prompt-to-motion":
@@ -920,10 +1063,23 @@ def main(argv: Optional[list[str]] = None) -> int:
             else: parser.error(f"unknown command: {args.command}")
         if args.command == "test":
             print(json.dumps(output, indent=2) if args.target == "prompt-to-motion" else skill_test_summary(output))
+        elif args.command == "skill" and args.skill_command == "scene-compose":
+            print("Newsletter scene project created.")
+            print(f"Pattern: {output['pattern']} · {output['scenes']} scenes · {output['duration_seconds']} s")
+            print(f"Review: {output['storyboard']}")
+            print(f"Project: {output['project_dir']}")
+            print(f"Apply storyboard edits: atom skill scene-compose --storyboard {output['storyboard']} --output-dir {output['project_dir']}")
+            print(f"Render: atom skill scene-render --input-dir {output['project_dir']} --output linkedin-video.mp4")
+        elif args.command == "skill" and args.skill_command == "scene-render":
+            print("LinkedIn video rendered.")
+            print(f"File: {output['path']} · {output['width']} × {output['height']} · {format_elapsed_ms(output['render_elapsed_ms'])}")
+            print(f"Manifest: {output['manifest']}")
         else:
             print(json.dumps(output, indent=2))
         return 0
     except AtomClientError as error:
+        print(f"atom: {error}", file=sys.stderr); return 2
+    except (StoryboardError, SceneError, RenderError, LocalSkillError, OSError) as error:
         print(f"atom: {error}", file=sys.stderr); return 2
 
 
