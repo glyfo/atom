@@ -91,10 +91,10 @@
 - Review: `atom.py`, `atom_client.py`, `atom.json`, `install.ps1`, `Formula/atom.rb`, `README.md`, `docs/test-traces.md`
 
 - [x] Run Python syntax checks and validate `atom.json`; both passed. The unit suite was not run.
-- [ ] On the Windows RTX 5060 node, run `atom video "A climber steps forward as snow blows across the ridge" --input-image frame.png --width 768 --height 432 --frames 49 --fps 16 --steps 20`, then inspect the clip and timing. The node is currently unreachable from this Mac.
+- [ ] On the Windows RTX 5060 node, run `atom video "A climber steps forward as snow blows across the ridge" --input-image frame.png --width 768 --height 432 --frames 49 --fps 16 --steps 20`, then inspect the clip and timing. The node is reachable, but still runs server `0.4.21`; image-to-video is blocked until the server is updated to `0.4.22` and `atom start` provisions VACE.
 - [x] Publish the CLI and server tags and update the Homebrew source checksum to the downloaded CLI archive.
 - [x] Push the synchronized source and Homebrew tap metadata. GPU quality validation remains a separate hardware-dependent step.
 
 ### GPU validation status
 
-The image-to-video path is implemented and released, but the Windows RTX 5060 node is offline from this Mac: `atom status` returns connection refused, and `192.168.1.6:9077` also refuses TCP connections. Do not report image-to-video runtime, output quality, or GPU compatibility as validated until the server is started and the Task 5 workload is run and visually reviewed there.
+The image-to-video path is implemented and released. The Windows node is reachable and reports an NVIDIA GeForce RTX 5060 Laptop GPU with 8,151 MiB VRAM, but the installed Atom server is `0.4.21` and `image-to-video` reports `blocked`. The CLI preflight rejected an image-to-video request before inference with “Image-to-video is not ready. Run atom start on the Windows server.” Update Windows to `server-v0.4.22`, run `atom start`, confirm `atom skill list` reports image-to-video ready, then run the Task 5 workload and inspect the output. Runtime, output quality, and GPU compatibility for VACE are not yet validated.
