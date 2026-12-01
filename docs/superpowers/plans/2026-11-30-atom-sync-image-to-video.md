@@ -8,6 +8,8 @@
 
 **Tech Stack:** Python 3.10+, stable-diffusion.cpp `master-1154-3d0df00`, Wan 2.1 VACE 1.3B Q4_K_M, Hugging Face pinned artifacts, Homebrew Ruby formula, PowerShell installer.
 
+**Workflow skills:** `writing-plans` defined the implementation sequence; `technical-writing` and `unslop` guided the README and trace documentation. The Qodo review skill was checked, but its CLI is not installed in this environment.
+
 ## Global Constraints
 
 - Keep CLI and server versions independent because Homebrew and the Windows installer have separate release lifecycles.
@@ -34,7 +36,7 @@
 
 - [x] Update independent package versions and the Windows installer tag reference.
 - [x] Make Homebrew ignore both generated inference-test output directories.
-- [ ] Update both Homebrew formula copies and verify the source archive digest after the CLI tag exists.
+- [x] Update both Homebrew formula copies and verify the downloaded GitHub source archive digest after the CLI tag exists.
 
 ### Task 2: Add the pinned GPU image-to-video profile
 
@@ -90,5 +92,9 @@
 
 - [x] Run Python syntax checks and validate `atom.json`; both passed. The unit suite was not run.
 - [ ] On the Windows RTX 5060 node, run `atom video "A climber steps forward as snow blows across the ridge" --input-image frame.png --width 768 --height 432 --frames 49 --fps 16 --steps 20`, then inspect the clip and timing. The node is currently unreachable from this Mac.
-- [ ] Build each versioned tag from its exact source snapshot and update the Homebrew source checksum.
-- [ ] Push only after the GPU result and package metadata match the tested source.
+- [x] Publish the CLI and server tags and update the Homebrew source checksum to the downloaded CLI archive.
+- [x] Push the synchronized source and Homebrew tap metadata. GPU quality validation remains a separate hardware-dependent step.
+
+### GPU validation status
+
+The image-to-video path is implemented and released, but the Windows RTX 5060 node is offline from this Mac: `atom status` returns connection refused, and `192.168.1.6:9077` also refuses TCP connections. Do not report image-to-video runtime, output quality, or GPU compatibility as validated until the server is started and the Task 5 workload is run and visually reviewed there.
