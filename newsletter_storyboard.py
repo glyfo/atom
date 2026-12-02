@@ -85,14 +85,24 @@ def validate_storyboard(value: dict[str, Any], source: str, duration_seconds: in
         for quote in quotes:
             if quote not in source:
                 raise StoryboardError(f"Scene {index} cites text that does not appear verbatim in the newsletter")
-        normalized_scenes.append({
+        normalized_scene = {
             "id": f"scene-{index}",
             "narration": narration.strip(),
             "on_screen_text": str(scene.get("on_screen_text", "")).strip()[:180],
             "visual_direction": str(scene.get("visual_direction", "")).strip(),
             "image_path": str(scene.get("image_path", "")).strip() or None,
             "source_quotes": quotes,
-        })
+        }
+        metric = scene.get("metric")
+        if metric is not None:
+            if not isinstance(metric, dict) or not all(isinstance(metric.get(key), str) and metric[key].strip() for key in ("value", "label", "source_quote")):
+                raise StoryboardError(f"Scene {index} metric requires value, label, and source_quote strings")
+            if metric["source_quote"] not in quotes or metric["source_quote"] not in source:
+                raise StoryboardError(f"Scene {index} metric source_quote must match an exact source excerpt")
+            if metric["value"].strip() not in metric["source_quote"]:
+                raise StoryboardError(f"Scene {index} metric value must appear verbatim in its source_quote")
+            normalized_scene["metric"] = {key: metric[key].strip() for key in ("value", "label", "source_quote")}
+        normalized_scenes.append(normalized_scene)
     narration = required_text("narration")
     words = len(re.findall(r"\b[\w’'-]+\b", narration))
     return {

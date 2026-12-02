@@ -57,6 +57,18 @@ PATH="$HOME/.atom-media/bin:$PATH" atom skill scene-compose \
 
 The rebuild preserves `source.md`, `draft.json`, and the edited storyboard. It updates the generated scene files and manifest.
 
+## Add a visual recipe
+
+Apply reusable CPU-rendered effects to the project before rendering:
+
+```bash
+PATH="$HOME/.atom-media/bin:$PATH" atom skill scene-effects --input-dir linkedin-project --recipe newsletter-editorial
+```
+
+For a video centered on data, add `metric` objects to the relevant content scenes in `storyboard.json`, rebuild the project, then apply `data-story`. For individual choices, pass an `atom.media-effects/v1` configuration with `--effects effects.json`. Components include title entrances, metric callouts, project colors, pacing, and parallax using supplied aligned foreground and background layers. See [the scene format reference](media-scenes.md#composable-effects) for the schema and limits.
+
+To validate the local CPU renderer without contacting the Atom server, run `atom test cpu`. It renders a 30-second sample that uses all five components and saves the MP4 and report under `atom-cpu-test/`.
+
 ## Render and review the video
 
 Render the project to H.264 MP4:
@@ -69,7 +81,7 @@ PATH="$HOME/.atom-media/bin:$PATH" atom skill scene-render \
 
 The renderer creates a 1080 × 1920 video at 30 fps. Chromium draws the scenes with software rendering. FFmpeg encodes the MP4. Rendering takes at least as long as the video duration, followed by encoding time.
 
-Review the MP4 on a phone-sized screen. Check that the hook is clear, the text fits within safe margins, each scene carries one point, the pace fits the narration, and the closing call to action is visible. Phase 1 creates silent video. It does not write captions, generate narration, make new images, or publish to LinkedIn.
+Review the MP4 on a phone-sized screen. Check that the hook is clear, the text fits within safe margins, each scene carries one point, the pace fits the narration, and the closing call to action is visible. The renderer creates silent video. It does not write captions, generate narration, make new images, or publish to LinkedIn.
 
 `manifest.json` records the newsletter and storyboard hashes, scene pattern, render settings, tool versions, elapsed time, output dimensions, frame count, file size, and SHA-256. `draft.json` preserves the source prompt and model response for later review.
 

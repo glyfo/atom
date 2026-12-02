@@ -13,6 +13,7 @@ import re
 import shutil
 import socket
 import statistics
+import struct
 import subprocess
 import sys
 import tempfile
@@ -21,6 +22,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
+import zlib
 from pathlib import Path
 from typing import Any, Callable, Optional, Tuple
 
@@ -28,6 +30,7 @@ from motion_image import MotionImageError, render as render_motion_image
 from local_skills import LocalSkillError, inspect_audio, linkedin_render_plan, script_to_captions, validate_video
 from media_scene import PATTERNS, SceneError, compose as compose_scene
 from media_render import RenderError, render as render_scene, requirements as media_render_requirements
+from media_effects import COMPONENTS as MEDIA_EFFECT_COMPONENTS, MediaEffectsError, RECIPES as MEDIA_EFFECT_RECIPES, apply_to_bundle as apply_media_effects
 from newsletter_storyboard import (
     DEFAULT_DURATION_SECONDS,
     StoryboardError,
@@ -42,7 +45,7 @@ DEFAULT_PORT = 9077
 DEFAULT_RUNTIME = "llama.cpp"
 DEFAULT_MODEL = "lfm3-1.7b"
 CLIENT_PACKAGE = "atom-cli"
-CLIENT_VERSION = "0.5.29"
+CLIENT_VERSION = "0.5.30"
 MIN_SERVER_VERSION = "0.4.24"
 READY_TIMEOUT_SECONDS = 7200
 MEDIA_RESPONSE_LIMIT = 96 * 1024 * 1024
@@ -261,6 +264,102 @@ def run_prompt_to_motion_test(client: AtomClient, output_dir: Path) -> dict[str,
     return {**manifest, "manifest_file": str(manifest_path)}
 
 
+def _write_cpu_test_png(path: Path, foreground: bool) -> None:
+    width, height = 480, 320
+    distant_peaks = ((0, 214), (82, 132), (164, 206), (276, 116), (365, 195), (479, 137))
+    foreground_peaks = ((0, 278), (82, 206), (150, 246), (274, 173), (358, 235), (479, 186))
+
+    def ridge_y(peaks: tuple[tuple[int, int], ...], x: int) -> int:
+        for (left_x, left_y), (right_x, right_y) in zip(peaks, peaks[1:]):
+            if x <= right_x:
+                position = (x - left_x) / max(1, right_x - left_x)
+                return round(left_y + position * (right_y - left_y))
+        return peaks[-1][1]
+
+    rows = []
+    for y in range(height):
+        row = bytearray([0])
+        for x in range(width):
+            if foreground:
+                ridge = ridge_y(foreground_peaks, x)
+                if y < ridge:
+                    row.extend((0, 0, 0, 0))
+                elif y < ridge + 5:
+                    row.extend((231, 184, 122, 245))
+                else:
+                    shade = 31 + int(34 * (y - ridge) / max(1, height - ridge))
+                    row.extend((shade, shade + 12, shade + 20, 245))
+            else:
+                sky = (20 + int(34 * y / height), 47 + int(63 * y / height), 70 + int(63 * y / height))
+                sun_distance = ((x - 372) ** 2 + (y - 76) ** 2) ** 0.5
+                if sun_distance < 53:
+                    glow = max(0.0, min(1.0, (53 - sun_distance) / 25))
+                    sun = (248, 192, 120)
+                    sky = tuple(round(channel * (1 - glow) + sun[index] * glow) for index, channel in enumerate(sky))
+                ridge = ridge_y(distant_peaks, x)
+                if y >= ridge:
+                    shade = 76 + int(22 * y / height)
+                    sky = (shade, shade + 22, shade + 30) if y < ridge + 5 else (shade - 18, shade - 4, shade + 8)
+                row.extend((*sky, 255))
+        rows.append(bytes(row))
+    def chunk(name: bytes, data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + name + data + struct.pack(">I", zlib.crc32(name + data) & 0xffffffff)
+    png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0))
+    png += chunk(b"IDAT", zlib.compress(b"".join(rows))) + chunk(b"IEND", b"")
+    path.write_bytes(png)
+
+
+def run_cpu_media_test(output_dir: Path, progress: Optional[Callable[[str], None]] = None) -> dict[str, Any]:
+    """Render all five local media components without an Atom node or model call."""
+    started = time.monotonic()
+    run_dir = output_dir.expanduser().resolve() / "run-1"
+    bundle = run_dir / "project"
+    assets = bundle / "assets"
+    assets.mkdir(parents=True, exist_ok=True)
+    _write_cpu_test_png(assets / "background.png", False)
+    _write_cpu_test_png(assets / "foreground.png", True)
+    project = {
+        "schema_version": "atom.media-scene/v1", "pattern": "hook-story-cta",
+        "canvas": {"width": 1080, "height": 1920}, "fps": 30,
+        "title": "Atom CPU media check", "target_duration_seconds": 30,
+        "scenes": [{"id": "cpu-check", "kind": "content", "duration_seconds": 30,
+                    "headline": "Local video effects\nare rendering well", "body": "No GPU model calls in this check.",
+                    "image": None, "effects": [], "source_quotes": []}],
+        "assets": [],
+    }
+    from media_scene import _render_html
+    bundle.mkdir(parents=True, exist_ok=True)
+    (bundle / "scene.json").write_text(json.dumps(project, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    (bundle / "index.html").write_text(_render_html(project), encoding="utf-8")
+    (bundle / "manifest.json").write_text(json.dumps({"schema": "atom.newsletter-video/v1", "status": "composed"}, indent=2) + "\n", encoding="utf-8")
+    config = {
+        "schema_version": "atom.media-effects/v1",
+        "effects": [{"type": "brand-motion-kit", "theme": {"accent": "#ed7254"}}],
+        "scenes": {"cpu-check": [
+            {"type": "kinetic-type", "entrance": "rise", "emphasis": "highlight"},
+            {"type": "image-parallax", "background_path": "assets/background.png", "foreground_path": "assets/foreground.png", "direction": "right", "intensity": 0.035},
+            {"type": "stat-callout", "value": "42%", "label": "CPU effects rendered", "source": "Local validation"},
+            {"type": "editorial-pacing", "tempo": "balanced"},
+        ]},
+    }
+    effects = apply_media_effects(bundle, config=config)
+    expected = set(MEDIA_EFFECT_COMPONENTS)
+    if set(effects.get("components", [])) != expected:
+        raise AtomClientError("CPU media check did not apply all five effect components")
+    if progress:
+        progress("Rendering the CPU-only 30-second sample.")
+    result = render_scene(bundle, run_dir / "cpu-skills-check.mp4", "linkedin")
+    report = {
+        "schema": "atom.cpu-media-test/v1", "result": "passed", "runtime": "local-cpu",
+        "components": sorted(expected), "render": {key: result[key] for key in ("path", "bytes", "sha256", "codec", "container", "width", "height", "fps", "frames", "duration_seconds", "render_elapsed_ms")},
+        "elapsed_ms": round((time.monotonic() - started) * 1000),
+    }
+    report_path = output_dir.expanduser().resolve() / "report.json"
+    report_path.parent.mkdir(parents=True, exist_ok=True)
+    report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return {**report, "output_dir": str(output_dir.expanduser().resolve()), "report_file": str(report_path)}
+
+
 def local_motion_skill_status() -> dict[str, Any]:
     requirements = {name: bool(shutil.which(name)) for name in ("ffmpeg", "ffprobe")}
     return {"status": "ready" if all(requirements.values()) else "blocked", "location": "mac", "requirements": requirements}
@@ -279,10 +378,38 @@ def local_utility_skill_status() -> dict[str, Any]:
 def local_media_skill_status() -> dict[str, Any]:
     requirements = media_render_requirements()
     render_ready = all(requirements.values())
+    component_status = {name: {"status": "ready", "location": "mac-cpu"} for name in MEDIA_EFFECT_COMPONENTS}
     return {
         "scene-compose": {"status": "ready", "location": "mac", "newsletter_drafting": "requires_connected_atom_text"},
+        **component_status,
+        "scene-effects": {"status": "ready", "location": "mac-cpu", "recipes": list(MEDIA_EFFECT_RECIPES), "composes": list(MEDIA_EFFECT_COMPONENTS)},
         "scene-render": {"status": "ready" if render_ready else "blocked", "location": "mac-cpu", "requirements": requirements},
     }
+
+
+def apply_media_component(args: argparse.Namespace) -> dict[str, Any]:
+    name = args.skill_command
+    effect: dict[str, Any]
+    if name == "kinetic-type":
+        effect = {"type": name, "entrance": args.entrance, "emphasis": args.emphasis}
+        scene_config = {args.scene: [effect]} if args.scene else None
+        config = {"schema_version": "atom.media-effects/v1", "effects": [effect] if scene_config is None else [], "scenes": scene_config or {}}
+    elif name == "image-parallax":
+        effect = {"type": name, "background_path": args.background, "foreground_path": args.foreground, "direction": args.direction, "intensity": args.intensity}
+        config = {"schema_version": "atom.media-effects/v1", "scenes": {args.scene: [effect]}}
+    elif name == "stat-callout":
+        effect = {"type": name, "value": args.value, "label": args.label}
+        if args.source:
+            effect["source"] = args.source
+        config = {"schema_version": "atom.media-effects/v1", "scenes": {args.scene: [effect]}}
+    elif name == "brand-motion-kit":
+        theme = {key: getattr(args, key) for key in ("background", "foreground", "accent", "muted") if getattr(args, key) is not None}
+        config = {"schema_version": "atom.media-effects/v1", "effects": [{"type": name, "theme": theme}]}
+    else:
+        effect = {"type": name, "tempo": args.tempo}
+        scene_config = {args.scene: [effect]} if args.scene else None
+        config = {"schema_version": "atom.media-effects/v1", "effects": [effect] if scene_config is None else [], "scenes": scene_config or {}}
+    return apply_media_effects(args.input_dir, config=config)
 
 
 def local_skills_status() -> dict[str, Any]:
@@ -980,6 +1107,28 @@ def main(argv: Optional[list[str]] = None) -> int:
     compose.add_argument("--model", default=DEFAULT_MODEL)
     compose.add_argument("--pattern", choices=PATTERNS)
     compose.add_argument("--output-dir", type=Path, default=Path("newsletter-video"))
+    effects = skills_sub.add_parser("scene-effects", help="Apply reusable effects or a composition recipe to a scene project")
+    effects.add_argument("--input-dir", required=True, type=Path)
+    effect_choice = effects.add_mutually_exclusive_group(required=True)
+    effect_choice.add_argument("--recipe", choices=MEDIA_EFFECT_RECIPES)
+    effect_choice.add_argument("--effects", type=Path, help="JSON file with scene effect components")
+    kinetic = skills_sub.add_parser("kinetic-type", help="Animate a scene title with a reusable text treatment")
+    kinetic.add_argument("--input-dir", required=True, type=Path); kinetic.add_argument("--scene", help="Scene ID. Omit to apply to every scene")
+    kinetic.add_argument("--entrance", choices=("rise", "fade", "pop"), default="rise")
+    kinetic.add_argument("--emphasis", choices=("none", "underline", "highlight"), default="underline")
+    parallax = skills_sub.add_parser("image-parallax", help="Add layered CPU parallax to one scene")
+    parallax.add_argument("--input-dir", required=True, type=Path); parallax.add_argument("--scene", required=True)
+    parallax.add_argument("--background", required=True, help="Aligned background image under the project directory")
+    parallax.add_argument("--foreground", required=True, help="Aligned foreground image under the project directory")
+    parallax.add_argument("--direction", choices=("left", "right"), default="right"); parallax.add_argument("--intensity", type=float, default=0.035)
+    callout = skills_sub.add_parser("stat-callout", help="Add an animated metric to one scene")
+    callout.add_argument("--input-dir", required=True, type=Path); callout.add_argument("--scene", required=True)
+    callout.add_argument("--value", required=True); callout.add_argument("--label", required=True); callout.add_argument("--source")
+    brand = skills_sub.add_parser("brand-motion-kit", help="Set project colors for the scene renderer")
+    brand.add_argument("--input-dir", required=True, type=Path); brand.add_argument("--background"); brand.add_argument("--foreground"); brand.add_argument("--accent"); brand.add_argument("--muted")
+    pacing = skills_sub.add_parser("editorial-pacing", help="Set scene entrance pacing")
+    pacing.add_argument("--input-dir", required=True, type=Path); pacing.add_argument("--scene", help="Scene ID. Omit to apply to every scene")
+    pacing.add_argument("--tempo", choices=("calm", "balanced", "energetic"), default="balanced")
     render = skills_sub.add_parser("scene-render", help="Render a composed LinkedIn scene project to MP4")
     render.add_argument("--input-dir", required=True, type=Path)
     render.add_argument("--output", type=Path, default=Path("linkedin-video.mp4"))
@@ -996,9 +1145,9 @@ def main(argv: Optional[list[str]] = None) -> int:
     video_validate = skills_sub.add_parser("video-validate", help="Validate a local MP4 video file")
     video_validate.add_argument("--input", required=True, type=Path)
     test = sub.add_parser("test", help="Validate one Atom Skill or a Skill sequence")
-    test.add_argument("target", choices=("all", "prompt-to-motion"))
+    test.add_argument("target", choices=("all", "prompt-to-motion", "cpu"))
     test.add_argument("--name")
-    test.add_argument("--output-dir", type=Path, default=Path("atom-skills-test"))
+    test.add_argument("--output-dir", type=Path)
     test.add_argument("--runs", type=int, default=1)
     test.add_argument("--profile", choices=tuple(TEST_PROFILES), default="quick")
     logs = sub.add_parser("logs", help="Fetch diagnostic logs from the Windows node"); logs.add_argument("name", nargs="?")
@@ -1029,6 +1178,10 @@ def main(argv: Optional[list[str]] = None) -> int:
         elif args.command == "skill" and args.skill_command == "scene-compose":
             client = client_for(args.name) if args.newsletter is not None else None
             output = compose_newsletter_project(args, client)
+        elif args.command == "skill" and args.skill_command == "scene-effects":
+            output = apply_media_effects(args.input_dir, recipe=args.recipe, effects_path=args.effects.expanduser() if args.effects else None)
+        elif args.command == "skill" and args.skill_command in MEDIA_EFFECT_COMPONENTS:
+            output = apply_media_component(args)
         elif args.command == "skill" and args.skill_command in (None, "list"):
             try:
                 output = skills_status(client_for(args.name))
@@ -1046,6 +1199,10 @@ def main(argv: Optional[list[str]] = None) -> int:
                     output = validate_video(args.input)
             except LocalSkillError as error:
                 raise AtomClientError(str(error)) from error
+        elif args.command == "test" and args.target == "cpu":
+            if args.runs != 1:
+                raise AtomClientError("The local CPU media check runs once; omit --runs or use --runs 1")
+            output = run_cpu_media_test(args.output_dir or Path("atom-cpu-test"), progress=print)
         else:
             client = client_for(args.name)
             if args.command == "status": output = status_details(client) if args.details else client.require("GET", "/status")
@@ -1055,11 +1212,11 @@ def main(argv: Optional[list[str]] = None) -> int:
                 if args.target == "prompt-to-motion":
                     if args.runs != 1: raise AtomClientError("prompt-to-motion test uses exactly one run")
                     print("Testing prompt-to-image and image-to-motion.")
-                    output = run_prompt_to_motion_test(client, args.output_dir)
+                    output = run_prompt_to_motion_test(client, args.output_dir or Path("atom-skills-test"))
                 else:
                     noun = "run" if args.runs == 1 else "runs"
                     print(f"Testing all Atom inference paths with {args.runs} {args.profile} {noun}.")
-                    output = run_skill_test(client, args.output_dir, args.runs, progress=print, profile_name=args.profile)
+                    output = run_skill_test(client, args.output_dir or Path("atom-skills-test"), args.runs, progress=print, profile_name=args.profile)
             elif args.command == "logs": output = client.require("GET", "/logs")
             elif args.command == "image": output = generate_image(client, args.prompt, args.output, args.width, args.height, args.steps)
             elif args.command == "video": output = generate_video(client, args.prompt, args.output, args.width, args.height, args.frames, args.fps, args.steps, input_image=args.input_image)
@@ -1077,7 +1234,16 @@ def main(argv: Optional[list[str]] = None) -> int:
                 output = extract(client, args.document, template)
             else: parser.error(f"unknown command: {args.command}")
         if args.command == "test":
-            print(json.dumps(output, indent=2) if args.target == "prompt-to-motion" else skill_test_summary(output))
+            if args.target == "prompt-to-motion":
+                print(json.dumps(output, indent=2))
+            elif args.target == "cpu":
+                print("CPU media skills passed.")
+                print("Components: " + ", ".join(output["components"]))
+                print(f"MP4: {output['render']['path']} · {output['render']['width']} × {output['render']['height']} · {format_elapsed_ms(round(output['render']['duration_seconds'] * 1000))}")
+                print(f"CPU render: {format_elapsed_ms(output['render']['render_elapsed_ms'])}")
+                print(f"Report: {output['report_file']}")
+            else:
+                print(skill_test_summary(output))
         elif args.command == "skill" and args.skill_command == "scene-compose":
             print("Newsletter scene project created.")
             print(f"Pattern: {output['pattern']} · {output['scenes']} scenes · {output['duration_seconds']} s")
@@ -1094,7 +1260,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         return 0
     except AtomClientError as error:
         print(f"atom: {error}", file=sys.stderr); return 2
-    except (StoryboardError, SceneError, RenderError, LocalSkillError, OSError) as error:
+    except (StoryboardError, SceneError, RenderError, MediaEffectsError, LocalSkillError, OSError) as error:
         print(f"atom: {error}", file=sys.stderr); return 2
 
 

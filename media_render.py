@@ -164,7 +164,8 @@ def render(bundle_dir: Path, output_path: Path, preset: str = "linkedin", progre
         ffmpeg = shutil.which("ffmpeg") or "ffmpeg"
         _run([
             ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-i", str(webm), "-an",
-            "-vf", "scale=1080:1920:force_original_aspect_ratio=decrease:flags=lanczos,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:black,setsar=1,fps=30",
+            "-vf", "scale=1080:1920:force_original_aspect_ratio=decrease:flags=lanczos,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:black,setsar=1,fps=30,tpad=stop_mode=clone:stop_duration=1",
+            "-frames:v", str(frames),
             "-c:v", "libx264", "-preset", "medium", "-crf", "19", "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-threads", "4", str(temporary),
         ], timeout=max(300, int(duration * 12)))
         metadata = _probe(temporary)
