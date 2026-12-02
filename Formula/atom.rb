@@ -7,7 +7,7 @@ class Atom < Formula
   license "Apache-2.0"
 
   def install
-    libexec.install "atom_client.py", "local_skills.py", "motion_image.py", "newsletter_storyboard.py", "media_scene.py", "media_render.py", "media_effects.py", "media_effects.py"
+    libexec.install "atom_client.py", "local_skills.py", "motion_image.py", "newsletter_storyboard.py", "media_scene.py", "media_render.py", "media_effects.py"
     chmod 0755, libexec/"atom_client.py"
     (bin/"atom").write <<~SH
       #!/bin/sh
