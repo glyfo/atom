@@ -34,9 +34,10 @@
 ## Implementation status and remaining gates
 
 - Implemented: the seven dependency stages in this plan, the two bundled style profiles and licensed fonts, source-linked scene planning, optional per-scene still assets, CPU graphics and motion, supplied voiceover mixing, review reports, video validation, posters, center-cropped variants, CLI integration, documentation, and Homebrew formula packaging.
-- Verified in this checkout: 95 unit tests passed; the 30-second CPU render passed at 1080 × 1920, 30 fps, 900 frames; both mobile style boards rendered locally with no inference requests and passed profile contrast checks; CLI help lists the new Skills; `git diff --check` passed.
+- Published as [`cli-v0.5.33`](https://github.com/glyfo/atom/releases/tag/cli-v0.5.33); the Homebrew tap now installs it. `brew upgrade glyfo/atom/atom` installed `atom-cli 0.5.33`, and the installed package passed both `atom test cpu` (30 seconds, 1080 × 1920, 30 fps, 900 frames) and `atom skill style-preview` with both profiles.
+- Verified in this checkout: 95 unit tests passed; both mobile style boards rendered locally with no inference requests and passed profile contrast checks; CLI help lists the new Skills; `git diff --check` passed.
 - Human review still required: inspect both style boards, choose the profile for a real newsletter, review generated stills and the final contact sheet, and listen to any audio mix. Automated checks do not certify aesthetic quality or factual entailment.
-- Deferred: production TTS pending comparative listening and backend/license selection; GPU video generation remains unsupported by design. The CLI release and Homebrew tap update are being published separately from the server release.
+- Deferred: production TTS pending comparative listening and backend/license selection; GPU video generation remains unsupported by design. This is a CLI-only release; the server remains at `server-v0.4.24`.
 
 ## File map
 
