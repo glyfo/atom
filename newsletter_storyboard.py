@@ -36,10 +36,15 @@ def build_prompt(source: str, duration_seconds: int, audience: str, tone: str, s
         "Return only one valid JSON object with this exact structure: "
         '{"title":"...","hook":"...","narration":"...","closing_cta":"...",'
         '"scenes":[{"id":"scene-1","narration":"...","on_screen_text":"...",'
-        '"visual_direction":"...","source_quotes":["exact excerpt from newsletter"]}]}. '
+        '"visual_mode":"generated_image|supplied_image|data_graphic|diagram|typography",'
+        '"visual_direction":"...","image_prompt":"... or empty",'
+        '"diagram_steps":["exact source phrase","exact source phrase"],'
+        '"source_quotes":["exact excerpt from newsletter"]}]}. '
         f"Use {MIN_SCENES} to {MAX_SCENES} scenes. Every scene with factual content must include one or more exact "
         "source_quotes copied verbatim from the newsletter. Keep on_screen_text brief and readable on a phone. "
         "Use a clear hook, one main idea, a concise progression, and a relevant closing call to action. "
+        "Choose a visual_mode for every scene: generated_image only when a specific editorial photo improves understanding; supplied_image only when the source provides an image; data_graphic for sourced figures; diagram for a sourced process; typography for a quote or concise idea. "
+        "Write a text-free image_prompt only for generated_image scenes, specifying one subject, framing, lighting, and negative space. Keep all text, data, and logos out of image prompts. Include concise visual_direction for every scene. For data_graphic, include one metric with value copied exactly from a source excerpt. For diagram, provide 2–5 concise diagram_steps copied verbatim from the newsletter. "
         f"Target duration: {duration_seconds} seconds. Audience: {audience}. Tone: {tone}. "
         f"Source URL: {source_url or 'not provided'}.\nNewsletter source as a JSON string: {json.dumps(source, ensure_ascii=False)}"
     )
@@ -88,15 +93,51 @@ def validate_storyboard(value: dict[str, Any], source: str, duration_seconds: in
         image_path = scene.get("image_path")
         if image_path is not None and not isinstance(image_path, str):
             raise StoryboardError(f"Scene {index} image_path must be a relative path or null")
+        visual_mode = scene.get("visual_mode")
+        if visual_mode is None:
+            visual_mode = "supplied_image" if image_path else "data_graphic" if scene.get("metric") else "typography"
+        if visual_mode not in ("generated_image", "supplied_image", "data_graphic", "diagram", "typography"):
+            raise StoryboardError(f"Scene {index} has an unsupported visual_mode")
+        if visual_mode == "supplied_image" and not image_path:
+            raise StoryboardError(f"Scene {index} supplied_image requires image_path")
+        image_prompt = scene.get("image_prompt", "")
+        if not isinstance(image_prompt, str):
+            raise StoryboardError(f"Scene {index} image_prompt must be text")
+        image_prompt = image_prompt.strip()
+        if visual_mode == "generated_image" and not image_prompt:
+            raise StoryboardError(f"Scene {index} generated_image requires an image_prompt")
+        if visual_mode != "generated_image" and image_prompt:
+            raise StoryboardError(f"Scene {index} image_prompt is only allowed for generated_image")
+        visual_direction = str(scene.get("visual_direction", "")).strip()
+        if not visual_direction:
+            visual_direction = {"generated_image": "Editorial still image selected to support this scene.", "supplied_image": "Use the supplied source image.", "data_graphic": "Show the source data with direct labels.", "diagram": "Explain the source process with a simple diagram.", "typography": "Use restrained typography to foreground the source idea."}[visual_mode]
+        diagram_steps = scene.get("diagram_steps", [])
+        if not isinstance(diagram_steps, list):
+            raise StoryboardError(f"Scene {index} diagram_steps must be an array")
+        if visual_mode == "diagram":
+            if not 2 <= len(diagram_steps) <= 5 or not all(isinstance(step, str) and step.strip() for step in diagram_steps):
+                raise StoryboardError(f"Scene {index} diagram requires 2 to 5 nonempty diagram_steps")
+            diagram_steps = [step.strip() for step in diagram_steps]
+            if any(step not in source for step in diagram_steps):
+                raise StoryboardError(f"Scene {index} diagram_steps must be exact phrases from the newsletter")
+        elif diagram_steps:
+            raise StoryboardError(f"Scene {index} diagram_steps are only allowed for diagram scenes")
         normalized_scene = {
             "id": f"scene-{index}",
             "narration": narration.strip(),
             "on_screen_text": str(scene.get("on_screen_text", "")).strip()[:180],
-            "visual_direction": str(scene.get("visual_direction", "")).strip(),
+            "visual_mode": visual_mode,
+            "visual_direction": visual_direction,
+            "image_prompt": image_prompt,
+            "diagram_steps": diagram_steps,
             "image_path": (image_path.strip() or None) if image_path is not None else None,
             "source_quotes": quotes,
         }
         metric = scene.get("metric")
+        if visual_mode == "data_graphic" and metric is None:
+            raise StoryboardError(f"Scene {index} data_graphic requires a source-backed metric")
+        if metric is not None and visual_mode != "data_graphic":
+            raise StoryboardError(f"Scene {index} metric requires visual_mode=data_graphic")
         if metric is not None:
             if not isinstance(metric, dict) or not all(isinstance(metric.get(key), str) and metric[key].strip() for key in ("value", "label", "source_quote")):
                 raise StoryboardError(f"Scene {index} metric requires value, label, and source_quote strings")

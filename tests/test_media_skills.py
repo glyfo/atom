@@ -4,6 +4,7 @@ from pathlib import Path
 
 from media_effects import COMPONENTS, MediaEffectsError, apply_config, apply_recipe, normalize_effects
 from media_scene import _render_html
+from media_style import load_style_profile
 
 
 class MediaSkillsTest(unittest.TestCase):
@@ -32,8 +33,9 @@ class MediaSkillsTest(unittest.TestCase):
             {"type": "image-treatment", "style": "cinematic"},
             {"type": "scene-transition", "mode": "wipe"},
         ]
-        self.assertEqual(len(normalize_effects(effects)), 10)
-        self.assertEqual(len(COMPONENTS), 15)
+        effects.append({"type": "image-motion", "mode": "slow-push"})
+        self.assertEqual(len(normalize_effects(effects)), 11)
+        self.assertEqual(len(COMPONENTS), 16)
 
     def test_quote_card_must_match_an_exact_scene_source(self):
         with self.assertRaisesRegex(MediaEffectsError, "exact source quote"):
@@ -85,6 +87,16 @@ class MediaSkillsTest(unittest.TestCase):
         self.assertIn("stat-callout", types)
         self.assertNotIn("quote-card", types)
 
+    def test_premium_recipe_keeps_selected_profile_theme_and_uses_its_transitions(self):
+        project = copy.deepcopy(self.project)
+        project["theme"] = {"background": "#F7F5EF", "foreground": "#17212B", "accent": "#315FE8", "muted": "#55616D"}
+        project["style_profile"] = {"transitions": {"allowed": ["cut", "wipe"], "default": "cut", "wipe_seconds": 0.3}}
+        project = apply_recipe(project, "premium-newsletter")
+        self.assertEqual(project["theme"]["background"], "#F7F5EF")
+        transition = next(effect for effect in project["scenes"][0]["effects"] if effect["type"] == "scene-transition")
+        self.assertEqual(transition["mode"], "wipe")
+        self.assertEqual(transition["duration_seconds"], 0.3)
+
     def test_renderer_template_contains_component_data_and_draw_paths(self):
         project = copy.deepcopy(self.project)
         project["scenes"][0]["effects"] = normalize_effects([
@@ -103,9 +115,18 @@ class MediaSkillsTest(unittest.TestCase):
         for effect in ("lower-third", "quote-card", "kinetic-captions", "number-counter", "bar-chart", "line-chart", "flow-diagram", "section-label", "image-treatment", "scene-transition"):
             self.assertIn(effect, html)
         self.assertIn("Exact source quote.", html)
-        self.assertIn("MIN_FONT_SIZE=32", html)
+        self.assertIn("MIN_FONT_SIZE=styleScale.minimum||32", html)
         self.assertIn("TYPE_SCALE=Object.freeze", html)
         self.assertIn("fitText(points[i].label", html)
+
+    def test_newsroom_profile_uses_its_mono_font_for_numeric_labels(self):
+        profile = load_style_profile("data-newsroom")
+        project = copy.deepcopy(self.project)
+        project["style_profile"] = profile
+        html = _render_html(project)
+        self.assertIn("const FONT_SANS='Atom IBM Plex Sans',FONT_MONO='Atom IBM Plex Mono'", html)
+        self.assertIn("font-family:'Atom IBM Plex Mono'", html)
+        self.assertIn("theme.foreground,'right',FONT_MONO", html)
 
 
 if __name__ == "__main__":

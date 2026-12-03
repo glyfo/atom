@@ -59,7 +59,7 @@ Both patterns use the same vertical canvas, timeline schema, renderer, and manif
 
 ## Composable effects
 
-Run `atom skill scene-effects --input-dir PROJECT --recipe newsletter-editorial`, `--recipe data-story`, or `--recipe premium-newsletter` to apply a named composition to an existing project. A recipe sets project styling and scene effects; `premium-newsletter` adds section labels and transitions and uses an exact source excerpt for a quote card only when that scene has no supplied image or metric card. Run a component command to add one effect. Each command updates the scene project and keeps earlier components, so you can build a composition step by step. To select several components in one operation, use `scene-effects --effects effects.json`. The effects file uses `atom.media-effects/v1` and can set a global theme, apply components to every scene, or select components by scene ID:
+Run `atom skill style-preview` to compare the bundled `cinematic-editorial` and `data-newsroom` profiles before composing. Each project stores its selected profile, fonts, profile checksum, and font checksums. `atom skill scene-effects --input-dir PROJECT --recipe newsletter-editorial`, `--recipe data-story`, or `--recipe premium-newsletter` applies reusable effects while preserving the selected profile palette. A recipe may add section labels, profile-allowed scene transitions, and source-backed quote cards. Run a component command to add one effect. Each command updates the scene project and keeps earlier components, so you can build a composition step by step. To select several components in one operation, use `scene-effects --effects effects.json`. The effects file uses `atom.media-effects/v1` and can set a global theme or select components by scene ID:
 
 ```json
 {
@@ -77,7 +77,7 @@ Run `atom skill scene-effects --input-dir PROJECT --recipe newsletter-editorial`
 }
 ```
 
-The fifteen components are `kinetic-type` (rise, fade, or pop with an underline or highlight), `image-parallax`, `stat-callout`, `brand-motion-kit` (project theme), `editorial-pacing`, `lower-third`, `quote-card`, `kinetic-captions`, `number-counter`, `bar-chart`, `line-chart`, `flow-diagram`, `section-label`, `image-treatment`, and `scene-transition`. A scene can combine components, with one main quote, chart, or flow panel, or one metric card. Add `brand-motion-kit` to the global `effects` array or set the top-level `theme`; both change the project's colors. Add visual and data components under a specific scene ID. `image-parallax` needs two aligned local image layers, `background_path` and `foreground_path`, beneath the project directory. It moves those supplied layers at different rates; it does not separate an image or generate natural motion. `image-treatment` applies a CPU color filter to an existing image or parallax layers. `scene-transition` applies a short fade or wipe at scene entry.
+The sixteen components are `kinetic-type` (rise, fade, or pop with an underline or highlight), `image-parallax`, `image-motion`, `stat-callout`, `brand-motion-kit` (project theme), `editorial-pacing`, `lower-third`, `quote-card`, `kinetic-captions`, `number-counter`, `bar-chart`, `line-chart`, `flow-diagram`, `section-label`, `image-treatment`, and `scene-transition`. A scene can combine components, with one main quote, chart, or flow panel, or one metric card. Add `brand-motion-kit` to the global `effects` array or set the top-level `theme` only for a deliberate project override. Add visual and data components under a specific scene ID. `image-parallax` needs two aligned local image layers, `background_path` and `foreground_path`, beneath the project directory. `image-motion` selects static, slow push, slow pull, or horizontal drift for a still; the renderer caps scale change at the selected profile's limit. It does not generate natural motion. `image-treatment` applies a CPU color filter to an existing image or parallax layers. `scene-transition` blends complete scene clips at their boundary using cuts, dissolves, wipes, or pushes.
 
 `quote-card` text must exactly match an excerpt in that scene's `source_quotes`. Caption cues use local scene time and must fit inside the scene duration. The counter, chart, and flow diagram display the supplied values and labels; they do not calculate or verify the underlying data. Include the data source in the scene text or labels when the audience needs it.
 
@@ -87,6 +87,7 @@ The individual commands accept these inputs:
 | --- | --- | --- |
 | `kinetic-type` | `--input-dir` | `--scene`, `--entrance rise\|fade\|pop`, `--emphasis none\|underline\|highlight` |
 | `image-parallax` | `--input-dir`, `--scene`, `--background`, `--foreground` | `--direction left\|right`, `--intensity` |
+| `image-motion` | `--input-dir`, `--scene`, `--mode static\|slow-push\|slow-pull\|horizontal-drift` | `--direction left\|right` |
 | `stat-callout` | `--input-dir`, `--scene`, `--value`, `--label` | `--source` |
 | `brand-motion-kit` | `--input-dir` | `--background`, `--foreground`, `--accent`, `--muted` |
 | `editorial-pacing` | `--input-dir` | `--scene`, `--tempo calm\|balanced\|energetic` |
@@ -99,7 +100,7 @@ The individual commands accept these inputs:
 | `flow-diagram` | `--input-dir`, `--scene`, `--steps '["Read","Review"]'` | — |
 | `section-label` | `--input-dir`, `--scene`, `--text` | — |
 | `image-treatment` | `--input-dir`, `--scene` | `--style cinematic\|warm\|cool\|mono` |
-| `scene-transition` | `--input-dir`, `--scene` | `--mode fade\|wipe\|none`, `--duration-seconds` |
+| `scene-transition` | `--input-dir`, `--scene` | `--mode cut\|dissolve\|wipe\|push\|none`, `--duration-seconds` |
 
 `kinetic-captions --cues` reads a JSON object with a `cues` array, or a JSON array directly. A cue has `start_seconds`, `end_seconds`, and `text`. `bar-chart --data` reads an `items` array of `{ "label", "value" }` entries. `line-chart --data` reads a `points` array with the same fields. Keep charts to a few clear labels so they remain readable on mobile.
 
@@ -111,4 +112,4 @@ The individual commands accept these inputs:
 
 The renderer accepts projects up to 60 seconds. It writes to a temporary file, checks the codec, dimensions, duration, and frame count with ffprobe, and replaces the requested output only after those checks pass. It records tool versions and SHA-256 hashes in `manifest.json`.
 
-`atom test cpu` renders a 30-second sample with all fifteen media components and writes `atom-cpu-test/run-1/cpu-skills-check.mp4` plus `report.json`. The report records MP4 properties, Chromium capture duration, and each scene's captured start time. The renderer normalizes scenes individually so CPU load does not shift the storyboard timing. Technical validation confirms container and stream properties, and the sample helps inspect visual treatment and animation. It does not score editorial accuracy, layout quality, visual appeal, or audience fit. Review the actual video manually before publishing.
+`atom test cpu` renders a 30-second sample with all sixteen media components and writes `atom-cpu-test/run-1/cpu-skills-check.mp4` plus `report.json`. The report records MP4 properties, Chromium capture duration, and each scene's captured start time. The renderer normalizes scenes individually so CPU load does not shift the storyboard timing. Technical validation confirms container and stream properties, and the sample helps inspect visual treatment and animation. It does not score editorial accuracy, layout quality, visual appeal, or audience fit. Review the actual video manually before publishing.

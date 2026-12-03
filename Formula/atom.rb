@@ -7,7 +7,9 @@ class Atom < Formula
 
   def install
     libexec.install %w[atom_client.py local_skills.py motion_image.py newsletter_storyboard.py
-                       media_scene.py media_render.py media_effects.py]
+                       media_scene.py media_render.py media_effects.py media_style.py
+                       media_style_preview.py scene_assets.py media_audio.py media_review.py media_package.py]
+    libexec.install "style_profiles"
     chmod 0755, libexec/"atom_client.py"
     (bin/"atom").write <<~SH
       #!/bin/sh

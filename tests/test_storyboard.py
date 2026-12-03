@@ -34,6 +34,16 @@ class StoryboardImagePathTest(unittest.TestCase):
         with self.assertRaisesRegex(StoryboardError, "relative path or null"):
             validate_storyboard(storyboard, source, 30)
 
+    def test_scene_visual_modes_are_explicit_and_image_prompt_is_required(self):
+        source, storyboard = self.make_storyboard()
+        storyboard["scenes"][0].update({"visual_mode": "generated_image", "image_prompt": "Photorealistic still, one subject, natural light, no text."})
+        normalized = validate_storyboard(storyboard, source, 30)
+        self.assertEqual(normalized["scenes"][0]["visual_mode"], "generated_image")
+        self.assertTrue(normalized["scenes"][0]["visual_direction"])
+        storyboard["scenes"][1]["visual_mode"] = "generated_image"
+        with self.assertRaisesRegex(StoryboardError, "requires an image_prompt"):
+            validate_storyboard(storyboard, source, 30)
+
 
 if __name__ == "__main__":
     unittest.main()

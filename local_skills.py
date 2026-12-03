@@ -4,6 +4,8 @@ from __future__ import annotations
 import json
 import shutil
 import subprocess
+import re
+from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
@@ -78,11 +80,52 @@ def validate_video(path: Path) -> dict[str, Any]:
     video = next((item for item in data.get("streams", []) if item.get("codec_type") == "video"), None)
     if not isinstance(video, dict) or path.suffix.lower() != ".mp4":
         raise LocalSkillError("Input must be an MP4 with a video stream")
+    audio = next((item for item in data.get("streams", []) if item.get("codec_type") == "audio"), None)
+    audio_report: dict[str, Any] | None = None
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        raise LocalSkillError("ffmpeg is required to decode this video. Install it with: brew install ffmpeg")
+    if isinstance(audio, dict):
+        decoded = subprocess.run([ffmpeg, "-hide_banner", "-nostats", "-v", "error", "-i", str(path), "-f", "null", "-"], capture_output=True, text=True, check=False)
+        if decoded.returncode:
+            raise LocalSkillError(f"MP4 failed a full audio/video decode: {decoded.stderr.strip()[-1500:]}")
+        analysis = subprocess.run([ffmpeg, "-hide_banner", "-nostats", "-i", str(path), "-vn", "-af", "volumedetect,silencedetect=noise=-55dB:d=0.3", "-f", "null", "-"], capture_output=True, text=True, check=False)
+        if analysis.returncode:
+            raise LocalSkillError(f"Audio analysis failed: {analysis.stderr.strip()[-1500:]}")
+        stderr = analysis.stderr
+        def volume(name: str) -> float | None:
+            match = re.search(rf"{name}:\s*(-?\d+(?:\.\d+)?) dB", stderr)
+            return float(match.group(1)) if match else None
+        audio_report = {
+            "codec": audio.get("codec_name"), "sample_rate": audio.get("sample_rate"), "channels": audio.get("channels"),
+            "decoded": analysis.returncode == 0, "mean_volume_db": volume("mean_volume"), "max_volume_db": volume("max_volume"),
+            "peak_near_clipping": volume("max_volume") is not None and volume("max_volume") >= -0.1,
+            "silence_intervals": len(re.findall(r"silence_start:", stderr)),
+            "silence_measurement": "FFmpeg silencedetect at -55 dB for at least 0.3 s; review against the voice/music intent",
+        }
+        try:
+            from media_audio import _loudness
+            audio_report["measured_loudness"] = _loudness(path)
+        except Exception as error:
+            audio_report["measured_loudness"] = {"measurement": f"unavailable: {error}"}
+    else:
+        decoded = subprocess.run([ffmpeg, "-hide_banner", "-nostats", "-v", "error", "-i", str(path), "-f", "null", "-"], capture_output=True, text=True, check=False)
+        if decoded.returncode:
+            raise LocalSkillError(f"MP4 failed a full decode: {decoded.stderr.strip()[-1500:]}")
+    try:
+        frame_rate = float(Fraction(video.get("avg_frame_rate") or video.get("r_frame_rate") or "0/1"))
+    except (ValueError, ZeroDivisionError):
+        frame_rate = 0.0
+    try:
+        frame_count = int(video.get("nb_frames", 0) or 0)
+    except (TypeError, ValueError):
+        frame_count = 0
     return {
         "status": "succeeded", "skill": "video-validate", "input": str(path),
         "duration_seconds": float(data["format"]["duration"]), "codec": video.get("codec_name"),
         "width": video.get("width"), "height": video.get("height"),
-        "has_audio": any(item.get("codec_type") == "audio" for item in data.get("streams", [])),
+        "fps": round(frame_rate, 3), "frames": frame_count or None,
+        "has_audio": audio_report is not None, "full_decode": True, "audio": audio_report,
     }
 
 

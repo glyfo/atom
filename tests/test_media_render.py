@@ -11,10 +11,29 @@ class MediaRenderTimelineTest(unittest.TestCase):
             {"scene_id": "outro", "index": 1, "elapsed_seconds": 5},
         ]
         filter_graph = _timeline_filter(scenes, marks, 6)
-        self.assertIn("trim=start=0.000000:end=5.000000,setpts=(PTS-STARTPTS)*0.800000000[scene0]", filter_graph)
-        self.assertIn("trim=start=5.000000:end=6.000000,setpts=(PTS-STARTPTS)*2.000000000[scene1]", filter_graph)
+        self.assertIn("trim=start=0.000000:end=5.000000,setpts=(PTS-STARTPTS)*0.800000000,scale=1080:1920", filter_graph)
+        self.assertIn("trim=start=5.000000:end=6.000000,setpts=(PTS-STARTPTS)*2.000000000,scale=1080:1920", filter_graph)
         self.assertIn("concat=n=2", filter_graph)
         self.assertIn("fps=30", filter_graph)
+
+    def test_profile_transition_blends_complete_scenes_and_preserves_duration(self):
+        scenes = [
+            {"id": "intro", "duration_seconds": 4},
+            {"id": "outro", "duration_seconds": 2, "effects": [{"type": "scene-transition", "mode": "dissolve", "duration_seconds": 0.4}]},
+        ]
+        marks = [
+            {"scene_id": "intro", "index": 0, "elapsed_seconds": 0},
+            {"scene_id": "outro", "index": 1, "elapsed_seconds": 4},
+        ]
+        graph = _timeline_filter(scenes, marks, 6)
+        self.assertIn("tpad=stop_mode=clone:stop_duration=0.400000", graph)
+        self.assertIn("xfade=transition=fade:duration=0.400000:offset=4.000000", graph)
+
+    def test_rejects_unsupported_transition(self):
+        scenes = [{"id": "a", "duration_seconds": 4}, {"id": "b", "duration_seconds": 2, "effects": [{"type": "scene-transition", "mode": "glitch"}]}]
+        marks = [{"scene_id": "a", "index": 0, "elapsed_seconds": 0}, {"scene_id": "b", "index": 1, "elapsed_seconds": 4}]
+        with self.assertRaisesRegex(RenderError, "Unsupported transition"):
+            _timeline_filter(scenes, marks, 6)
 
     def test_rejects_missing_or_out_of_order_scene_marks(self):
         scenes = [{"id": "intro", "duration_seconds": 4}, {"id": "outro", "duration_seconds": 2}]

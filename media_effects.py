@@ -19,7 +19,7 @@ from typing import Any
 SCHEMA = "atom.media-effects/v1"
 RECIPES = ("newsletter-editorial", "data-story", "premium-newsletter")
 COMPONENTS = (
-    "kinetic-type", "image-parallax", "stat-callout", "brand-motion-kit", "editorial-pacing",
+    "kinetic-type", "image-parallax", "image-motion", "stat-callout", "brand-motion-kit", "editorial-pacing",
     "lower-third", "quote-card", "kinetic-captions", "number-counter", "bar-chart",
     "line-chart", "flow-diagram", "section-label", "image-treatment", "scene-transition",
 )
@@ -31,7 +31,7 @@ THEME_DEFAULTS = {
 }
 _COLORS = frozenset(THEME_DEFAULTS)
 _EFFECTS = frozenset(COMPONENTS)
-_SCENE_ONLY = frozenset(("image-parallax", "stat-callout", "lower-third", "quote-card", "kinetic-captions", "number-counter", "bar-chart", "line-chart", "flow-diagram", "image-treatment"))
+_SCENE_ONLY = frozenset(("image-parallax", "image-motion", "stat-callout", "lower-third", "quote-card", "kinetic-captions", "number-counter", "bar-chart", "line-chart", "flow-diagram", "image-treatment"))
 
 
 class MediaEffectsError(ValueError):
@@ -132,6 +132,14 @@ def normalize_effects(value: Any, project_dir: Path | None = None) -> list[dict[
                 "background": _image_data(project_dir, item.get("background_path"), f"{field}.background_path"),
                 "foreground": _image_data(project_dir, item.get("foreground_path"), f"{field}.foreground_path"),
             })
+        elif kind == "image-motion":
+            mode = item.get("mode", "static")
+            if mode not in ("static", "slow-push", "slow-pull", "horizontal-drift"):
+                raise MediaEffectsError(f"{field}.mode must be static, slow-push, slow-pull, or horizontal-drift")
+            direction = item.get("direction", "right")
+            if direction not in ("left", "right"):
+                raise MediaEffectsError(f"{field}.direction must be left or right")
+            normalized.append({"type": kind, "mode": mode, "direction": direction})
         elif kind == "lower-third":
             result = {"type": kind, "label": _text(item.get("label"), f"{field}.label", 48)}
             for key in ("detail", "source"):
@@ -191,8 +199,8 @@ def normalize_effects(value: Any, project_dir: Path | None = None) -> list[dict[
             normalized.append({"type": kind, "style": style})
         elif kind == "scene-transition":
             mode = item.get("mode", "wipe")
-            if mode not in ("fade", "wipe", "none"):
-                raise MediaEffectsError(f"{field}.mode must be fade, wipe, or none")
+            if mode not in ("cut", "fade", "dissolve", "wipe", "push", "none"):
+                raise MediaEffectsError(f"{field}.mode must be cut, dissolve, wipe, push, or none")
             normalized.append({"type": kind, "mode": mode, "duration_seconds": _number(item.get("duration_seconds", 0.45), f"{field}.duration_seconds", minimum=0.2, maximum=2)})
     return normalized
 
@@ -252,6 +260,18 @@ def apply_config(project: dict[str, Any], config: dict[str, Any], project_dir: P
         if scene_id not in scene_by_id:
             raise MediaEffectsError(f"Unknown scene ID in effects configuration: {scene_id}")
         selected = normalize_effects(effects, project_dir)
+        profile = project.get("style_profile", {})
+        motion_profile = profile.get("motion", {}) if isinstance(profile, dict) else {}
+        allowed_image_modes = motion_profile.get("image_modes")
+        transition_profile = profile.get("transitions", {}) if isinstance(profile, dict) else {}
+        allowed_transitions = transition_profile.get("allowed")
+        for effect in selected:
+            if effect["type"] == "image-motion" and isinstance(allowed_image_modes, list) and effect["mode"] not in allowed_image_modes:
+                raise MediaEffectsError(f"Scene {scene_id} image motion {effect['mode']} is not allowed by the selected style profile")
+            if effect["type"] == "scene-transition" and isinstance(allowed_transitions, list):
+                transition_mode = "dissolve" if effect["mode"] == "fade" else effect["mode"]
+                if transition_mode not in allowed_transitions:
+                    raise MediaEffectsError(f"Scene {scene_id} transition {effect['mode']} is not allowed by the selected style profile")
         if any(effect["type"] == "brand-motion-kit" for effect in selected):
             raise MediaEffectsError("brand-motion-kit must be configured globally, not inside a scene")
         scene = scene_by_id[scene_id]
@@ -281,7 +301,12 @@ def apply_recipe(project: dict[str, Any], recipe: str) -> dict[str, Any]:
     scenes = project.get("scenes")
     if not isinstance(scenes, list) or not scenes or any(not isinstance(scene, dict) for scene in scenes):
         raise MediaEffectsError("Scene project has no valid scenes")
-    project["theme"] = dict(THEME_DEFAULTS)
+    project["theme"] = dict(project.get("theme") or THEME_DEFAULTS)
+    style = project.get("style_profile", {})
+    transition_profile = style.get("transitions", {}) if isinstance(style, dict) else {}
+    allowed_transitions = transition_profile.get("allowed", ["cut"])
+    transition_mode = next((mode for mode in ("dissolve", "wipe", "push") if mode in allowed_transitions), "cut")
+    transition_duration = transition_profile.get("dissolve_seconds", transition_profile.get("wipe_seconds", 0.4))
     for scene in scenes:
         current = scene.get("effects", [])
         if not isinstance(current, list) or any(not isinstance(effect, dict) or not isinstance(effect.get("type"), str) or effect.get("type") not in _EFFECTS for effect in current):
@@ -314,7 +339,7 @@ def apply_recipe(project: dict[str, Any], recipe: str) -> dict[str, Any]:
             additions = [
                 {"type": "kinetic-type", "entrance": "rise", "emphasis": "highlight" if scene.get("kind") == "hook" else "underline"},
                 {"type": "editorial-pacing", "tempo": "balanced"},
-                {"type": "scene-transition", "mode": "fade" if scene.get("kind") in ("hook", "cta") else "wipe", "duration_seconds": 0.45},
+                {"type": "scene-transition", "mode": transition_mode, "duration_seconds": transition_duration},
             ]
             if scene.get("kind") == "hook":
                 additions.append({"type": "section-label", "text": "THE STORY"})

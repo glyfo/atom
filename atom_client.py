@@ -31,6 +31,12 @@ from local_skills import LocalSkillError, inspect_audio, linkedin_render_plan, s
 from media_scene import PATTERNS, SceneError, compose as compose_scene
 from media_render import RenderError, render as render_scene, requirements as media_render_requirements
 from media_effects import COMPONENTS as MEDIA_EFFECT_COMPONENTS, MediaEffectsError, RECIPES as MEDIA_EFFECT_RECIPES, apply_to_bundle as apply_media_effects
+from media_style import StyleError, available_profiles, load_style_profile
+from media_style_preview import render_style_preview
+from scene_assets import SceneAssetError, build_scene_assets, mark_scene_assets_reviewed
+from media_audio import MediaAudioError, mix_audio
+from media_review import MediaReviewError, scene_review
+from media_package import MediaPackageError, package_video, VARIANTS as MEDIA_VARIANTS
 from newsletter_storyboard import (
     DEFAULT_DURATION_SECONDS,
     StoryboardError,
@@ -45,7 +51,7 @@ DEFAULT_PORT = 9077
 DEFAULT_RUNTIME = "llama.cpp"
 DEFAULT_MODEL = "lfm3-1.7b"
 CLIENT_PACKAGE = "atom-cli"
-CLIENT_VERSION = "0.5.32"
+CLIENT_VERSION = "0.5.33"
 MIN_SERVER_VERSION = "0.4.24"
 READY_TIMEOUT_SECONDS = 7200
 MEDIA_RESPONSE_LIMIT = 96 * 1024 * 1024
@@ -348,6 +354,7 @@ def run_cpu_media_test(output_dir: Path, progress: Optional[Callable[[str], None
             ],
             "image": [
                 {"type": "image-parallax", "background_path": "assets/background.png", "foreground_path": "assets/foreground.png", "direction": "right", "intensity": 0.035},
+                {"type": "image-motion", "mode": "slow-push"},
                 {"type": "image-treatment", "style": "cinematic"},
                 {"type": "stat-callout", "value": "42%", "label": "CPU effects rendered", "source": "Local validation"},
             ],
@@ -382,11 +389,13 @@ def local_motion_skill_status() -> dict[str, Any]:
 
 def local_utility_skill_status() -> dict[str, Any]:
     ffprobe_ready = bool(shutil.which("ffprobe"))
+    ffmpeg_ready = bool(shutil.which("ffmpeg"))
     return {
         "script-to-captions": {"status": "ready", "location": "mac"},
         "linkedin-render-plan": {"status": "ready", "location": "mac"},
         "audio-inspect": {"status": "ready" if ffprobe_ready else "blocked", "location": "mac", "requirements": {"ffprobe": ffprobe_ready}},
-        "video-validate": {"status": "ready" if ffprobe_ready else "blocked", "location": "mac", "requirements": {"ffprobe": ffprobe_ready}},
+        "audio-mix": {"status": "ready" if ffprobe_ready and ffmpeg_ready else "blocked", "location": "mac-cpu", "requirements": {"ffmpeg": ffmpeg_ready, "ffprobe": ffprobe_ready}},
+        "video-validate": {"status": "ready" if ffprobe_ready and ffmpeg_ready else "blocked", "location": "mac-cpu", "requirements": {"ffmpeg": ffmpeg_ready, "ffprobe": ffprobe_ready}},
     }
 
 
@@ -395,10 +404,13 @@ def local_media_skill_status() -> dict[str, Any]:
     render_ready = all(requirements.values())
     component_status = {name: {"status": "ready", "location": "mac-cpu"} for name in MEDIA_EFFECT_COMPONENTS}
     return {
+        "style-preview": {"status": "ready" if requirements.get("playwright") and requirements.get("chromium") else "blocked", "location": "mac-cpu", "styles": available_profiles()},
         "scene-compose": {"status": "ready", "location": "mac", "newsletter_drafting": "requires_connected_atom_text"},
         **component_status,
         "scene-effects": {"status": "ready", "location": "mac-cpu", "recipes": list(MEDIA_EFFECT_RECIPES), "composes": list(MEDIA_EFFECT_COMPONENTS)},
         "scene-render": {"status": "ready" if render_ready else "blocked", "location": "mac-cpu", "requirements": requirements},
+        "scene-review": {"status": "ready" if requirements.get("playwright") and requirements.get("chromium") and requirements.get("ffmpeg") else "blocked", "location": "mac-cpu", "requirements": requirements},
+        "video-package": {"status": "ready" if requirements.get("ffmpeg") and requirements.get("ffprobe") else "blocked", "location": "mac-cpu", "variants": list(MEDIA_VARIANTS)},
     }
 
 
@@ -426,7 +438,7 @@ def apply_media_component(args: argparse.Namespace) -> dict[str, Any]:
         config = {"schema_version": "atom.media-effects/v1", "effects": [effect] if scene_config is None else [], "scenes": scene_config or {}}
     else:
         effect = {"type": name}
-        for key in ("label", "detail", "source", "quote", "attribution", "value", "prefix", "suffix", "title", "text", "style", "mode", "duration_seconds", "decimals"):
+        for key in ("label", "detail", "source", "quote", "attribution", "value", "prefix", "suffix", "title", "text", "style", "mode", "direction", "duration_seconds", "decimals"):
             if hasattr(args, key) and getattr(args, key) is not None:
                 effect[key] = getattr(args, key)
         if name == "kinetic-captions":
@@ -559,7 +571,10 @@ def compose_newsletter_project(args: argparse.Namespace, client: Optional[AtomCl
     source_path: Optional[Path]
     generation: Optional[dict[str, Any]] = None
     selected_pattern = args.pattern
+    selected_style = args.style
     if args.newsletter is not None:
+        if selected_style is None:
+            raise AtomClientError("Review both style boards first: run `atom skill style-preview`, then choose --style cinematic-editorial or --style data-newsroom")
         source_path = args.newsletter.expanduser().resolve()
         try:
             source_text = source_path.read_text(encoding="utf-8")
@@ -612,13 +627,24 @@ def compose_newsletter_project(args: argparse.Namespace, client: Optional[AtomCl
                 old_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
                 generation = old_manifest.get("generation")
                 selected_pattern = selected_pattern or old_manifest.get("pattern")
+                selected_style = selected_style or old_manifest.get("style", {}).get("id")
             except (OSError, json.JSONDecodeError):
                 generation = None
+        asset_plan_path = output_dir / "asset-plan.json"
+        if asset_plan_path.is_file():
+            try:
+                asset_plan = json.loads(asset_plan_path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                asset_plan = {}
+            if asset_plan.get("assets") and asset_plan.get("review_status") != "approved_by_operator":
+                raise AtomClientError(f"Review generated images first: open {output_dir / 'asset-review.html'}, then run `atom skill scene-assets --input-dir {output_dir} --mark-reviewed`")
         selected_pattern = selected_pattern or "hook-story-cta"
         _write_json(output_dir / "storyboard.json", storyboard)
     try:
         selected_pattern = selected_pattern or "hook-story-cta"
-        result = compose_scene(storyboard, selected_pattern, output_dir, source_text=source_text, source_path=source_path, source_url=args.source_url or storyboard.get("source_url"), generation=generation)
+        if selected_style is None:
+            raise SceneError("Choose a visual direction first: run `atom skill style-preview`, review both boards, then pass --style cinematic-editorial or --style data-newsroom")
+        result = compose_scene(storyboard, selected_pattern, output_dir, source_text=source_text, source_path=source_path, source_url=args.source_url or storyboard.get("source_url"), generation=generation, style_id=selected_style)
     except (SceneError, OSError) as error:
         raise AtomClientError(str(error)) from error
     result["draft"] = str(output_dir / "draft.json") if (output_dir / "draft.json").is_file() else None
@@ -631,6 +657,38 @@ def render_scene_project(args: argparse.Namespace) -> dict[str, Any]:
     try:
         return render_scene(args.input_dir, args.output, args.preset, progress=progress)
     except RenderError as error:
+        raise AtomClientError(str(error)) from error
+
+
+def generate_scene_assets(args: argparse.Namespace, client: Optional[AtomClient] = None) -> dict[str, Any]:
+    project = args.input_dir.expanduser().resolve()
+    profile_rules: list[str] = []
+    style_id = None
+    try:
+        manifest = json.loads((project / "manifest.json").read_text(encoding="utf-8"))
+        style_id = manifest.get("style", {}).get("id")
+    except (OSError, json.JSONDecodeError, AttributeError):
+        pass
+    if style_id:
+        try:
+            profile_rules = load_style_profile(style_id)["imagery"]["prompt_rules"]
+        except StyleError as error:
+            raise AtomClientError(str(error)) from error
+    generator = None
+    if args.mark_reviewed:
+        if args.force:
+            raise AtomClientError("Do not combine --mark-reviewed and --force")
+        try:
+            return mark_scene_assets_reviewed(project)
+        except (SceneAssetError, OSError) as error:
+            raise AtomClientError(str(error)) from error
+    if args.generate_missing or args.scene:
+        if client is None:
+            raise AtomClientError("Still-image generation needs a connected Atom server. Run: atom connect")
+        generator = lambda prompt, path, width, height, steps: generate_image(client, prompt, path, width, height, steps)
+    try:
+        return build_scene_assets(project, generate_missing=args.generate_missing, scene_ids=[args.scene] if args.scene else None, force=args.force, generate=generator, style_prompt_rules=profile_rules, width=args.width, height=args.height, steps=args.steps)
+    except (SceneAssetError, OSError) as error:
         raise AtomClientError(str(error)) from error
 
 
@@ -1101,7 +1159,21 @@ def main(argv: Optional[list[str]] = None) -> int:
     compose.add_argument("--tone", default="clear, informed, and conversational")
     compose.add_argument("--model", default=DEFAULT_MODEL)
     compose.add_argument("--pattern", choices=PATTERNS)
+    compose.add_argument("--style", choices=tuple(available_profiles()), help="Reviewed visual direction; choose after style-preview")
     compose.add_argument("--output-dir", type=Path, default=Path("newsletter-video"))
+    style_preview = skills_sub.add_parser("style-preview", help="Render both local visual directions for review")
+    style_preview.add_argument("--style", action="append", choices=tuple(available_profiles()), help="Render one or more styles; omit to render all")
+    style_preview.add_argument("--output-dir", type=Path, default=Path("style-preview"))
+    assets = skills_sub.add_parser("scene-assets", help="Generate optional stills for selected storyboard scenes")
+    assets.add_argument("--input-dir", required=True, type=Path)
+    asset_action = assets.add_mutually_exclusive_group(required=True)
+    asset_action.add_argument("--generate-missing", action="store_true", help="Generate missing selected-image scenes, up to five per command")
+    asset_action.add_argument("--scene", help="Generate or regenerate one generated_image scene")
+    asset_action.add_argument("--mark-reviewed", action="store_true", help="Approve the current images after opening asset-review.html")
+    assets.add_argument("--force", action="store_true", help="Regenerate one Atom-generated still; requires --scene")
+    assets.add_argument("--width", type=int, default=1024)
+    assets.add_argument("--height", type=int, default=576)
+    assets.add_argument("--steps", type=int, default=12)
     effects = skills_sub.add_parser("scene-effects", help="Apply reusable effects or a composition recipe to a scene project")
     effects.add_argument("--input-dir", required=True, type=Path)
     effect_choice = effects.add_mutually_exclusive_group(required=True)
@@ -1116,6 +1188,10 @@ def main(argv: Optional[list[str]] = None) -> int:
     parallax.add_argument("--background", required=True, help="Aligned background image under the project directory")
     parallax.add_argument("--foreground", required=True, help="Aligned foreground image under the project directory")
     parallax.add_argument("--direction", choices=("left", "right"), default="right"); parallax.add_argument("--intensity", type=float, default=0.035)
+    image_motion = skills_sub.add_parser("image-motion", help="Set bounded CPU motion for a scene still")
+    image_motion.add_argument("--input-dir", required=True, type=Path); image_motion.add_argument("--scene", required=True)
+    image_motion.add_argument("--mode", choices=("static", "slow-push", "slow-pull", "horizontal-drift"), required=True)
+    image_motion.add_argument("--direction", choices=("left", "right"), default="right")
     callout = skills_sub.add_parser("stat-callout", help="Add an animated metric to one scene")
     callout.add_argument("--input-dir", required=True, type=Path); callout.add_argument("--scene", required=True)
     callout.add_argument("--value", required=True); callout.add_argument("--label", required=True); callout.add_argument("--source")
@@ -1154,12 +1230,23 @@ def main(argv: Optional[list[str]] = None) -> int:
     treatment.add_argument("--style", choices=("cinematic", "warm", "cool", "mono"), default="cinematic")
     transition = skills_sub.add_parser("scene-transition", help="Add a short fade or wipe at a scene entrance")
     transition.add_argument("--input-dir", required=True, type=Path); transition.add_argument("--scene", required=True)
-    transition.add_argument("--mode", choices=("fade", "wipe", "none"), default="wipe")
+    transition.add_argument("--mode", choices=("cut", "dissolve", "wipe", "push", "none"), default="wipe")
     transition.add_argument("--duration-seconds", type=float, default=0.45)
     render = skills_sub.add_parser("scene-render", help="Render a composed LinkedIn scene project to MP4")
     render.add_argument("--input-dir", required=True, type=Path)
     render.add_argument("--output", type=Path, default=Path("linkedin-video.mp4"))
     render.add_argument("--preset", choices=("linkedin",), default="linkedin")
+    review = skills_sub.add_parser("scene-review", help="Check source/style evidence and create scene review images")
+    review.add_argument("--input-dir", required=True, type=Path)
+    review.add_argument("--video", type=Path, help="Optional final video to sample instead of the browser scene project")
+    review.add_argument("--output-dir", type=Path)
+    package = skills_sub.add_parser("video-package", help="Create a reviewed poster and optional center-cropped versions")
+    package.add_argument("--input", required=True, type=Path)
+    package.add_argument("--review-dir", required=True, type=Path)
+    package.add_argument("--output-dir", type=Path, default=Path("video-package"))
+    package.add_argument("--thumbnail-at", type=float, default=1.0)
+    package.add_argument("--alternate", action="append", choices=tuple(MEDIA_VARIANTS), help="Optional output aspect ratio: square, portrait, or landscape")
+    package.add_argument("--human-reviewed", action="store_true", help="Confirm you reviewed the full video and scene report")
     for name, help_text in (
         ("script-to-captions", "Write an SRT file from timed cue JSON"),
         ("linkedin-render-plan", "Create a vertical render plan from scene JSON"),
@@ -1169,6 +1256,13 @@ def main(argv: Optional[list[str]] = None) -> int:
         item.add_argument("--output", required=True, type=Path)
     audio_inspect = skills_sub.add_parser("audio-inspect", help="Inspect a local audio file")
     audio_inspect.add_argument("--input", required=True, type=Path)
+    audio_mix = skills_sub.add_parser("audio-mix", help="Mix supplied narration and optional music into a silent MP4")
+    audio_mix.add_argument("--input", required=True, type=Path, help="Silent scene-render MP4")
+    audio_mix.add_argument("--voice", required=True, type=Path, help="Recorded narration WAV, MP3, or M4A")
+    audio_mix.add_argument("--music", type=Path, help="Optional user-supplied music WAV, MP3, or M4A")
+    audio_mix.add_argument("--output", required=True, type=Path)
+    audio_mix.add_argument("--duration-policy", choices=("strict", "fit"), default="strict", help="Reject mismatched narration or explicitly trim/pad it to the video duration")
+    audio_mix.add_argument("--music-gain", type=float, default=0.16, help="Music bed gain from 0 to 0.5")
     video_validate = skills_sub.add_parser("video-validate", help="Validate a local MP4 video file")
     video_validate.add_argument("--input", required=True, type=Path)
     test = sub.add_parser("test", help="Validate one Atom Skill or a Skill sequence")
@@ -1202,6 +1296,15 @@ def main(argv: Optional[list[str]] = None) -> int:
             output = generate_image_to_motion(args.input, args.output, args.duration, args.preset)
         elif args.command == "skill" and args.skill_command == "scene-render":
             output = render_scene_project(args)
+        elif args.command == "skill" and args.skill_command == "scene-review":
+            output = scene_review(args.input_dir, output_dir=args.output_dir, video_path=args.video)
+        elif args.command == "skill" and args.skill_command == "video-package":
+            output = package_video(args.input, args.review_dir, args.output_dir, human_reviewed=args.human_reviewed, timestamp_seconds=args.thumbnail_at, variants=args.alternate)
+        elif args.command == "skill" and args.skill_command == "style-preview":
+            output = render_style_preview(args.style, args.output_dir)
+        elif args.command == "skill" and args.skill_command == "scene-assets":
+            client = client_for(args.name) if args.generate_missing or args.scene else None
+            output = generate_scene_assets(args, client)
         elif args.command == "skill" and args.skill_command == "scene-compose":
             client = client_for(args.name) if args.newsletter is not None else None
             output = compose_newsletter_project(args, client)
@@ -1222,6 +1325,8 @@ def main(argv: Optional[list[str]] = None) -> int:
                     output = linkedin_render_plan(args.input, args.output)
                 elif args.skill_command == "audio-inspect":
                     output = inspect_audio(args.input)
+                elif args.skill_command == "audio-mix":
+                    output = mix_audio(args.input, args.voice, args.output, music=args.music, duration_policy=args.duration_policy, music_gain=args.music_gain)
                 else:
                     output = validate_video(args.input)
             except LocalSkillError as error:
@@ -1273,21 +1378,51 @@ def main(argv: Optional[list[str]] = None) -> int:
                 print(skill_test_summary(output))
         elif args.command == "skill" and args.skill_command == "scene-compose":
             print("Newsletter scene project created.")
-            print(f"Pattern: {output['pattern']} · {output['scenes']} scenes · {output['duration_seconds']} s")
+            print(f"Style: {output['style']} · {output['scenes']} scenes · {output['duration_seconds']} s")
             print(f"Review: {output['storyboard']}")
             print(f"Project: {output['project_dir']}")
             print(f"Apply storyboard edits: atom skill scene-compose --storyboard {output['storyboard']} --output-dir {output['project_dir']}")
             print(f"Render: atom skill scene-render --input-dir {output['project_dir']} --output linkedin-video.mp4")
+        elif args.command == "skill" and args.skill_command == "style-preview":
+            print("Style previews rendered locally on CPU.")
+            for style in output["styles"]:
+                print(f"{style['style_id']}: {style['path']}/contact-sheet.png")
+                print(f"  Mobile scenes: {style['path']}/scene-1.png through scene-5.png")
+                print(f"  Contrast: {style['contrast_ratio']}:1 · Profile SHA-256: {style['sha256']}")
+        elif args.command == "skill" and args.skill_command == "scene-assets":
+            if output.get("review_status") == "approved_by_operator":
+                print("Scene images approved for recomposition.")
+                print(f"Asset trace: {output['plan']}")
+                print(f"Rebuild: atom skill scene-compose --storyboard {args.input_dir / 'storyboard.json'} --output-dir {args.input_dir}")
+            else:
+                print(f"Scene images generated: {output['generated']}")
+                print(f"Review: {output['review']}")
+                print(f"Asset trace: {output['plan']}")
+                print(f"After review, approve and rebuild: atom skill scene-assets --input-dir {args.input_dir} --mark-reviewed")
         elif args.command == "skill" and args.skill_command == "scene-render":
             print("LinkedIn video rendered.")
             print(f"File: {output['path']} · {output['width']} × {output['height']} · {format_elapsed_ms(output['render_elapsed_ms'])}")
+            print(f"Manifest: {output['manifest']}")
+        elif args.command == "skill" and args.skill_command == "scene-review":
+            print(f"Deterministic review: {output['result']} · {output['scenes']} scenes · style {output['style'].get('id', 'unverified')}")
+            for check in output["checks"]:
+                print(f"  {'passed' if check['passed'] else 'review'}  {check['id']}")
+            print(f"Contact sheet: {output['contact_sheet']}")
+            print(f"Report: {output['review_dir']}/report.md")
+            print("Source matching does not prove semantic support; review the images, narrative, and audio manually.")
+        elif args.command == "skill" and args.skill_command == "video-package":
+            print(f"Video package created: {output['output_dir']}")
+            for item in output["files"]:
+                print(f"  {item['role']}: {item['path']} · {item['width']} × {item['height']}")
             print(f"Manifest: {output['manifest']}")
         else:
             print(json.dumps(output, indent=2))
         return 0
     except AtomClientError as error:
         print(f"atom: {error}", file=sys.stderr); return 2
-    except (StoryboardError, SceneError, RenderError, MediaEffectsError, LocalSkillError, OSError) as error:
+    except (StoryboardError, SceneError, RenderError, MediaEffectsError, LocalSkillError, SceneAssetError, MediaAudioError, MediaReviewError, MediaPackageError, OSError) as error:
+        print(f"atom: {error}", file=sys.stderr); return 2
+    except StyleError as error:
         print(f"atom: {error}", file=sys.stderr); return 2
 
 

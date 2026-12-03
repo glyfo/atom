@@ -1,10 +1,8 @@
 # Create a LinkedIn video from a newsletter
 
-This workflow converts a newsletter into a short vertical video. Atom drafts an editable script and storyboard. You review the draft, compose it with a reusable scene pattern, and render the MP4 on the Mac.
+Atom turns a reviewed newsletter into a short vertical video project. Newsletter drafting and optional still-image generation use the connected Atom node. Scene composition, motion, transitions, rendering, audio mixing, and review run on the Mac CPU. This workflow does not call the GPU video endpoint.
 
 ## Prepare the Mac
-
-Install FFmpeg, Playwright, and its Chromium browser once:
 
 ```bash
 brew install ffmpeg
@@ -13,13 +11,21 @@ python3 -m venv "$HOME/.atom-media"
 "$HOME/.atom-media/bin/python" -m playwright install chromium
 ```
 
-Put `$HOME/.atom-media/bin` first in `PATH` while running `atom`. The CLI then uses the Python environment that contains Playwright.
+Put `$HOME/.atom-media/bin` first in `PATH` while running `atom`. Connect to the Atom server before drafting. The newsletter text is sent to the selected Atom text model; do not submit content you cannot send to that node.
 
-Connect the Mac to the Windows Atom server before drafting from newsletter text. Atom sends the newsletter to the configured text model. Keep this in mind when the newsletter contains private or customer data.
+## 1. Choose a visual direction
 
-## Draft and review a storyboard
+Create mobile previews for both bundled profiles:
 
-Save the newsletter as Markdown or plain text. Run `scene-compose`:
+```bash
+PATH="$HOME/.atom-media/bin:$PATH" atom skill style-preview --output-dir style-preview
+open style-preview/cinematic-editorial/contact-sheet.png
+open style-preview/data-newsroom/contact-sheet.png
+```
+
+Each profile defines its own licensed fonts, palette, type scale, safe area, graphic treatment, motion bounds, transition rules, and narration direction. `style-preview` runs locally and makes no inference request. Review the 360 × 640 scene samples, then pass the chosen style to `scene-compose`.
+
+## 2. Draft the storyboard
 
 ```bash
 PATH="$HOME/.atom-media/bin:$PATH" atom skill scene-compose \
@@ -27,10 +33,11 @@ PATH="$HOME/.atom-media/bin:$PATH" atom skill scene-compose \
   --source-url https://example.com/newsletter \
   --duration 45 \
   --pattern hook-story-cta \
+  --style cinematic-editorial \
   --output-dir linkedin-project
 ```
 
-The command creates:
+Review `draft.json` and `storyboard.json` before production. The storyboard separates narration, on-screen text, source excerpts, visual purpose, visual mode, and optional image prompt. Exact quote checks only establish that text appears in the source; they do not prove that a claim is supported. Review claims, numbers, names, and units yourself.
 
 ```text
 linkedin-project/
@@ -40,53 +47,70 @@ linkedin-project/
   scene.json
   index.html
   manifest.json
+  style-profile/       # selected profile, fonts, and licenses
 ```
 
-`draft.json` records the prompt, raw model response, token usage when reported, and validated storyboard. `storyboard.json` is the editable review copy. Each factual scene must cite an exact excerpt from the newsletter. Atom checks that each excerpt appears in the source. This check does not prove that the excerpt supports the claim, so review the script before rendering.
+## 3. Generate and approve selected stills
 
-The first patterns are `hook-story-cta` and `insight-breakdown-cta`. They structure a hook, three to five content scenes, and a closing call to action. To add a supplied image, place it under `linkedin-project/` and set that scene's `image_path` to the relative path in `storyboard.json`.
+Only scenes explicitly marked `generated_image` are eligible. The image endpoint creates still images, at most five per command. It does not create video.
 
-After editing the storyboard, rebuild the scene files:
+```bash
+PATH="$HOME/.atom-media/bin:$PATH" atom skill scene-assets \
+  --input-dir linkedin-project --generate-missing
+open linkedin-project/asset-review.html
+PATH="$HOME/.atom-media/bin:$PATH" atom skill scene-assets \
+  --input-dir linkedin-project --mark-reviewed
+```
+
+`asset-plan.json` records each prompt, selected model, dimensions, file size, checksum, and generation time. The storyboard rebuild is blocked until these images are explicitly approved. Regeneration requires `--force --scene SCENE_ID` and does not overwrite supplied images.
+
+Recompose after storyboard or image edits. Keep the same style profile:
 
 ```bash
 PATH="$HOME/.atom-media/bin:$PATH" atom skill scene-compose \
   --storyboard linkedin-project/storyboard.json \
-  --pattern hook-story-cta \
+  --pattern hook-story-cta --style cinematic-editorial \
   --output-dir linkedin-project
+PATH="$HOME/.atom-media/bin:$PATH" atom skill scene-effects \
+  --input-dir linkedin-project --recipe premium-newsletter
 ```
 
-The rebuild preserves `source.md`, `draft.json`, and the edited storyboard. It updates the generated scene files and manifest.
+## 4. Render, add recorded audio, and review
 
-## Add a visual recipe
-
-Apply reusable CPU-rendered effects to the project before rendering:
-
-```bash
-PATH="$HOME/.atom-media/bin:$PATH" atom skill scene-effects --input-dir linkedin-project --recipe newsletter-editorial
-```
-
-For a video centered on data, add `metric` objects to the relevant content scenes in `storyboard.json`, rebuild the project, then apply `data-story`. For individual choices, pass an `atom.media-effects/v1` configuration with `--effects effects.json`. Components include title entrances, metric callouts, project colors, pacing, and parallax using supplied aligned foreground and background layers. See [the scene format reference](media-scenes.md#composable-effects) for the schema and limits.
-
-To validate the local CPU renderer without contacting the Atom server, run `atom test cpu`. It renders a 30-second sample using all fifteen media components and saves the MP4, scene project, and capture report under `atom-cpu-test/`.
-
-## Render and review the video
-
-Render the project to H.264 MP4:
+Render a silent master with software rendering and FFmpeg:
 
 ```bash
 PATH="$HOME/.atom-media/bin:$PATH" atom skill scene-render \
-  --input-dir linkedin-project \
-  --output linkedin-video.mp4
+  --input-dir linkedin-project --output silent-master.mp4
 ```
 
-The renderer creates a 1080 × 1920 video at 30 fps. Chromium draws the scenes with software rendering. FFmpeg encodes the MP4. Rendering takes at least as long as the video duration, followed by encoding time.
+Add a recorded voiceover and optional user-supplied music:
 
-Review the MP4 on a phone-sized screen. Check that the hook is clear, the text fits within safe margins, each scene carries one point, the pace fits the narration, and the closing call to action is visible. The renderer creates silent video. It does not write captions, generate narration, make new images, or publish to LinkedIn.
+```bash
+PATH="$HOME/.atom-media/bin:$PATH" atom skill audio-mix \
+  --input silent-master.mp4 --voice voiceover.wav \
+  --music licensed-track.wav --output final.mp4
+```
 
-`manifest.json` records the newsletter and storyboard hashes, scene pattern, render settings, tool versions, elapsed time, output dimensions, frame count, file size, and SHA-256. `draft.json` preserves the source prompt and model response for later review.
+The default `strict` policy rejects narration more than 0.5 seconds away from the video duration. `--duration-policy fit` explicitly pads or trims the narration to fit. Music is optional, user-supplied, and mixed below the voice. The CLI measures loudness and peaks; it does not claim a platform loudness target or synthesize a voice.
 
-## Use an existing storyboard offline
+Generate scene samples and a review report, then validate the final file:
 
-If you already have a reviewed storyboard and `source.md`, `scene-compose` and `scene-render` do not need a connected Atom server. Newsletter drafting does require a connected server.
+```bash
+PATH="$HOME/.atom-media/bin:$PATH" atom skill scene-review \
+  --input-dir linkedin-project --video final.mp4
+PATH="$HOME/.atom-media/bin:$PATH" atom skill video-validate --input final.mp4
+PATH="$HOME/.atom-media/bin:$PATH" atom skill video-package \
+  --input final.mp4 --review-dir linkedin-project/review \
+  --output-dir distribution --human-reviewed
+```
 
-Check local requirements with `atom skill list`. The render Skill needs Python Playwright, Playwright's Chromium browser, FFmpeg, and ffprobe. Install the two FFmpeg tools with `brew install ffmpeg`.
+The review report separates deterministic checks from human judgment. It checks exact source excerpts, numeric-token presence, timing, bundled profile/font hashes, and registered assets. It samples each scene and transition into a contact sheet. Source string checks do not prove semantic support, and automated checks cannot decide whether the images, pacing, narration, or transitions feel editorially right. Inspect the contact sheet, audio, and full video before distribution.
+
+`video-package` requires a passing scene report for that exact file and the explicit `--human-reviewed` confirmation. It writes a 1080 × 1920 poster by default. Optional `--alternate square`, `--alternate portrait`, or `--alternate landscape` create center-cropped versions; review each crop before publishing because automatic reframing can cut off important content.
+
+## Local CPU check
+
+`atom test cpu` renders a 30-second project with all local visual components. It does not use the Atom server or GPU endpoints. The output and report are saved under `atom-cpu-test/`.
+
+The video render requires Playwright, Chromium, FFmpeg, and ffprobe. The local utility commands do not require a connected Atom node. Newsletter drafting and generated stills do.

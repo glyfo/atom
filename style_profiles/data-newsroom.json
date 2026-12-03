@@ -1,0 +1,19 @@
+{
+  "schema": "atom.media-style/v1",
+  "style_id": "data-newsroom",
+  "version": 1,
+  "canvas": {"width": 1080, "height": 1920, "fps": 30},
+  "safe_area": {"left": 90, "right": 90, "top": 140, "bottom": 240},
+  "palette": {"paper": "#F7F5EF", "panel": "#FFFFFF", "ink": "#17212B", "muted": "#55616D", "accent": "#315FE8", "secondary": "#D9534A"},
+  "fonts": {
+    "sans": {"family": "Atom IBM Plex Sans", "file": "fonts/ibm-plex-sans.ttf", "weights": [400, 600, 700]},
+    "mono": {"family": "Atom IBM Plex Mono", "file": "fonts/ibm-plex-mono.ttf", "weights": [400, 600], "use": "numbers-and-sources"}
+  },
+  "type_scale": {"hook": 92, "title": 68, "body": 40, "caption": 42, "label": 32, "detail": 32, "numeric": 64, "minimum": 32},
+  "imagery": {"mode": "data-led-editorial", "prompt_rules": ["one clear subject", "text-free", "leave negative space", "use photographs only when they explain the story"]},
+  "graphics": {"style": "newsroom-panels", "panel_radius": 18, "line_weight": 4, "chart_labels": "direct"},
+  "motion": {"image_modes": ["static", "slow-push", "slow-pull", "horizontal-drift"], "default_image_motion": "static", "max_scale_change": 0.05, "text_entrance": "short-rise", "chart_reveal": "brief"},
+  "transitions": {"allowed": ["cut", "wipe"], "default": "cut", "wipe_seconds": 0.3},
+  "captions": {"font": "sans", "size": 42, "max_lines": 2, "position": "lower-safe-area"},
+  "narration": {"tone": "direct-explainer", "pace_wpm": 145, "music": "optional-user-supplied"}
+}

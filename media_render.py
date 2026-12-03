@@ -94,14 +94,38 @@ def _timeline_filter(scenes: list[dict[str, Any]], scene_marks: list[dict[str, A
         label = f"scene{index}"
         labels.append(f"[{label}]")
         filters.append(
-            f"[0:v]trim=start={start:.6f}:end={end:.6f},setpts=(PTS-STARTPTS)*{target/raw_duration:.9f}[{label}]"
+            f"[0:v]trim=start={start:.6f}:end={end:.6f},setpts=(PTS-STARTPTS)*{target/raw_duration:.9f},"
+            "scale=1080:1920:force_original_aspect_ratio=decrease:flags=lanczos,"
+            "pad=1080:1920:(ow-iw)/2:(oh-ih)/2:black,setsar=1,fps=30,format=yuv420p,settb=AVTB"
+            f"[{label}]"
         )
-    filters.append(
-        "".join(labels) + f"concat=n={len(scenes)}:v=1:a=0,"
-        "scale=1080:1920:force_original_aspect_ratio=decrease:flags=lanczos,"
-        "pad=1080:1920:(ow-iw)/2:(oh-ih)/2:black,setsar=1,fps=30,"
-        "tpad=stop_mode=clone:stop_duration=1[outv]"
-    )
+    current = labels[0]
+    current_duration = float(scenes[0]["duration_seconds"])
+    for index in range(1, len(scenes)):
+        scene = scenes[index]
+        transition = next((item for item in scene.get("effects", []) if isinstance(item, dict) and item.get("type") == "scene-transition"), None)
+        mode = transition.get("mode", "cut") if transition else "cut"
+        if mode in ("none", "cut"):
+            joined = f"join{index}"
+            filters.append(f"{current}{labels[index]}concat=n=2:v=1:a=0[{joined}]")
+            current = f"[{joined}]"
+            current_duration += float(scene["duration_seconds"])
+            continue
+        mapping = {"fade": "fade", "dissolve": "fade", "wipe": "wipeleft", "push": "slideright"}
+        if mode not in mapping:
+            raise RenderError(f"Unsupported transition at scene boundary {scenes[index-1].get('id')} → {scene.get('id')}: {mode}")
+        transition_duration = float(transition.get("duration_seconds", 0.4))
+        if not math.isfinite(transition_duration) or transition_duration <= 0 or transition_duration > min(float(scenes[index-1]["duration_seconds"]), float(scene["duration_seconds"])) / 3:
+            raise RenderError(f"Invalid transition duration at scene boundary {scenes[index-1].get('id')} → {scene.get('id')}")
+        padded = f"pad{index}"
+        joined = f"join{index}"
+        # Hold the outgoing last frame through the overlap. This keeps the
+        # authored timeline duration unchanged while xfade blends the scenes.
+        filters.append(f"{current}tpad=stop_mode=clone:stop_duration={transition_duration:.6f}[{padded}]")
+        filters.append(f"[{padded}]{labels[index]}xfade=transition={mapping[mode]}:duration={transition_duration:.6f}:offset={current_duration:.6f}[{joined}]")
+        current = f"[{joined}]"
+        current_duration += float(scene["duration_seconds"])
+    filters.append(f"{current}fps=30,tpad=stop_mode=clone:stop_duration=1[outv]")
     return ";".join(filters)
 
 
