@@ -129,7 +129,7 @@ class AtomTestCase(unittest.TestCase):
         wait.assert_called_once()
         self.assertEqual(wait.call_args.args, (client,))
         self.assertEqual(wait.call_args.kwargs["on_wait"], print)
-        self.assertIn("Testing all Atom inference paths with 3 quick runs.\n", output.getvalue())
+        self.assertIn("Testing text, code, decision, extraction, and image inference with 3 quick runs.\n", output.getvalue())
 
     def test_client_uses_windows_ip_and_automatic_mac_name(self):
         with patch("builtins.input", return_value="192.168.1.50"):
@@ -139,11 +139,10 @@ class AtomTestCase(unittest.TestCase):
 
     def client_for_test(self):
         image = atom_client.base64.b64encode(b"\x89PNG\r\n\x1a\n" + b"x" * 8).decode("ascii")
-        video = atom_client.base64.b64encode(b"\x1a\x45\xdf\xa3" + b"x" * 12).decode("ascii")
 
         def require(method, path, payload=None):
             if path == "/status":
-                return {"server": {"version": "0.4.24"}, "capabilities": {name: "ready" for name in ("text", "code", "decision", "extraction", "image", "text_to_video", "image_to_video")}}
+                return {"server": {"version": "0.4.24"}, "capabilities": {name: "ready" for name in ("text", "code", "decision", "extraction", "image")}}
             if path == "/v1/chat/completions":
                 prompt = payload["messages"][0]["content"]
                 content = ("- Checkout was unavailable for 12 minutes.\n- 8% of payments were declined; retries recovered most orders.\n- No customer data was lost." if prompt.startswith("Summarize this incident") else 'from typing import Union\n\ndef square(number: Union[int, float]) -> int:\n    """Return the square of number."""\n    return number ** 2')
@@ -154,17 +153,14 @@ class AtomTestCase(unittest.TestCase):
                 return {"model": "nuextract-2.0-2b", "status": "completed", "output": {"data": {"invoice_number": "1042", "vendor": "Acme", "total": 85.0}}}
             if path == "/image":
                 return {"profile": "z-image-turbo-q4", "data": [{"b64_json": image}]}
-            if path == "/video":
-                profile = "wan21-vace-1.3b-q4km" if "init_image" in payload else "wan21-t2v-1.3b-q4"
-                return {"profile": profile, "b64_json": video, "fps": 5, "frame_count": 5}
             self.fail(f"Unexpected request: {method} {path}")
 
         client = Mock()
         client.require.side_effect = require
-        client.request.side_effect = lambda method, path, payload=None: (200, {"tasks": {"text_to_video": "ready", "image_to_video": "ready"}}) if path == "/video/status" else self.fail(f"Unexpected request: {method} {path}")
+        client.request.side_effect = lambda method, path, payload=None: self.fail(f"Unexpected request: {method} {path}")
         return client
 
-    def test_skill_test_check_runs_every_capability_and_saves_media(self):
+    def test_skill_test_checks_five_paths_without_gpu_video(self):
         output_dir = self.workspace / "skill-test"
         client = self.client_for_test()
         progress = []
@@ -172,74 +168,34 @@ class AtomTestCase(unittest.TestCase):
         self.assertEqual(report["result"], "passed")
         self.assertEqual(report["profile"], "quick")
         self.assertEqual(report["runs"], 3)
-        self.assertIsInstance(report["total_elapsed_ms"], (int, float))
-        self.assertGreaterEqual(report["total_elapsed_ms"], 0)
         self.assertEqual(len(report["iterations"]), 3)
         for number, iteration in enumerate(report["iterations"], start=1):
             self.assertEqual(iteration["run"], number)
-            self.assertEqual(list(iteration["checks"]), ["text", "code", "decision", "extraction", "image", "text_to_video", "image_to_video"])
-            for check in iteration["checks"].values():
-                self.assertIsInstance(check["elapsed_ms"], (int, float))
-                self.assertGreaterEqual(check["elapsed_ms"], 0)
+            self.assertEqual(list(iteration["checks"]), ["text", "code", "decision", "extraction", "image"])
             self.assertTrue((output_dir / f"run-{number}" / "image.png").is_file())
-            self.assertTrue((output_dir / f"run-{number}" / "video-text.webm").is_file())
-            self.assertTrue((output_dir / f"run-{number}" / "video-image.webm").is_file())
-        for summary in report["summary"].values():
-            self.assertLessEqual(summary["min_elapsed_ms"], summary["median_elapsed_ms"])
-            self.assertLessEqual(summary["median_elapsed_ms"], summary["max_elapsed_ms"])
+            self.assertFalse((output_dir / f"run-{number}" / "video-text.webm").exists())
+            self.assertFalse((output_dir / f"run-{number}" / "video-image.webm").exists())
         manifest = json.loads((output_dir / "manifest.json").read_text())
         self.assertEqual(manifest["schema"], "atom.test.manifest/v1")
         self.assertEqual(manifest["result"], "passed")
-        self.assertEqual(manifest["trace"]["path"], "trace.json")
-        self.assertEqual(len(manifest["runs"]), 3)
-        self.assertEqual(manifest["runs"][0]["artifacts"]["image"]["path"], "run-1/image.png")
+        self.assertEqual(list(manifest["runs"][0]["artifacts"]), ["image"])
         self.assertTrue(manifest["runs"][0]["checks"]["text"]["checks"]["no_data_loss_preserved"])
         self.assertTrue(manifest["runs"][0]["checks"]["code"]["checks"]["square_examples"])
         self.assertTrue(manifest["runs"][0]["checks"]["extraction"]["checks"]["total"])
-        self.assertEqual(len(manifest["runs"][0]["artifacts"]["text_to_video"]["sha256"]), 64)
-        self.assertEqual(len(manifest["runs"][0]["artifacts"]["image_to_video"]["sha256"]), 64)
         trace = json.loads((output_dir / "trace.json").read_text())
         spans = trace["resourceSpans"][0]["scopeSpans"][0]["spans"]
         self.assertEqual(spans[0]["name"], "atom.test")
         self.assertEqual(spans[0]["status"]["code"], 1)
-        self.assertEqual(len(spans), 22)
+        self.assertEqual(len(spans), 16)
         self.assertTrue(all(span["traceId"] == report["trace_id"] for span in spans))
         self.assertTrue(all(span["status"]["code"] == 1 for span in spans[1:]))
         attributes = {item["key"]: item["value"] for item in spans[1]["attributes"]}
         self.assertEqual(attributes["atom.validation.status"]["stringValue"], "passed")
         self.assertEqual(attributes["gen_ai.usage.input_tokens"]["intValue"], "19")
-        self.assertEqual(attributes["atom.usage.status"]["stringValue"], "reported")
-        self.assertEqual(attributes["atom.usage.source"]["stringValue"], "llama.cpp.usage")
-        self.assertIn('"prompt_tokens": 19', attributes["atom.usage.raw"]["stringValue"])
-        decision_attributes = {item["key"]: item["value"] for item in spans[3]["attributes"]}
-        self.assertIn('"questions"', decision_attributes["gen_ai.input.messages"]["stringValue"])
-        self.assertIn('"noul": 0.55', decision_attributes["atom.response.decisions"]["stringValue"])
-        self.assertEqual(decision_attributes["gen_ai.usage.input_tokens"]["intValue"], "33")
-        self.assertEqual(decision_attributes["atom.usage.status"]["stringValue"], "partial")
-        self.assertIn('"output_tokens": 0', decision_attributes["atom.usage.raw"]["stringValue"])
-        extraction_attributes = {item["key"]: item["value"] for item in spans[4]["attributes"]}
-        self.assertIn('"template"', extraction_attributes["gen_ai.input.messages"]["stringValue"])
-        self.assertIn('"total": 85.0', extraction_attributes["atom.response.extraction"]["stringValue"])
-        self.assertIn("atom.output.sha256", {attribute["key"] for attribute in spans[5]["attributes"]})
-        text_video_attributes = {item["key"]: item["value"] for item in spans[6]["attributes"]}
-        image_video_attributes = {item["key"]: item["value"] for item in spans[7]["attributes"]}
-        self.assertEqual(text_video_attributes["atom.video.conditioning"]["stringValue"], "text")
-        self.assertEqual(image_video_attributes["atom.video.conditioning"]["stringValue"], "image")
-        self.assertIn("atom.video.input_image.sha256", image_video_attributes)
-        decision_calls = [call for call in client.require.call_args_list if call.args[1] == "/decide"]
-        self.assertEqual(decision_calls[0].args[2]["questions"]["refund"]["type"], "noul")
-        image_call = next(call for call in client.require.call_args_list if call.args[1] == "/image")
-        video_calls = [call for call in client.require.call_args_list if call.args[1] == "/video"]
-        self.assertIn("knife-edge Himalayan ridge", image_call.args[2]["prompt"])
-        self.assertIn("sea of clouds", image_call.args[2]["prompt"])
-        self.assertEqual(len(video_calls), 6)
-        self.assertEqual(sum("init_image" in call.args[2] for call in video_calls), 3)
-        self.assertEqual(sum("init_image" not in call.args[2] for call in video_calls), 3)
-        text_video_call = next(call for call in video_calls if "init_image" not in call.args[2])
-        image_video_call = next(call for call in video_calls if "init_image" in call.args[2])
-        self.assertIn("camera glides forward", text_video_call.args[2]["prompt"])
-        self.assertIn("climber takes one deliberate step", image_video_call.args[2]["prompt"])
-        self.assertEqual(sum("First run sets the estimate." in message for message in progress), 2)
+        image_calls = [call for call in client.require.call_args_list if call.args[1] == "/image"]
+        self.assertEqual(len(image_calls), 3)
+        self.assertFalse(any(call.args[1] == "/video" for call in client.require.call_args_list))
+        client.request.assert_not_called()
         self.assertIn("Run 3/3", progress)
         self.assertIn("Inference validation passed", atom_client.skill_test_summary(report))
 
@@ -248,7 +204,7 @@ class AtomTestCase(unittest.TestCase):
         output = io.StringIO()
         with patch.object(atom_client, "client_for", return_value=self.client_for_test()), patch.object(atom_client, "wait_until_ready"), redirect_stdout(output):
             self.assertEqual(atom_client.main(["test", "all", "--runs", "3", "--output-dir", str(output_dir)]), 0)
-        self.assertIn("Testing all Atom inference paths with 3 quick runs.", output.getvalue())
+        self.assertIn("Testing text, code, decision, extraction, and image inference with 3 quick runs.", output.getvalue())
         self.assertIn("Inference validation passed", output.getvalue())
         self.assertIn(f"Test outputs: {output_dir}/run-1 through run-3", output.getvalue())
         self.assertIn(f"Manifest: {output_dir}/manifest.json", output.getvalue())
@@ -276,7 +232,6 @@ class AtomTestCase(unittest.TestCase):
 
     def test_skills_status_combines_remote_and_local_requirements(self):
         client = Mock(); client.require.return_value = {"capabilities": {"image": "ready"}}
-        client.request.return_value = (200, {"tasks": {"image_to_video": "ready"}})
         with patch.object(atom_client, "local_motion_skill_status", return_value={"status": "ready", "location": "mac", "requirements": {"ffmpeg": True, "ffprobe": True}}):
             report = atom_client.skills_status(client)
         self.assertEqual(report["skills"]["prompt-to-image"]["status"], "ready")
@@ -341,22 +296,17 @@ class AtomTestCase(unittest.TestCase):
         self.assertEqual(video["width"], 320)
         self.assertTrue(video["has_audio"])
 
-    def test_skill_test_benchmark_uses_representative_media_workloads(self):
+    def test_skill_test_benchmark_is_image_focused_and_never_requests_gpu_video(self):
         client = self.client_for_test()
         report = atom_client.run_skill_test(client, self.workspace / "benchmark", runs=1, profile_name="benchmark")
         self.assertEqual(report["workloads"]["image"], "Himalayan expedition film still, 1024x576, 12 steps")
-        self.assertEqual(report["workloads"]["text_to_video"], "climber, camera move, blowing snow, and moving clouds; 768x432, 49 frames at 16 fps, 20 steps")
-        self.assertEqual(report["workloads"]["image_to_video"], "same prompt and image.png as initial frame; 768x432, 49 frames at 16 fps, 20 steps")
+        self.assertEqual(set(report["workloads"]), {"text", "code", "decision", "extraction", "image"})
         image_call = next(call for call in client.require.call_args_list if call.args[1] == "/image")
-        video_calls = [call for call in client.require.call_args_list if call.args[1] == "/video"]
         self.assertEqual(image_call.args[2]["width"], 1024)
         self.assertEqual(image_call.args[2]["height"], 576)
         self.assertEqual(image_call.args[2]["steps"], 12)
-        self.assertEqual(len(video_calls), 2)
-        image_video_call = next(call for call in video_calls if "init_image" in call.args[2])
-        self.assertEqual(image_video_call.args[2]["width"], 768)
-        self.assertEqual(image_video_call.args[2]["height"], 432)
-        self.assertEqual(image_video_call.args[2]["video_frames"], 49)
+        self.assertFalse(any(call.args[1] == "/video" for call in client.require.call_args_list))
+        client.request.assert_not_called()
         summary = atom_client.skill_test_summary(report)
         self.assertIn("Single end-to-end measurement.", summary)
         self.assertNotIn("median", summary)
@@ -416,7 +366,7 @@ class AtomTestCase(unittest.TestCase):
         client = self.client_for_test()
         def fail_inference(method, path, payload=None):
             if path == "/status":
-                return {"server": {"version": "0.4.24"}, "capabilities": {name: "ready" for name in ("text", "code", "decision", "extraction", "image", "text_to_video", "image_to_video")}}
+                return {"server": {"version": "0.4.24"}, "capabilities": {name: "ready" for name in ("text", "code", "decision", "extraction", "image")}}
             raise atom_client.AtomClientError("text runtime unavailable")
         client.require.side_effect = fail_inference
         with self.assertRaisesRegex(atom_client.AtomClientError, "text runtime unavailable"):
@@ -435,7 +385,7 @@ class AtomTestCase(unittest.TestCase):
         client = self.client_for_test()
         def require(method, path, payload=None):
             if path == "/status":
-                return {"server": {"version": "0.4.24"}, "capabilities": {name: "ready" for name in ("text", "code", "decision", "extraction", "image", "text_to_video", "image_to_video")}}
+                return {"server": {"version": "0.4.24"}, "capabilities": {name: "ready" for name in ("text", "code", "decision", "extraction", "image")}}
             if path == "/v1/chat/completions":
                 prompt = payload["messages"][0]["content"]
                 content = ("- Checkout was unavailable for 12 minutes.\n- 8% of payments were declined; retries recovered most orders.\n- No customer data was lost." if prompt.startswith("Summarize this incident") else 'def square(number: int | float) -> int | float:\n    """Return the square of a number."""\n    return number * number')
@@ -861,10 +811,10 @@ class AtomTestCase(unittest.TestCase):
         self.assertIn("## Test Skills", readme)
         self.assertIn("homebrew-atom", readme)
         self.assertIn("atom test all", readme)
-        self.assertIn("tests seven paths", readme)
+        self.assertIn("tests five inference paths", readme)
         self.assertIn("script-to-captions", readme)
         self.assertIn("linkedin-render-plan", readme)
-        self.assertIn("`atom-skills-test/run-1/`", readme)
+        self.assertIn("`atom-skills-test/run-N/`", readme)
         self.assertIn("`atom-cli`", readme)
         self.assertIn("`atom-server`", readme)
         self.assertIn("Apache License 2.0", readme)

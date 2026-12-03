@@ -45,20 +45,18 @@ DEFAULT_PORT = 9077
 DEFAULT_RUNTIME = "llama.cpp"
 DEFAULT_MODEL = "lfm3-1.7b"
 CLIENT_PACKAGE = "atom-cli"
-CLIENT_VERSION = "0.5.30"
+CLIENT_VERSION = "0.5.31"
 MIN_SERVER_VERSION = "0.4.24"
 READY_TIMEOUT_SECONDS = 7200
 MEDIA_RESPONSE_LIMIT = 96 * 1024 * 1024
 TEST_PROFILES = {
     "quick": {
-        "description": "small verification workloads, not a throughput benchmark",
+        "description": "small text and image checks; no GPU video generation",
         "image": {"width": 256, "height": 256, "steps": 4},
-        "video": {"width": 256, "height": 256, "frames": 5, "fps": 5, "steps": 1},
     },
     "benchmark": {
-        "description": "cinematic 16:9 image and short video workloads",
+        "description": "image-focused benchmark; no GPU video generation",
         "image": {"width": 1024, "height": 576, "steps": 12},
-        "video": {"width": 768, "height": 432, "frames": 49, "fps": 16, "steps": 20},
     },
 }
 TEST_IMAGE_PROMPT = (
@@ -66,12 +64,6 @@ TEST_IMAGE_PROMPT = (
     "Jagged ice and wind-carved snow frame the foreground; a short line of prayer flags crosses the middle distance; layered peaks and a sea of clouds recede into atmospheric haze. "
     "Amber sunrise light strikes the summit while the valley stays deep blue. Show crisp ice texture, a clear subject silhouette, strong foreground-to-background depth, natural cinematic color, and open sky in the upper left. "
     "Photorealistic editorial photography. Keep the frame free of writing, letter shapes, numbers, signage, graphics, logos, and watermarks. No extra people."
-)
-TEST_VIDEO_PROMPT = (
-    "Opening shot for a cinematic mountain travel film. Begin just behind one climber in a vermilion jacket on a knife-edge Himalayan ridge. "
-    "In one continuous shot, the camera glides forward and slightly right, revealing a vast summit above a sea of clouds. The climber takes one deliberate step and steadies against the wind; the jacket and prayer flags flutter, fine snow streams over the ridge, and cloud layers roll from left to right. "
-    "Golden sunrise light moves across the distant summit while the foreground remains cool blue. Keep the horizon steady, the climber and mountain shapes coherent, and the motion smooth and visible. "
-    "Photorealistic travel-documentary cinematography. No cuts, titles, logos, or flicker."
 )
 
 
@@ -310,7 +302,7 @@ def _write_cpu_test_png(path: Path, foreground: bool) -> None:
 
 
 def run_cpu_media_test(output_dir: Path, progress: Optional[Callable[[str], None]] = None) -> dict[str, Any]:
-    """Render all five local media components without an Atom node or model call."""
+    """Render all local media components without an Atom node or model call."""
     started = time.monotonic()
     run_dir = output_dir.expanduser().resolve() / "run-1"
     bundle = run_dir / "project"
@@ -318,13 +310,20 @@ def run_cpu_media_test(output_dir: Path, progress: Optional[Callable[[str], None
     assets.mkdir(parents=True, exist_ok=True)
     _write_cpu_test_png(assets / "background.png", False)
     _write_cpu_test_png(assets / "foreground.png", True)
+    source_quote = "Local media skills turn a newsletter into a reviewed video."
     project = {
         "schema_version": "atom.media-scene/v1", "pattern": "hook-story-cta",
         "canvas": {"width": 1080, "height": 1920}, "fps": 30,
         "title": "Atom CPU media check", "target_duration_seconds": 30,
-        "scenes": [{"id": "cpu-check", "kind": "content", "duration_seconds": 30,
-                    "headline": "Local video effects\nare rendering well", "body": "No GPU model calls in this check.",
-                    "image": None, "effects": [], "source_quotes": []}],
+        "scenes": [
+            {"id": "hook", "kind": "hook", "duration_seconds": 4, "headline": "Local video effects\nare rendering well", "body": "CPU-only skills", "image": None, "effects": [], "source_quotes": []},
+            {"id": "quote", "kind": "content", "duration_seconds": 4, "headline": "Source-backed claims", "body": "", "image": None, "effects": [], "source_quotes": [source_quote]},
+            {"id": "image", "kind": "content", "duration_seconds": 4, "headline": "Layered image treatment", "body": "", "image": None, "effects": [], "source_quotes": []},
+            {"id": "metric", "kind": "content", "duration_seconds": 4, "headline": "Animated metric", "body": "", "image": None, "effects": [], "source_quotes": []},
+            {"id": "bars", "kind": "content", "duration_seconds": 4, "headline": "Bar chart", "body": "", "image": None, "effects": [], "source_quotes": []},
+            {"id": "line", "kind": "content", "duration_seconds": 5, "headline": "Line chart", "body": "", "image": None, "effects": [], "source_quotes": []},
+            {"id": "flow", "kind": "cta", "duration_seconds": 5, "headline": "Review. Refine. Publish.", "body": "A local CPU render", "image": None, "effects": [], "source_quotes": []},
+        ],
         "assets": [],
     }
     from media_scene import _render_html
@@ -334,24 +333,40 @@ def run_cpu_media_test(output_dir: Path, progress: Optional[Callable[[str], None
     (bundle / "manifest.json").write_text(json.dumps({"schema": "atom.newsletter-video/v1", "status": "composed"}, indent=2) + "\n", encoding="utf-8")
     config = {
         "schema_version": "atom.media-effects/v1",
-        "effects": [{"type": "brand-motion-kit", "theme": {"accent": "#ed7254"}}],
-        "scenes": {"cpu-check": [
+        "effects": [
+            {"type": "brand-motion-kit", "theme": {"accent": "#ed7254"}},
             {"type": "kinetic-type", "entrance": "rise", "emphasis": "highlight"},
-            {"type": "image-parallax", "background_path": "assets/background.png", "foreground_path": "assets/foreground.png", "direction": "right", "intensity": 0.035},
-            {"type": "stat-callout", "value": "42%", "label": "CPU effects rendered", "source": "Local validation"},
             {"type": "editorial-pacing", "tempo": "balanced"},
-        ]},
+            {"type": "scene-transition", "mode": "wipe", "duration_seconds": 0.45},
+        ],
+        "scenes": {
+            "hook": [{"type": "section-label", "text": "CPU CHECK"}],
+            "quote": [
+                {"type": "lower-third", "label": "Atom CPU check", "detail": "Source-backed quote"},
+                {"type": "quote-card", "quote": source_quote, "attribution": "LOCAL SOURCE"},
+                {"type": "kinetic-captions", "cues": [{"start_seconds": 0, "end_seconds": 1.8, "text": "Source-backed captions."}, {"start_seconds": 1.8, "end_seconds": 3.8, "text": "No model or GPU required."}]},
+            ],
+            "image": [
+                {"type": "image-parallax", "background_path": "assets/background.png", "foreground_path": "assets/foreground.png", "direction": "right", "intensity": 0.035},
+                {"type": "image-treatment", "style": "cinematic"},
+                {"type": "stat-callout", "value": "42%", "label": "CPU effects rendered", "source": "Local validation"},
+            ],
+            "metric": [{"type": "number-counter", "value": 42, "suffix": "%", "label": "Measured improvement", "duration_seconds": 1.2}],
+            "bars": [{"type": "bar-chart", "title": "Review time by quarter", "items": [{"label": "Q1", "value": 48}, {"label": "Q2", "value": 35}, {"label": "Q3", "value": 27}]}],
+            "line": [{"type": "line-chart", "title": "Turnaround trend", "points": [{"label": "Jan", "value": 8}, {"label": "Feb", "value": 6}, {"label": "Mar", "value": 5}, {"label": "Apr", "value": 3}]}],
+            "flow": [{"type": "flow-diagram", "steps": ["Read", "Review", "Publish"]}],
+        },
     }
     effects = apply_media_effects(bundle, config=config)
     expected = set(MEDIA_EFFECT_COMPONENTS)
     if set(effects.get("components", [])) != expected:
-        raise AtomClientError("CPU media check did not apply all five effect components")
+        raise AtomClientError("CPU media check did not apply every effect component")
     if progress:
         progress("Rendering the CPU-only 30-second sample.")
     result = render_scene(bundle, run_dir / "cpu-skills-check.mp4", "linkedin")
     report = {
         "schema": "atom.cpu-media-test/v1", "result": "passed", "runtime": "local-cpu",
-        "components": sorted(expected), "render": {key: result[key] for key in ("path", "bytes", "sha256", "codec", "container", "width", "height", "fps", "frames", "duration_seconds", "render_elapsed_ms")},
+        "components": sorted(expected), "render": {**{key: result[key] for key in ("path", "bytes", "sha256", "codec", "container", "width", "height", "fps", "frames", "duration_seconds", "render_elapsed_ms")}, "capture": result["capture"]},
         "elapsed_ms": round((time.monotonic() - started) * 1000),
     }
     report_path = output_dir.expanduser().resolve() / "report.json"
@@ -405,10 +420,34 @@ def apply_media_component(args: argparse.Namespace) -> dict[str, Any]:
     elif name == "brand-motion-kit":
         theme = {key: getattr(args, key) for key in ("background", "foreground", "accent", "muted") if getattr(args, key) is not None}
         config = {"schema_version": "atom.media-effects/v1", "effects": [{"type": name, "theme": theme}]}
-    else:
+    elif name == "editorial-pacing":
         effect = {"type": name, "tempo": args.tempo}
         scene_config = {args.scene: [effect]} if args.scene else None
         config = {"schema_version": "atom.media-effects/v1", "effects": [effect] if scene_config is None else [], "scenes": scene_config or {}}
+    else:
+        effect = {"type": name}
+        for key in ("label", "detail", "source", "quote", "attribution", "value", "prefix", "suffix", "title", "text", "style", "mode", "duration_seconds", "decimals"):
+            if hasattr(args, key) and getattr(args, key) is not None:
+                effect[key] = getattr(args, key)
+        if name == "kinetic-captions":
+            try:
+                payload = json.loads(args.cues.expanduser().read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError) as error:
+                raise AtomClientError("--cues must name a readable JSON file") from error
+            effect["cues"] = payload.get("cues") if isinstance(payload, dict) else payload
+        elif name in ("bar-chart", "line-chart"):
+            try:
+                payload = json.loads(args.data.expanduser().read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError) as error:
+                raise AtomClientError("--data must name a readable JSON file") from error
+            key = "items" if name == "bar-chart" else "points"
+            effect[key] = payload.get(key) if isinstance(payload, dict) else payload
+        elif name == "flow-diagram":
+            try:
+                effect["steps"] = json.loads(args.steps)
+            except json.JSONDecodeError as error:
+                raise AtomClientError("--steps must be a JSON array of labels") from error
+        config = {"schema_version": "atom.media-effects/v1", "scenes": {args.scene: [effect]}}
     return apply_media_effects(args.input_dir, config=config)
 
 
@@ -423,19 +462,9 @@ def local_skills_status() -> dict[str, Any]:
 
 def skills_status(client: AtomClient) -> dict[str, Any]:
     remote = client.require("GET", "/status").get("capabilities", {})
-    video_code, video_response = client.request("GET", "/video/status")
-    if video_code == 404:
-        video = {}
-    elif 200 <= video_code < 300:
-        video = video_response.get("tasks", {})
-    else:
-        message = video_response.get("error", {}).get("message", f"HTTP {video_code}")
-        raise AtomClientError(f"Could not read video readiness: {message}")
     image_ready = remote.get("image") == "ready"
     return {"skills": {
         "prompt-to-image": {"status": "ready" if image_ready else "blocked", "location": "windows-gpu"},
-        "text-to-video": {"status": remote.get("video", "blocked"), "location": "windows-gpu"},
-        "image-to-video": {"status": video.get("image_to_video", "blocked"), "location": "windows-gpu"},
         **local_skills_status(),
     }}
 
@@ -681,8 +710,6 @@ def write_test_manifest(output_dir: Path, report: dict[str, Any]) -> Path:
             "checks": iteration["checks"],
             "artifacts": {
                 "image": artifact_metadata(run_dir / "image.png", output_dir),
-                "text_to_video": artifact_metadata(run_dir / "video-text.webm", output_dir),
-                "image_to_video": artifact_metadata(run_dir / "video-image.webm", output_dir),
             },
         })
     document = {
@@ -725,24 +752,13 @@ def preflight_skill_test(client: AtomClient) -> None:
         installed_version = ()
         minimum_version = tuple(int(part) for part in MIN_SERVER_VERSION.split("."))
     if installed_version < minimum_version:
-        raise AtomClientError(f"Atom server {server_version or 'unknown'} is too old for the full Skill test. Reinstall server {MIN_SERVER_VERSION} on Windows, then run atom start.")
+        raise AtomClientError(f"Atom server {server_version or 'unknown'} is too old for the text and image Skill test. Reinstall server {MIN_SERVER_VERSION} on Windows, then run atom start.")
 
     capabilities = status.get("capabilities", {}) if isinstance(status, dict) else {}
-    required_capabilities = ("text", "code", "decision", "extraction", "image", "text_to_video", "image_to_video")
+    required_capabilities = ("text", "code", "decision", "extraction", "image")
     blocked = [name.replace("_", "-") for name in required_capabilities if capabilities.get(name) != "ready"]
     if blocked:
         raise AtomClientError("Skills are not ready: " + ", ".join(blocked) + ". Run atom start on the Windows server, then check atom status.")
-
-    code, video_status = client.request("GET", "/video/status")
-    if code == 404:
-        raise AtomClientError(f"Atom server is missing the full video readiness API. Reinstall server {MIN_SERVER_VERSION} on Windows, then run atom start.")
-    if not 200 <= code < 300:
-        message = video_status.get("error", {}).get("message", f"HTTP {code}")
-        raise AtomClientError(f"Could not check video Skill readiness: {message}")
-    tasks = video_status.get("tasks", {}) if isinstance(video_status, dict) else {}
-    blocked_video = [name.replace("_", "-") for name in ("text_to_video", "image_to_video") if tasks.get(name) != "ready"]
-    if blocked_video:
-        raise AtomClientError("Video Skills are not ready: " + ", ".join(blocked_video) + ". Run atom start on the Windows server, then check atom status.")
 
 
 def artifact_trace_attributes(result: dict[str, Any]) -> dict[str, Any]:
@@ -947,7 +963,6 @@ def run_skill_test(client: AtomClient, output_dir: Path, runs: int = 3, progress
         return result, elapsed_ms, evaluation
 
     iterations = []
-    previous_video_elapsed_ms: dict[str, int] = {}
     for number in range(1, runs + 1):
         run_started = time.monotonic()
         run_dir = output_dir / f"run-{number}"
@@ -994,39 +1009,19 @@ def run_skill_test(client: AtomClient, output_dir: Path, runs: int = 3, progress
         if progress:
             progress(f"  Image           passed  {format_elapsed_ms(elapsed_ms)}")
 
-        video_workload = profile["video"]
         if progress:
-            previous = previous_video_elapsed_ms.get("text_to_video")
-            remaining = "First run sets the estimate." if previous is None else f"Estimate: {format_elapsed_ms(previous)}."
-            progress(f"  Text-to-video  running. {remaining}")
-        video_attributes = {"gen_ai.operation.name": "generate_video", "gen_ai.input.messages": TEST_VIDEO_PROMPT, "gen_ai.output.type": "video", "atom.test.run": number, "atom.video.width": video_workload["width"], "atom.video.height": video_workload["height"], "atom.video.frames": video_workload["frames"], "atom.video.fps": video_workload["fps"], "atom.sample.steps": video_workload["steps"]}
-        _, text_video_elapsed_ms, evaluation = measure("text_to_video", lambda: generate_video(client, TEST_VIDEO_PROMPT, run_dir / "video-text.webm", video_workload["width"], video_workload["height"], video_workload["frames"], video_workload["fps"], video_workload["steps"], announce=False), {**video_attributes, "atom.video.conditioning": "text"}, lambda result: evaluate_test_output("text_to_video", result))
-        checks["text_to_video"] = {"elapsed_ms": text_video_elapsed_ms, **evaluation}
-        if progress:
-            progress(f"  Text-to-video  passed  {format_elapsed_ms(text_video_elapsed_ms)}")
-            previous = previous_video_elapsed_ms.get("image_to_video")
-            remaining = "First run sets the estimate." if previous is None else f"Estimate: {format_elapsed_ms(previous)}."
-            progress(f"  Image-to-video running. {remaining}")
-        image_video_path = run_dir / "image.png"
-        _, image_video_elapsed_ms, evaluation = measure("image_to_video", lambda: generate_video(client, TEST_VIDEO_PROMPT, run_dir / "video-image.webm", video_workload["width"], video_workload["height"], video_workload["frames"], video_workload["fps"], video_workload["steps"], announce=False, input_image=image_video_path), {**video_attributes, "atom.video.conditioning": "image", "atom.video.input_image.path": str(image_video_path)}, lambda result: evaluate_test_output("image_to_video", result))
-        checks["image_to_video"] = {"elapsed_ms": image_video_elapsed_ms, **evaluation}
-        if progress:
-            progress(f"  Image-to-video passed  {format_elapsed_ms(image_video_elapsed_ms)}")
             if number < runs:
                 run_elapsed_ms = round((time.monotonic() - run_started) * 1000)
                 progress(f"  Estimated remaining test time: {format_elapsed_ms(run_elapsed_ms * (runs - number))}")
-        previous_video_elapsed_ms = {"text_to_video": text_video_elapsed_ms, "image_to_video": image_video_elapsed_ms}
         iterations.append({"run": number, "checks": checks})
 
     summary = {}
-    for name in ("text", "code", "decision", "extraction", "image", "text_to_video", "image_to_video"):
+    for name in ("text", "code", "decision", "extraction", "image"):
         values = [run["checks"][name]["elapsed_ms"] for run in iterations]
         summary[name] = {"min_elapsed_ms": min(values), "median_elapsed_ms": round(statistics.median(values)), "max_elapsed_ms": max(values)}
     workloads = {
             "text": "incident summary preserves 4 facts in 3 bullets", "code": "Python function parsed and tested on 4, 0, -3, and 2.5", "decision": "System One noul probability returned", "extraction": "invoice fields match expected values",
         "image": f"Himalayan expedition film still, {image_workload['width']}x{image_workload['height']}, {image_workload['steps']} steps",
-        "text_to_video": f"climber, camera move, blowing snow, and moving clouds; {video_workload['width']}x{video_workload['height']}, {video_workload['frames']} frames at {video_workload['fps']} fps, {video_workload['steps']} steps",
-        "image_to_video": f"same prompt and image.png as initial frame; {video_workload['width']}x{video_workload['height']}, {video_workload['frames']} frames at {video_workload['fps']} fps, {video_workload['steps']} steps",
     }
     ended_ns = time.time_ns()
     trace_path = write_test_trace(output_dir, trace_id, root_span_id, started_ns, ended_ns, profile_name, client, spans)
@@ -1037,8 +1032,8 @@ def run_skill_test(client: AtomClient, output_dir: Path, runs: int = 3, progress
 
 
 def skill_test_summary(report: dict[str, Any]) -> str:
-    labels = {"text": "Text generation", "code": "Code generation", "decision": "Decision", "extraction": "Extraction", "image": "Image", "text_to_video": "Text-to-video", "image_to_video": "Image-to-video"}
-    names = ("text", "code", "decision", "extraction", "image", "text_to_video", "image_to_video")
+    labels = {"text": "Text generation", "code": "Code generation", "decision": "Decision", "extraction": "Extraction", "image": "Image generation"}
+    names = ("text", "code", "decision", "extraction", "image")
     title = "Inference benchmark passed" if report["profile"] == "benchmark" else "Inference validation passed"
     lines = ["", title, f"Profile: {report['profile']} ({report['profile_description']}).", f"Completed {report['runs']} runs in {format_elapsed_ms(report['total_elapsed_ms'])}.", ""]
     if report["runs"] == 1:
@@ -1129,6 +1124,38 @@ def main(argv: Optional[list[str]] = None) -> int:
     pacing = skills_sub.add_parser("editorial-pacing", help="Set scene entrance pacing")
     pacing.add_argument("--input-dir", required=True, type=Path); pacing.add_argument("--scene", help="Scene ID. Omit to apply to every scene")
     pacing.add_argument("--tempo", choices=("calm", "balanced", "energetic"), default="balanced")
+    lower = skills_sub.add_parser("lower-third", help="Add an attributed lower-third label")
+    lower.add_argument("--input-dir", required=True, type=Path); lower.add_argument("--scene", required=True)
+    lower.add_argument("--label", required=True); lower.add_argument("--detail"); lower.add_argument("--source")
+    quote = skills_sub.add_parser("quote-card", help="Display an exact source quote as a card")
+    quote.add_argument("--input-dir", required=True, type=Path); quote.add_argument("--scene", required=True)
+    quote.add_argument("--quote", required=True); quote.add_argument("--attribution")
+    captions = skills_sub.add_parser("kinetic-captions", help="Add timed, animated caption cues")
+    captions.add_argument("--input-dir", required=True, type=Path); captions.add_argument("--scene", required=True)
+    captions.add_argument("--cues", required=True, type=Path, help="JSON file with a cues array")
+    counter = skills_sub.add_parser("number-counter", help="Animate a numeric metric")
+    counter.add_argument("--input-dir", required=True, type=Path); counter.add_argument("--scene", required=True)
+    counter.add_argument("--value", required=True, type=float); counter.add_argument("--label", required=True)
+    counter.add_argument("--prefix", default=""); counter.add_argument("--suffix", default="")
+    counter.add_argument("--decimals", type=int, default=0); counter.add_argument("--duration-seconds", type=float, default=1.2)
+    bars = skills_sub.add_parser("bar-chart", help="Animate labeled values as horizontal bars")
+    bars.add_argument("--input-dir", required=True, type=Path); bars.add_argument("--scene", required=True)
+    bars.add_argument("--title", required=True); bars.add_argument("--data", required=True, type=Path, help="JSON file with an items array")
+    line = skills_sub.add_parser("line-chart", help="Animate a labeled time series")
+    line.add_argument("--input-dir", required=True, type=Path); line.add_argument("--scene", required=True)
+    line.add_argument("--title", required=True); line.add_argument("--data", required=True, type=Path, help="JSON file with a points array")
+    flow = skills_sub.add_parser("flow-diagram", help="Reveal connected process steps")
+    flow.add_argument("--input-dir", required=True, type=Path); flow.add_argument("--scene", required=True)
+    flow.add_argument("--steps", required=True, help='JSON array, for example ["Read","Review","Publish"]')
+    section = skills_sub.add_parser("section-label", help="Add an editorial label above a scene title")
+    section.add_argument("--input-dir", required=True, type=Path); section.add_argument("--scene", required=True); section.add_argument("--text", required=True)
+    treatment = skills_sub.add_parser("image-treatment", help="Apply a CPU color treatment to a scene image")
+    treatment.add_argument("--input-dir", required=True, type=Path); treatment.add_argument("--scene", required=True)
+    treatment.add_argument("--style", choices=("cinematic", "warm", "cool", "mono"), default="cinematic")
+    transition = skills_sub.add_parser("scene-transition", help="Add a short fade or wipe at a scene entrance")
+    transition.add_argument("--input-dir", required=True, type=Path); transition.add_argument("--scene", required=True)
+    transition.add_argument("--mode", choices=("fade", "wipe", "none"), default="wipe")
+    transition.add_argument("--duration-seconds", type=float, default=0.45)
     render = skills_sub.add_parser("scene-render", help="Render a composed LinkedIn scene project to MP4")
     render.add_argument("--input-dir", required=True, type=Path)
     render.add_argument("--output", type=Path, default=Path("linkedin-video.mp4"))
@@ -1215,7 +1242,7 @@ def main(argv: Optional[list[str]] = None) -> int:
                     output = run_prompt_to_motion_test(client, args.output_dir or Path("atom-skills-test"))
                 else:
                     noun = "run" if args.runs == 1 else "runs"
-                    print(f"Testing all Atom inference paths with {args.runs} {args.profile} {noun}.")
+                    print(f"Testing text, code, decision, extraction, and image inference with {args.runs} {args.profile} {noun}.")
                     output = run_skill_test(client, args.output_dir or Path("atom-skills-test"), args.runs, progress=print, profile_name=args.profile)
             elif args.command == "logs": output = client.require("GET", "/logs")
             elif args.command == "image": output = generate_image(client, args.prompt, args.output, args.width, args.height, args.steps)

@@ -85,12 +85,15 @@ def validate_storyboard(value: dict[str, Any], source: str, duration_seconds: in
         for quote in quotes:
             if quote not in source:
                 raise StoryboardError(f"Scene {index} cites text that does not appear verbatim in the newsletter")
+        image_path = scene.get("image_path")
+        if image_path is not None and not isinstance(image_path, str):
+            raise StoryboardError(f"Scene {index} image_path must be a relative path or null")
         normalized_scene = {
             "id": f"scene-{index}",
             "narration": narration.strip(),
             "on_screen_text": str(scene.get("on_screen_text", "")).strip()[:180],
             "visual_direction": str(scene.get("visual_direction", "")).strip(),
-            "image_path": str(scene.get("image_path", "")).strip() or None,
+            "image_path": (image_path.strip() or None) if image_path is not None else None,
             "source_quotes": quotes,
         }
         metric = scene.get("metric")

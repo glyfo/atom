@@ -7,6 +7,7 @@ from __future__ import annotations
 import hashlib
 import importlib.metadata
 import json
+import math
 import os
 import shutil
 import subprocess
@@ -64,6 +65,46 @@ def _probe(path: Path) -> dict[str, Any]:
         raise RenderError("ffprobe returned invalid JSON for the rendered MP4") from error
 
 
+def _timeline_filter(scenes: list[dict[str, Any]], scene_marks: list[dict[str, Any]], recorded_duration: float) -> str:
+    """Normalize each captured scene independently to its storyboard duration."""
+    if not math.isfinite(recorded_duration) or recorded_duration <= 0 or not scenes:
+        raise RenderError("Chromium recording has an invalid timeline")
+    if len(scene_marks) != len(scenes):
+        raise RenderError("Chromium recording is missing scene timing marks")
+    starts: list[float] = []
+    for index, (scene, mark) in enumerate(zip(scenes, scene_marks)):
+        if mark.get("scene_id") != scene.get("id") or mark.get("index") != index:
+            raise RenderError("Chromium scene timing marks do not match the storyboard order")
+        try:
+            start = float(mark["elapsed_seconds"])
+        except (KeyError, TypeError, ValueError) as error:
+            raise RenderError("Chromium recording has an invalid scene timing mark") from error
+        if not math.isfinite(start) or start < 0 or (starts and start <= starts[-1]):
+            raise RenderError("Chromium recording has an invalid scene timing order")
+        starts.append(start)
+    starts[0] = 0.0
+    ends = starts[1:] + [recorded_duration]
+    filters: list[str] = []
+    labels: list[str] = []
+    for index, (scene, start, end) in enumerate(zip(scenes, starts, ends)):
+        raw_duration = end - start
+        target = float(scene["duration_seconds"])
+        if not math.isfinite(raw_duration) or raw_duration <= 0 or not math.isfinite(target) or target <= 0:
+            raise RenderError("Chromium recording has an invalid scene duration")
+        label = f"scene{index}"
+        labels.append(f"[{label}]")
+        filters.append(
+            f"[0:v]trim=start={start:.6f}:end={end:.6f},setpts=(PTS-STARTPTS)*{target/raw_duration:.9f}[{label}]"
+        )
+    filters.append(
+        "".join(labels) + f"concat=n={len(scenes)}:v=1:a=0,"
+        "scale=1080:1920:force_original_aspect_ratio=decrease:flags=lanczos,"
+        "pad=1080:1920:(ow-iw)/2:(oh-ih)/2:black,setsar=1,fps=30,"
+        "tpad=stop_mode=clone:stop_duration=1[outv]"
+    )
+    return ";".join(filters)
+
+
 def _record_webm(bundle: Path, webm: Path, duration: float, progress: Optional[Callable[[str], None]]) -> dict[str, Any]:
     try:
         from playwright.sync_api import sync_playwright
@@ -104,7 +145,26 @@ def _record_webm(bundle: Path, webm: Path, duration: float, progress: Optional[C
             downloads[-1].save_as(str(webm))
             if webm.stat().st_size < 256:
                 raise RenderError("Chromium produced an empty video file")
-            return {"frames": state.get("frames"), "bytes": webm.stat().st_size, "mime_type": state.get("mime"), "frame_count": state.get("frame"), "chromium_version": browser.version, "playwright_version": importlib.metadata.version("playwright")}
+            metadata = _probe(webm)
+            video = next((item for item in metadata.get("streams", []) if item.get("codec_type") == "video"), None)
+            recorded_duration = float(metadata.get("format", {}).get("duration", 0))
+            try:
+                recorded_frames = int(video.get("nb_read_frames", 0)) if video else 0
+            except (TypeError, ValueError):
+                recorded_frames = 0
+            if recorded_duration <= 0 or recorded_frames <= 0:
+                raise RenderError("Chromium produced a recording without a valid video timeline")
+            scene_marks = state.get("scene_marks", [])
+            if not isinstance(scene_marks, list):
+                raise RenderError("Chromium returned invalid scene timing marks")
+            return {
+                "frames": state.get("frames"), "bytes": webm.stat().st_size,
+                "mime_type": state.get("mime"), "frame_count": recorded_frames,
+                "recorded_duration_seconds": round(recorded_duration, 6),
+                "scene_marks": scene_marks,
+                "chromium_version": browser.version,
+                "playwright_version": importlib.metadata.version("playwright"),
+            }
         finally:
             browser.close()
 
@@ -164,7 +224,8 @@ def render(bundle_dir: Path, output_path: Path, preset: str = "linkedin", progre
         ffmpeg = shutil.which("ffmpeg") or "ffmpeg"
         _run([
             ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-i", str(webm), "-an",
-            "-vf", "scale=1080:1920:force_original_aspect_ratio=decrease:flags=lanczos,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:black,setsar=1,fps=30,tpad=stop_mode=clone:stop_duration=1",
+            "-filter_complex", _timeline_filter(scenes, capture["scene_marks"], capture["recorded_duration_seconds"]),
+            "-map", "[outv]",
             "-frames:v", str(frames),
             "-c:v", "libx264", "-preset", "medium", "-crf", "19", "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-threads", "4", str(temporary),
         ], timeout=max(300, int(duration * 12)))

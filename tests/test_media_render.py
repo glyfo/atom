@@ -1,0 +1,36 @@
+import unittest
+
+from media_render import RenderError, _timeline_filter
+
+
+class MediaRenderTimelineTest(unittest.TestCase):
+    def test_normalizes_each_scene_to_its_storyboard_duration(self):
+        scenes = [{"id": "intro", "duration_seconds": 4}, {"id": "outro", "duration_seconds": 2}]
+        marks = [
+            {"scene_id": "intro", "index": 0, "elapsed_seconds": 0.1},
+            {"scene_id": "outro", "index": 1, "elapsed_seconds": 5},
+        ]
+        filter_graph = _timeline_filter(scenes, marks, 6)
+        self.assertIn("trim=start=0.000000:end=5.000000,setpts=(PTS-STARTPTS)*0.800000000[scene0]", filter_graph)
+        self.assertIn("trim=start=5.000000:end=6.000000,setpts=(PTS-STARTPTS)*2.000000000[scene1]", filter_graph)
+        self.assertIn("concat=n=2", filter_graph)
+        self.assertIn("fps=30", filter_graph)
+
+    def test_rejects_missing_or_out_of_order_scene_marks(self):
+        scenes = [{"id": "intro", "duration_seconds": 4}, {"id": "outro", "duration_seconds": 2}]
+        with self.assertRaisesRegex(RenderError, "missing scene timing"):
+            _timeline_filter(scenes, [], 6)
+        marks = [
+            {"scene_id": "outro", "index": 0, "elapsed_seconds": 0.1},
+            {"scene_id": "intro", "index": 1, "elapsed_seconds": 5},
+        ]
+        with self.assertRaisesRegex(RenderError, "do not match"):
+            _timeline_filter(scenes, marks, 6)
+
+    def test_rejects_invalid_recording_duration(self):
+        with self.assertRaisesRegex(RenderError, "invalid timeline"):
+            _timeline_filter([{"id": "intro", "duration_seconds": 30}], [{"scene_id": "intro", "index": 0, "elapsed_seconds": 0}], 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

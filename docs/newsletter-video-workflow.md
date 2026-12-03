@@ -67,7 +67,7 @@ PATH="$HOME/.atom-media/bin:$PATH" atom skill scene-effects --input-dir linkedin
 
 For a video centered on data, add `metric` objects to the relevant content scenes in `storyboard.json`, rebuild the project, then apply `data-story`. For individual choices, pass an `atom.media-effects/v1` configuration with `--effects effects.json`. Components include title entrances, metric callouts, project colors, pacing, and parallax using supplied aligned foreground and background layers. See [the scene format reference](media-scenes.md#composable-effects) for the schema and limits.
 
-To validate the local CPU renderer without contacting the Atom server, run `atom test cpu`. It renders a 30-second sample that uses all five components and saves the MP4 and report under `atom-cpu-test/`.
+To validate the local CPU renderer without contacting the Atom server, run `atom test cpu`. It renders a 30-second sample using all fifteen media components and saves the MP4, scene project, and capture report under `atom-cpu-test/`.
 
 ## Render and review the video
 

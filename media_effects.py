@@ -7,6 +7,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import math
 import mimetypes
 import os
 import shutil
@@ -16,8 +17,12 @@ from typing import Any
 
 
 SCHEMA = "atom.media-effects/v1"
-RECIPES = ("newsletter-editorial", "data-story")
-COMPONENTS = ("kinetic-type", "image-parallax", "stat-callout", "brand-motion-kit", "editorial-pacing")
+RECIPES = ("newsletter-editorial", "data-story", "premium-newsletter")
+COMPONENTS = (
+    "kinetic-type", "image-parallax", "stat-callout", "brand-motion-kit", "editorial-pacing",
+    "lower-third", "quote-card", "kinetic-captions", "number-counter", "bar-chart",
+    "line-chart", "flow-diagram", "section-label", "image-treatment", "scene-transition",
+)
 THEME_DEFAULTS = {
     "background": "#111722",
     "foreground": "#f5f3ee",
@@ -25,7 +30,8 @@ THEME_DEFAULTS = {
     "muted": "#b8c5d0",
 }
 _COLORS = frozenset(THEME_DEFAULTS)
-_EFFECTS = frozenset(("kinetic-type", "image-parallax", "stat-callout", "brand-motion-kit", "editorial-pacing"))
+_EFFECTS = frozenset(COMPONENTS)
+_SCENE_ONLY = frozenset(("image-parallax", "stat-callout", "lower-third", "quote-card", "kinetic-captions", "number-counter", "bar-chart", "line-chart", "flow-diagram", "image-treatment"))
 
 
 class MediaEffectsError(ValueError):
@@ -36,6 +42,26 @@ def _text(value: Any, field: str, limit: int = 160) -> str:
     if not isinstance(value, str) or not value.strip() or len(value) > limit:
         raise MediaEffectsError(f"{field} must be a nonempty string of at most {limit} characters")
     return value.strip()
+
+
+def _number(value: Any, field: str, *, minimum: float | None = None, maximum: float | None = None) -> float:
+    if not isinstance(value, (int, float)) or isinstance(value, bool) or not math.isfinite(value):
+        raise MediaEffectsError(f"{field} must be a finite number")
+    if minimum is not None and value < minimum or maximum is not None and value > maximum:
+        bounds = f"from {minimum} through {maximum}" if minimum is not None and maximum is not None else f"at least {minimum}" if minimum is not None else f"at most {maximum}"
+        raise MediaEffectsError(f"{field} must be {bounds}")
+    return float(value)
+
+
+def _chart_items(value: Any, field: str, minimum_count: int, maximum_count: int, label_key: str) -> list[dict[str, Any]]:
+    if not isinstance(value, list) or not minimum_count <= len(value) <= maximum_count:
+        raise MediaEffectsError(f"{field} must contain {minimum_count} to {maximum_count} items")
+    result = []
+    for index, item in enumerate(value):
+        if not isinstance(item, dict):
+            raise MediaEffectsError(f"{field}[{index}] must be an object")
+        result.append({"label": _text(item.get(label_key), f"{field}[{index}].{label_key}", 24), "value": _number(item.get("value"), f"{field}[{index}].value")})
+    return result
 
 
 def _image_data(project_dir: Path, relative: Any, field: str) -> str:
@@ -91,7 +117,7 @@ def normalize_effects(value: Any, project_dir: Path | None = None) -> list[dict[
             if item.get("source") is not None:
                 result["source"] = _text(item["source"], f"{field}.source", 180)
             normalized.append(result)
-        else:
+        elif kind == "image-parallax":
             direction, intensity = item.get("direction", "right"), item.get("intensity", 0.035)
             if direction not in ("left", "right"):
                 raise MediaEffectsError(f"{field}.direction must be left or right")
@@ -106,6 +132,68 @@ def normalize_effects(value: Any, project_dir: Path | None = None) -> list[dict[
                 "background": _image_data(project_dir, item.get("background_path"), f"{field}.background_path"),
                 "foreground": _image_data(project_dir, item.get("foreground_path"), f"{field}.foreground_path"),
             })
+        elif kind == "lower-third":
+            result = {"type": kind, "label": _text(item.get("label"), f"{field}.label", 48)}
+            for key in ("detail", "source"):
+                if item.get(key) is not None:
+                    result[key] = _text(item[key], f"{field}.{key}", 100)
+            normalized.append(result)
+        elif kind == "quote-card":
+            result = {"type": kind, "quote": _text(item.get("quote"), f"{field}.quote", 320)}
+            if item.get("attribution") is not None:
+                result["attribution"] = _text(item["attribution"], f"{field}.attribution", 80)
+            normalized.append(result)
+        elif kind == "kinetic-captions":
+            cues = item.get("cues")
+            if not isinstance(cues, list) or not cues or len(cues) > 24:
+                raise MediaEffectsError(f"{field}.cues must contain 1 to 24 timed cues")
+            normalized_cues, previous_end = [], 0.0
+            for cue_index, cue in enumerate(cues):
+                if not isinstance(cue, dict):
+                    raise MediaEffectsError(f"{field}.cues[{cue_index}] must be an object")
+                start = _number(cue.get("start_seconds"), f"{field}.cues[{cue_index}].start_seconds", minimum=0)
+                end = _number(cue.get("end_seconds"), f"{field}.cues[{cue_index}].end_seconds", minimum=0.1)
+                if start < previous_end or end <= start:
+                    raise MediaEffectsError(f"{field}.cues must be ordered and cannot overlap")
+                text = _text(cue.get("text"), f"{field}.cues[{cue_index}].text", 140)
+                normalized_cues.append({"start_seconds": start, "end_seconds": end, "text": text})
+                previous_end = end
+            normalized.append({"type": kind, "cues": normalized_cues})
+        elif kind == "number-counter":
+            decimals = item.get("decimals", 0)
+            if not isinstance(decimals, int) or isinstance(decimals, bool) or not 0 <= decimals <= 2:
+                raise MediaEffectsError(f"{field}.decimals must be an integer from 0 through 2")
+            result = {"type": kind, "value": _number(item.get("value"), f"{field}.value", minimum=-1e12, maximum=1e12), "label": _text(item.get("label"), f"{field}.label", 80), "duration_seconds": _number(item.get("duration_seconds", 1.2), f"{field}.duration_seconds", minimum=0.2, maximum=5), "decimals": decimals}
+            for key in ("prefix", "suffix"):
+                text = item.get(key, "")
+                if not isinstance(text, str):
+                    raise MediaEffectsError(f"{field}.{key} must be a string")
+                result[key] = _text(text, f"{field}.{key}", 12) if text.strip() else ""
+            normalized.append(result)
+        elif kind == "bar-chart":
+            items = _chart_items(item.get("items"), f"{field}.items", 2, 6, "label")
+            if any(entry["value"] < 0 for entry in items):
+                raise MediaEffectsError(f"{field}.items values must be zero or greater")
+            normalized.append({"type": kind, "title": _text(item.get("title"), f"{field}.title", 80), "items": items})
+        elif kind == "line-chart":
+            normalized.append({"type": kind, "title": _text(item.get("title"), f"{field}.title", 80), "points": _chart_items(item.get("points"), f"{field}.points", 2, 8, "label")})
+        elif kind == "flow-diagram":
+            steps = item.get("steps")
+            if not isinstance(steps, list) or not 2 <= len(steps) <= 5:
+                raise MediaEffectsError(f"{field}.steps must contain 2 to 5 steps")
+            normalized.append({"type": kind, "steps": [_text(step, f"{field}.steps[{step_index}]", 48) for step_index, step in enumerate(steps)]})
+        elif kind == "section-label":
+            normalized.append({"type": kind, "text": _text(item.get("text"), f"{field}.text", 40)})
+        elif kind == "image-treatment":
+            style = item.get("style", "cinematic")
+            if style not in ("cinematic", "warm", "cool", "mono"):
+                raise MediaEffectsError(f"{field}.style must be cinematic, warm, cool, or mono")
+            normalized.append({"type": kind, "style": style})
+        elif kind == "scene-transition":
+            mode = item.get("mode", "wipe")
+            if mode not in ("fade", "wipe", "none"):
+                raise MediaEffectsError(f"{field}.mode must be fade, wipe, or none")
+            normalized.append({"type": kind, "mode": mode, "duration_seconds": _number(item.get("duration_seconds", 0.45), f"{field}.duration_seconds", minimum=0.2, maximum=2)})
     return normalized
 
 
@@ -147,8 +235,8 @@ def apply_config(project: dict[str, Any], config: dict[str, Any], project_dir: P
     if "theme" in config:
         project["theme"] = _theme(config["theme"], project.get("theme"))
     global_effects = normalize_effects(config.get("effects", []), project_dir)
-    if any(effect["type"] in ("image-parallax", "stat-callout") for effect in global_effects):
-        raise MediaEffectsError("image-parallax and stat-callout must be assigned to specific scenes")
+    if any(effect["type"] in _SCENE_ONLY for effect in global_effects):
+        raise MediaEffectsError("Visual, data, and caption effects must be assigned to specific scenes")
     brand = next((effect for effect in global_effects if effect["type"] == "brand-motion-kit"), None)
     if brand:
         project["theme"] = _theme(brand["theme"], project.get("theme"))
@@ -166,7 +254,23 @@ def apply_config(project: dict[str, Any], config: dict[str, Any], project_dir: P
         selected = normalize_effects(effects, project_dir)
         if any(effect["type"] == "brand-motion-kit" for effect in selected):
             raise MediaEffectsError("brand-motion-kit must be configured globally, not inside a scene")
-        _merge_effects(scene_by_id[scene_id], selected)
+        scene = scene_by_id[scene_id]
+        current_types = {effect.get("type") for effect in scene.get("effects", []) if isinstance(effect, dict)}
+        selected_types = {effect["type"] for effect in selected}
+        panels = {"quote-card", "bar-chart", "line-chart", "flow-diagram"}
+        value_cards = {"stat-callout", "number-counter"}
+        combined_types = current_types | selected_types
+        if len(combined_types & panels) > 1 or (combined_types & panels and combined_types & value_cards) or len(combined_types & value_cards) > 1:
+            raise MediaEffectsError(f"Scene {scene_id} can contain one main content panel or one metric card, not both")
+        if "image-treatment" in selected_types and not scene.get("image") and "image-parallax" not in current_types | selected_types:
+            raise MediaEffectsError(f"Scene {scene_id} needs an image or image-parallax layers for image-treatment")
+        scene_duration = scene.get("duration_seconds", 0)
+        for effect in selected:
+            if effect["type"] == "quote-card" and effect["quote"] not in scene.get("source_quotes", []):
+                raise MediaEffectsError(f"Scene {scene_id} quote-card text must match an exact source quote")
+            if effect["type"] == "kinetic-captions" and effect["cues"][-1]["end_seconds"] > scene_duration:
+                raise MediaEffectsError(f"Scene {scene_id} caption cues must end within the scene duration")
+        _merge_effects(scene, selected)
     project["effect_recipe"] = project.get("effect_recipe") or "custom"
     return project
 
@@ -182,7 +286,12 @@ def apply_recipe(project: dict[str, Any], recipe: str) -> dict[str, Any]:
         current = scene.get("effects", [])
         if not isinstance(current, list) or any(not isinstance(effect, dict) or not isinstance(effect.get("type"), str) or effect.get("type") not in _EFFECTS for effect in current):
             raise MediaEffectsError(f"scene {scene.get('id', '<unknown>')} has an invalid effects array")
-        scene["effects"] = [effect for effect in current if effect.get("type") not in ("kinetic-type", "stat-callout", "editorial-pacing")]
+        reset = {"kinetic-type", "editorial-pacing"}
+        if recipe != "premium-newsletter":
+            reset.add("stat-callout")
+        if recipe == "premium-newsletter":
+            reset |= {"section-label", "scene-transition", "quote-card"}
+        scene["effects"] = [effect for effect in current if effect.get("type") not in reset]
     if recipe == "newsletter-editorial":
         additions = [
             {"type": "kinetic-type", "entrance": "rise", "emphasis": "underline"},
@@ -190,7 +299,7 @@ def apply_recipe(project: dict[str, Any], recipe: str) -> dict[str, Any]:
         ]
         for scene in scenes:
             _merge_effects(scene, additions)
-    else:
+    elif recipe == "data-story":
         for scene in scenes:
             if scene.get("kind") == "hook":
                 _merge_effects(scene, [{"type": "kinetic-type", "entrance": "pop", "emphasis": "highlight"}])
@@ -199,6 +308,27 @@ def apply_recipe(project: dict[str, Any], recipe: str) -> dict[str, Any]:
                 metric = scene.get("metric")
                 if isinstance(metric, dict):
                     _merge_effects(scene, normalize_effects([{"type": "stat-callout", "value": metric.get("value"), "label": metric.get("label"), "source": metric.get("source_quote")}]))
+    else:
+        content_index = 0
+        for scene in scenes:
+            additions = [
+                {"type": "kinetic-type", "entrance": "rise", "emphasis": "highlight" if scene.get("kind") == "hook" else "underline"},
+                {"type": "editorial-pacing", "tempo": "balanced"},
+                {"type": "scene-transition", "mode": "fade" if scene.get("kind") in ("hook", "cta") else "wipe", "duration_seconds": 0.45},
+            ]
+            if scene.get("kind") == "hook":
+                additions.append({"type": "section-label", "text": "THE STORY"})
+            elif scene.get("kind") == "cta":
+                additions.append({"type": "section-label", "text": "TAKEAWAY"})
+            else:
+                content_index += 1
+                additions.append({"type": "section-label", "text": f"INSIGHT {content_index:02d}"})
+                types = {effect.get("type") for effect in scene["effects"] if isinstance(effect, dict)}
+                quotes = scene.get("source_quotes")
+                panels = {"quote-card", "bar-chart", "line-chart", "flow-diagram", "stat-callout", "number-counter"}
+                if not scene.get("image") and not types.intersection(panels) and isinstance(quotes, list) and quotes and isinstance(quotes[0], str) and quotes[0].strip() and len(quotes[0]) <= 320:
+                    additions.append({"type": "quote-card", "quote": quotes[0], "attribution": "SOURCE"})
+            _merge_effects(scene, normalize_effects(additions))
     project["effect_recipe"] = recipe
     return project
 
