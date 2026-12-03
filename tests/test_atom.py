@@ -281,6 +281,54 @@ class AtomTestCase(unittest.TestCase):
         client_for.assert_not_called()
         self.assertEqual(json.loads(output.getvalue())["skill"], "script-to-captions")
 
+    def test_audio_mix_cli_dispatches_to_the_local_mixer(self):
+        output = io.StringIO()
+        report = {"status": "succeeded", "skill": "audio-mix", "output": "mixed.mp4"}
+        with patch.object(atom_client, "client_for") as client_for, patch.object(atom_client, "mix_audio", return_value=report) as mixer, redirect_stdout(output):
+            self.assertEqual(atom_client.main([
+                "skill", "audio-mix", "--input", "silent.mp4", "--voice", "voice.wav", "--output", "mixed.mp4",
+            ]), 0)
+        client_for.assert_not_called()
+        mixer.assert_called_once_with(Path("silent.mp4"), Path("voice.wav"), Path("mixed.mp4"), music=None, duration_policy="strict", music_gain=0.16)
+        self.assertEqual(json.loads(output.getvalue()), report)
+
+    def test_scene_compose_retries_once_after_source_validation_failure(self):
+        source = "A study followed 120 teams. Written notes reduced unresolved tickets by 28%. The report recommends measuring shift overlap."
+        newsletter = self.workspace / "newsletter.md"
+        newsletter.write_text(source, encoding="utf-8")
+        output_dir = self.workspace / "composed"
+        invalid = json.dumps({
+            "title": "A short story", "hook": "A useful finding", "narration": "A study found a useful change.", "closing_cta": "Review the data.",
+            "scenes": [
+                {"narration": "A study followed 120 teams.", "source_quotes": [], "visual_mode": "typography"},
+                {"narration": "Written notes reduced unresolved tickets by 28%.", "source_quotes": ["Written notes reduced unresolved tickets by 28%."], "visual_mode": "typography"},
+                {"narration": "The report recommends measuring shift overlap.", "source_quotes": ["The report recommends measuring shift overlap."], "visual_mode": "typography"},
+            ],
+        })
+        valid = json.dumps({
+            "title": "A short story", "hook": "A useful finding", "narration": "A study found a useful change.", "closing_cta": "Review the data.",
+            "scenes": [
+                {"narration": "A study followed 120 teams.", "source_quotes": ["A study followed 120 teams."], "visual_mode": "typography"},
+                {"narration": "Written notes reduced unresolved tickets by 28%.", "source_quotes": ["Written notes reduced unresolved tickets by 28%."], "visual_mode": "typography"},
+                {"narration": "The report recommends measuring shift overlap.", "source_quotes": ["The report recommends measuring shift overlap."], "visual_mode": "typography"},
+            ],
+        })
+        output = io.StringIO()
+        with patch.object(atom_client, "client_for", return_value=Mock()), patch.object(atom_client, "generate_text", side_effect=[
+            {"model": "lfm3-1.7b", "output": {"text": invalid}, "usage": {"total_tokens": 10}},
+            {"model": "lfm3-1.7b", "output": {"text": valid}, "usage": {"total_tokens": 12}},
+        ]) as generate, redirect_stdout(output):
+            self.assertEqual(atom_client.main([
+                "skill", "scene-compose", "--newsletter", str(newsletter), "--style", "data-newsroom", "--duration", "30", "--output-dir", str(output_dir),
+            ]), 0)
+        self.assertEqual(generate.call_count, 2)
+        self.assertIn("validator rejected", generate.call_args.args[1].lower())
+        draft = json.loads((output_dir / "draft.json").read_text(encoding="utf-8"))
+        self.assertEqual(len(draft["generation_attempts"]), 2)
+        self.assertEqual(draft["generation_attempts"][0]["validation_error"], "Scene 1 requires exact supporting excerpts in source_quotes")
+        self.assertIsNone(draft["generation_attempts"][1]["validation_error"])
+        self.assertTrue((output_dir / "manifest.json").is_file())
+
     @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "ffmpeg and ffprobe are required")
     def test_local_audio_and_video_skills_inspect_generated_media(self):
         media = self.workspace / "sample.mp4"

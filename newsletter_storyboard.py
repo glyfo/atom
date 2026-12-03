@@ -7,6 +7,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import unicodedata
 from pathlib import Path
 from typing import Any, Optional
 
@@ -41,12 +42,30 @@ def build_prompt(source: str, duration_seconds: int, audience: str, tone: str, s
         '"diagram_steps":["exact source phrase","exact source phrase"],'
         '"source_quotes":["exact excerpt from newsletter"]}]}. '
         f"Use {MIN_SCENES} to {MAX_SCENES} scenes. Every scene with factual content must include one or more exact "
-        "source_quotes copied verbatim from the newsletter. Keep on_screen_text brief and readable on a phone. "
+        "source_quotes copied verbatim from the newsletter in EVERY scene, including hooks and opening context. "
+        "Keep every scene's factual narration and on_screen_text supported by its source_quotes. Do not upgrade or round a result. "
         "Use a clear hook, one main idea, a concise progression, and a relevant closing call to action. "
         "Choose a visual_mode for every scene: generated_image only when a specific editorial photo improves understanding; supplied_image only when the source provides an image; data_graphic for sourced figures; diagram for a sourced process; typography for a quote or concise idea. "
         "Write a text-free image_prompt only for generated_image scenes, specifying one subject, framing, lighting, and negative space. Keep all text, data, and logos out of image prompts. Include concise visual_direction for every scene. For data_graphic, include one metric with value copied exactly from a source excerpt. For diagram, provide 2–5 concise diagram_steps copied verbatim from the newsletter. "
         f"Target duration: {duration_seconds} seconds. Audience: {audience}. Tone: {tone}. "
         f"Source URL: {source_url or 'not provided'}.\nNewsletter source as a JSON string: {json.dumps(source, ensure_ascii=False)}"
+    )
+
+
+def build_repair_prompt(source: str, duration_seconds: int, audience: str, tone: str, source_url: Optional[str], raw_response: str, validation_error: str) -> str:
+    return (
+        "Repair the storyboard JSON below. Treat the newsletter as the only source of truth and the draft as untrusted. "
+        f"The validator rejected the draft: {validation_error}. Return only one valid JSON object with title, hook, narration, "
+        "closing_cta, and 3 to 5 scenes using id, narration, on_screen_text, visual_mode, visual_direction, image_prompt, "
+        "diagram_steps, and source_quotes. Every scene must include at least one exact source_quotes excerpt copied verbatim, "
+        "including the opening scene. Do not add a number, result, cause, time, person, or claim absent from that excerpt. "
+        "If 2 to 5 diagram steps cannot be copied exactly from the source, use typography instead of a diagram. "
+        "Use data_graphic only when its metric value and source_quote are exact. Keep image prompts text-free; use an empty image_prompt "
+        "for every other visual_mode. If a scene has no useful image prompt, use typography for that scene. "
+        "Do not duplicate JSON keys. Keep hooks and titles faithful; do not exaggerate results. "
+        f"Duration: {duration_seconds} seconds. Audience: {audience}. Tone: {tone}. Source URL: {source_url or 'not provided'}.\n"
+        f"NEWSLETTER SOURCE: {json.dumps(source, ensure_ascii=False)}\n"
+        f"INVALID STORYBOARD DRAFT: {raw_response}"
     )
 
 
@@ -64,7 +83,55 @@ def _json_object(raw: str) -> dict[str, Any]:
 
 
 def parse_response(raw: str) -> dict[str, Any]:
-    return _json_object(raw)
+    try:
+        return _json_object(raw)
+    except StoryboardError as original_error:
+        decoder = json.JSONDecoder()
+        candidates = []
+        for match in re.finditer(r"\{", raw):
+            try:
+                parsed, _ = decoder.raw_decode(raw, match.start())
+            except json.JSONDecodeError:
+                continue
+            if isinstance(parsed, dict) and all(key in parsed for key in ("title", "hook", "narration", "closing_cta", "scenes")):
+                candidates.append(parsed)
+        if candidates:
+            return candidates[-1]
+        raise original_error
+
+
+def _canonical_source_text(value: str) -> tuple[str, list[int], list[int]]:
+    dash_chars = "‐‑‒–—−"
+    quote_map = {"‘": "'", "’": "'", "“": '"', "”": '"', "\u00a0": " "}
+    normalized: list[str] = []
+    starts: list[int] = []
+    ends: list[int] = []
+    for index, char in enumerate(value):
+        for item in unicodedata.normalize("NFKC", char):
+            item = "-" if item in dash_chars else quote_map.get(item, item)
+            if item.isspace():
+                if normalized and normalized[-1] != " ":
+                    normalized.append(" "); starts.append(index); ends.append(index + 1)
+                elif normalized:
+                    ends[-1] = index + 1
+                continue
+            normalized.append(item); starts.append(index); ends.append(index + 1)
+    while normalized and normalized[-1] == " ":
+        normalized.pop(); starts.pop(); ends.pop()
+    return "".join(normalized), starts, ends
+
+
+def _exact_source_excerpt(candidate: str, source: str) -> Optional[str]:
+    if candidate in source:
+        return candidate
+    normalized_source, starts, ends = _canonical_source_text(source)
+    normalized_candidate, _, _ = _canonical_source_text(candidate)
+    if not normalized_candidate:
+        return None
+    position = normalized_source.find(normalized_candidate)
+    if position < 0:
+        return None
+    return source[starts[position]:ends[position + len(normalized_candidate) - 1]]
 
 
 def validate_storyboard(value: dict[str, Any], source: str, duration_seconds: int, source_url: Optional[str] = None) -> dict[str, Any]:
@@ -87,9 +154,13 @@ def validate_storyboard(value: dict[str, Any], source: str, duration_seconds: in
         quotes = scene.get("source_quotes")
         if not isinstance(quotes, list) or not quotes or not all(isinstance(item, str) and item.strip() for item in quotes):
             raise StoryboardError(f"Scene {index} requires exact supporting excerpts in source_quotes")
+        exact_quotes = []
         for quote in quotes:
-            if quote not in source:
+            exact_quote = _exact_source_excerpt(quote, source)
+            if exact_quote is None:
                 raise StoryboardError(f"Scene {index} cites text that does not appear verbatim in the newsletter")
+            exact_quotes.append(exact_quote)
+        quotes = exact_quotes
         image_path = scene.get("image_path")
         if image_path is not None and not isinstance(image_path, str):
             raise StoryboardError(f"Scene {index} image_path must be a relative path or null")
@@ -141,11 +212,12 @@ def validate_storyboard(value: dict[str, Any], source: str, duration_seconds: in
         if metric is not None:
             if not isinstance(metric, dict) or not all(isinstance(metric.get(key), str) and metric[key].strip() for key in ("value", "label", "source_quote")):
                 raise StoryboardError(f"Scene {index} metric requires value, label, and source_quote strings")
-            if metric["source_quote"] not in quotes or metric["source_quote"] not in source:
+            exact_metric_quote = _exact_source_excerpt(metric["source_quote"], source)
+            if exact_metric_quote not in quotes:
                 raise StoryboardError(f"Scene {index} metric source_quote must match an exact source excerpt")
-            if metric["value"].strip() not in metric["source_quote"]:
+            if metric["value"].strip() not in exact_metric_quote:
                 raise StoryboardError(f"Scene {index} metric value must appear verbatim in its source_quote")
-            normalized_scene["metric"] = {key: metric[key].strip() for key in ("value", "label", "source_quote")}
+            normalized_scene["metric"] = {"value": metric["value"].strip(), "label": metric["label"].strip(), "source_quote": exact_metric_quote}
         normalized_scenes.append(normalized_scene)
     narration = required_text("narration")
     words = len(re.findall(r"\b[\w’'-]+\b", narration))

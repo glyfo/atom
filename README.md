@@ -129,7 +129,7 @@ For a new client, replace `brew upgrade` with `brew install glyfo/atom/atom`.
 
 Enter the Windows IP and pairing code from `atom start`. `atom connect` verifies the network connection and authorization.
 
-The current release tags are `cli-v0.5.33` and `server-v0.4.24`. The Mac client and Windows server have separate version numbers and release tags. Run `atom --version` on each machine to see the installed package version. Updating the Homebrew client does not update the Windows server.
+The current release tags are `cli-v0.5.34` and `server-v0.4.24`. The Mac client and Windows server have separate version numbers and release tags. Run `atom --version` on each machine to see the installed package version. Updating the Homebrew client does not update the Windows server.
 
 ## Test Skills
 

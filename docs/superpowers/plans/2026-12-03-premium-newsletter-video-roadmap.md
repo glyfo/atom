@@ -84,7 +84,7 @@ atom skill video-compose --input linkedin-project/video-silent.mp4 --voice linke
 atom skill video-validate --input linkedin-video.mp4
 ```
 
-The workflow commands are available in CLI 0.5.33. `--music` is optional. The user reviews the storyboard before image generation and reviews the asset contact sheet before rendering. A recorded voiceover can replace `text-to-speech`.
+The workflow commands are available in CLI 0.5.34. `--music` is optional. The user reviews the storyboard before image generation and reviews the asset contact sheet before rendering. A recorded voiceover can replace `text-to-speech`.
 
 ## Integrated acceptance criteria
 

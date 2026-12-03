@@ -1,6 +1,8 @@
 import unittest
 
-from newsletter_storyboard import StoryboardError, validate_storyboard
+import json
+
+from newsletter_storyboard import StoryboardError, parse_response, validate_storyboard
 
 
 class StoryboardImagePathTest(unittest.TestCase):
@@ -43,6 +45,25 @@ class StoryboardImagePathTest(unittest.TestCase):
         storyboard["scenes"][1]["visual_mode"] = "generated_image"
         with self.assertRaisesRegex(StoryboardError, "requires an image_prompt"):
             validate_storyboard(storyboard, source, 30)
+
+    def test_typographic_hyphens_are_normalized_back_to_exact_source_quote(self):
+        source = "The report found a six-month trend. A second clear claim. A third clear claim."
+        storyboard = {
+            "title": "A short story", "hook": "A clear hook", "narration": "Three claims.", "closing_cta": "Review the evidence",
+            "scenes": [
+                {"narration": "A six-month trend.", "source_quotes": ["The report found a six‑month trend."], "visual_mode": "typography"},
+                {"narration": "Second claim.", "source_quotes": ["A second clear claim."], "visual_mode": "typography"},
+                {"narration": "Third claim.", "source_quotes": ["A third clear claim."], "visual_mode": "typography"},
+            ],
+        }
+        normalized = validate_storyboard(storyboard, source, 30)
+        self.assertEqual(normalized["scenes"][0]["source_quotes"], ["The report found a six-month trend."])
+
+    def test_parser_selects_last_complete_storyboard_from_model_think_output(self):
+        first = {"title": "Old", "hook": "Old", "narration": "Old", "closing_cta": "Old", "scenes": []}
+        final = {"title": "Final", "hook": "Final", "narration": "Final", "closing_cta": "Final", "scenes": []}
+        response = json.dumps(first) + "</think>" + json.dumps(final)
+        self.assertEqual(parse_response(response)["title"], "Final")
 
 
 if __name__ == "__main__":

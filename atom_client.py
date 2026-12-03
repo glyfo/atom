@@ -41,6 +41,7 @@ from newsletter_storyboard import (
     DEFAULT_DURATION_SECONDS,
     StoryboardError,
     build_prompt as build_storyboard_prompt,
+    build_repair_prompt as build_storyboard_repair_prompt,
     load_storyboard,
     parse_response as parse_storyboard_response,
     source_metadata,
@@ -51,7 +52,7 @@ DEFAULT_PORT = 9077
 DEFAULT_RUNTIME = "llama.cpp"
 DEFAULT_MODEL = "lfm3-1.7b"
 CLIENT_PACKAGE = "atom-cli"
-CLIENT_VERSION = "0.5.33"
+CLIENT_VERSION = "0.5.34"
 MIN_SERVER_VERSION = "0.4.24"
 READY_TIMEOUT_SECONDS = 7200
 MEDIA_RESPONSE_LIMIT = 96 * 1024 * 1024
@@ -588,28 +589,44 @@ def compose_newsletter_project(args: argparse.Namespace, client: Optional[AtomCl
             prompt = build_storyboard_prompt(source_text, args.duration, args.audience, args.tone, args.source_url)
         except StoryboardError as error:
             raise AtomClientError(str(error)) from error
-        started = time.monotonic()
-        response = generate_text(client, prompt, args.model, max_tokens=2048, chat_template_kwargs={"enable_thinking": False})
-        elapsed_ms = round((time.monotonic() - started) * 1000)
-        raw_response = response["output"]["text"]
-        try:
-            storyboard = validate_storyboard(parse_storyboard_response(raw_response), source_text, args.duration, args.source_url)
-        except StoryboardError as error:
+        attempts = []
+        total_elapsed_ms = 0
+        current_prompt = prompt
+        storyboard = None
+        response = None
+        validation_error = None
+        for attempt_index in range(2):
+            started = time.monotonic()
+            response = generate_text(client, current_prompt, args.model, max_tokens=2048, chat_template_kwargs={"enable_thinking": False})
+            elapsed_ms = round((time.monotonic() - started) * 1000)
+            total_elapsed_ms += elapsed_ms
+            raw_response = response["output"]["text"]
+            try:
+                storyboard = validate_storyboard(parse_storyboard_response(raw_response), source_text, args.duration, args.source_url)
+                validation_error = None
+            except StoryboardError as error:
+                validation_error = error
+            attempts.append({"attempt": attempt_index + 1, "prompt": current_prompt, "raw_response": raw_response, "elapsed_ms": elapsed_ms, "usage": response.get("usage"), "validation_error": str(validation_error) if validation_error else None})
+            if validation_error is None:
+                break
+            if attempt_index == 0:
+                current_prompt = build_storyboard_repair_prompt(source_text, args.duration, args.audience, args.tone, args.source_url, raw_response, str(validation_error))
+        if validation_error is not None or storyboard is None or response is None:
             draft_path = output_dir / "draft.json"
-            _write_json(draft_path, {"schema": "atom.newsletter-draft/v1", "status": "needs_review", "prompt": prompt, "raw_response": raw_response, "error": str(error), "source": source_metadata(source_text, source_path, args.source_url)})
-            raise AtomClientError(f"Atom drafted a storyboard that needs editing: {error}. Raw response: {draft_path}") from error
+            _write_json(draft_path, {"schema": "atom.newsletter-draft/v1", "status": "needs_review", "prompt": prompt, "generation_attempts": attempts, "raw_response": attempts[-1]["raw_response"], "error": str(validation_error), "source": source_metadata(source_text, source_path, args.source_url)})
+            raise AtomClientError(f"Atom drafted a storyboard that needs editing: {validation_error}. Raw response and repair attempt: {draft_path}") from validation_error
         _write_json(output_dir / "storyboard.json", storyboard)
         source_copy = output_dir / "source.md"
         source_copy.write_text(source_text, encoding="utf-8")
         draft = {
             "schema": "atom.newsletter-draft/v1", "status": "drafted", "model": response["model"],
-            "elapsed_ms": elapsed_ms, "usage": response.get("usage"), "prompt": prompt,
-            "raw_response": raw_response, "storyboard": storyboard,
+            "elapsed_ms": total_elapsed_ms, "usage": response.get("usage"), "prompt": prompt,
+            "raw_response": attempts[-1]["raw_response"], "generation_attempts": attempts, "storyboard": storyboard,
             "source": source_metadata(source_text, source_path, args.source_url),
         }
         draft_path = output_dir / "draft.json"
         _write_json(draft_path, draft)
-        generation = {"model": response["model"], "elapsed_ms": elapsed_ms, "usage": response.get("usage"), "draft_path": "draft.json", "draft_sha256": hashlib.sha256(draft_path.read_bytes()).hexdigest()}
+        generation = {"model": response["model"], "elapsed_ms": total_elapsed_ms, "usage": response.get("usage"), "draft_path": "draft.json", "draft_sha256": hashlib.sha256(draft_path.read_bytes()).hexdigest()}
     else:
         storyboard_path = args.storyboard.expanduser().resolve()
         source_path = args.source.expanduser().resolve() if args.source else output_dir / "source.md"
@@ -1317,7 +1334,7 @@ def main(argv: Optional[list[str]] = None) -> int:
                 output = skills_status(client_for(args.name))
             except AtomClientError:
                 output = {"server": "not connected", "skills": local_skills_status()}
-        elif args.command == "skill" and args.skill_command in ("script-to-captions", "linkedin-render-plan", "audio-inspect", "video-validate"):
+        elif args.command == "skill" and args.skill_command in ("script-to-captions", "linkedin-render-plan", "audio-inspect", "audio-mix", "video-validate"):
             try:
                 if args.skill_command == "script-to-captions":
                     output = script_to_captions(args.input, args.output)
