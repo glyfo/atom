@@ -2,6 +2,8 @@
 
 `scene-compose` writes a portable scene project. `scene-render` reads the project and writes an H.264 MP4. Both Skills run on macOS. `scene-compose` uses the Atom text service only when it drafts a storyboard from a newsletter.
 
+The renderer uses one shared typography scale across visual components. It keeps labels at or above 32 px on the 1080 × 1920 canvas, uses 42 px captions, and truncates labels that do not fit instead of squeezing them to unreadable sizes.
+
 ## Project files
 
 | File | Purpose |

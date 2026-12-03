@@ -103,6 +103,9 @@ class MediaSkillsTest(unittest.TestCase):
         for effect in ("lower-third", "quote-card", "kinetic-captions", "number-counter", "bar-chart", "line-chart", "flow-diagram", "section-label", "image-treatment", "scene-transition"):
             self.assertIn(effect, html)
         self.assertIn("Exact source quote.", html)
+        self.assertIn("MIN_FONT_SIZE=32", html)
+        self.assertIn("TYPE_SCALE=Object.freeze", html)
+        self.assertIn("fitText(points[i].label", html)
 
 
 if __name__ == "__main__":
