@@ -1,0 +1,10 @@
+id: image
+version: 0.1.0
+description: A visual asset approved for use in one or more scenes.
+format: png
+contract:
+  required_properties:
+    - width
+    - height
+    - color_space
+    - rights

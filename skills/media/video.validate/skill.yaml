@@ -1,0 +1,6 @@
+id: video.validate
+version: 1.0.0
+description: Decode and inspect the final video before release packaging.
+implementation:
+  type: executable
+  entrypoint: atom skill video-validate

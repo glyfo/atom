@@ -1,0 +1,9 @@
+id: timeline
+version: 0.1.0
+description: Timed composition of visual assets and audio.
+format: json
+contract:
+  required_fields:
+    - tracks
+    - duration_seconds
+    - source_assets

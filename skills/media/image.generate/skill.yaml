@@ -1,0 +1,6 @@
+id: image.generate
+version: 0.1.0
+description: Generate or select images that fulfill a scene specification.
+implementation:
+  type: hybrid
+  entrypoint: SKILL.md

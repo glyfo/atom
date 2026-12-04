@@ -1,0 +1,18 @@
+id: timeline.compose
+version: 1.0.0
+objective: Compose a production timeline from an approved blueprint and assets.
+inputs:
+  - video-blueprint
+  - approved-asset-set
+outputs:
+  - timeline
+  - caption-cues
+execution:
+  mode: guided
+skills:
+  - video.compose
+depends_on:
+  - assets.review
+acceptance:
+  - timeline-completeness
+  - profile-consistency

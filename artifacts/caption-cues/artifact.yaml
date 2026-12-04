@@ -1,0 +1,7 @@
+id: caption-cues
+version: 1.0.0
+description: Timed caption cues derived from the approved production timeline.
+format: json
+contract:
+  required_fields:
+    - cues

@@ -1,0 +1,6 @@
+id: video.compose
+version: 0.1.0
+description: Assemble visual and audio assets into a timed composition.
+implementation:
+  type: instructional
+  entrypoint: SKILL.md

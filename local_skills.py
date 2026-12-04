@@ -129,6 +129,30 @@ def validate_video(path: Path) -> dict[str, Any]:
     }
 
 
+def evaluate_audio(path: Path) -> dict[str, Any]:
+    report = validate_video(path)
+    audio = report.get("audio")
+    if not isinstance(audio, dict):
+        raise LocalSkillError("Final video has no audio stream")
+    return {"status": "succeeded", "skill": "audio-evaluate", "result": "passed", "audio": audio, "video_duration_seconds": report["duration_seconds"]}
+
+
+def verify_captions(captions: Path, video: Path) -> dict[str, Any]:
+    duration = float(validate_video(video)["duration_seconds"])
+    text = captions.read_text(encoding="utf-8")
+    matches = re.findall(r"(\d{2}:\d{2}:\d{2}),(\d{3})\s+-->\s+(\d{2}:\d{2}:\d{2}),(\d{3})", text)
+    if not matches:
+        raise LocalSkillError("Subtitle file has no valid SRT timing cues")
+    def seconds(clock: str, milliseconds: str) -> float:
+        hours, minutes, whole = (int(item) for item in clock.split(":"))
+        return hours * 3600 + minutes * 60 + whole + int(milliseconds) / 1000
+    cues = [(seconds(start, start_ms), seconds(end, end_ms)) for start, start_ms, end, end_ms in matches]
+    valid = all(end > start and end <= duration + 0.05 for start, end in cues)
+    if not valid:
+        raise LocalSkillError("Subtitle cues must be ordered and fit within the final video duration")
+    return {"status": "succeeded", "skill": "captions-verify", "result": "passed", "cues": len(cues), "video_duration_seconds": duration}
+
+
 def linkedin_render_plan(request_path: Path, output: Path) -> dict[str, Any]:
     request = load_object(request_path)
     scenes = request.get("scenes")

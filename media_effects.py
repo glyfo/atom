@@ -17,7 +17,7 @@ from typing import Any
 
 
 SCHEMA = "atom.media-effects/v1"
-RECIPES = ("newsletter-editorial", "data-story", "premium-newsletter")
+RECIPES = ("newsletter-editorial", "data-story", "premium-newsletter", "premium-v2")
 COMPONENTS = (
     "kinetic-type", "image-parallax", "image-motion", "stat-callout", "brand-motion-kit", "editorial-pacing",
     "lower-third", "quote-card", "kinetic-captions", "number-counter", "bar-chart",
@@ -314,8 +314,10 @@ def apply_recipe(project: dict[str, Any], recipe: str) -> dict[str, Any]:
         reset = {"kinetic-type", "editorial-pacing"}
         if recipe != "premium-newsletter":
             reset.add("stat-callout")
-        if recipe == "premium-newsletter":
+        if recipe in ("premium-newsletter", "premium-v2"):
             reset |= {"section-label", "scene-transition", "quote-card"}
+        if recipe == "premium-v2":
+            reset |= {"image-motion", "image-treatment"}
         scene["effects"] = [effect for effect in current if effect.get("type") not in reset]
     if recipe == "newsletter-editorial":
         additions = [
@@ -333,7 +335,7 @@ def apply_recipe(project: dict[str, Any], recipe: str) -> dict[str, Any]:
                 metric = scene.get("metric")
                 if isinstance(metric, dict):
                     _merge_effects(scene, normalize_effects([{"type": "stat-callout", "value": metric.get("value"), "label": metric.get("label"), "source": metric.get("source_quote")}]))
-    else:
+    elif recipe == "premium-newsletter":
         content_index = 0
         for scene in scenes:
             additions = [
@@ -352,6 +354,37 @@ def apply_recipe(project: dict[str, Any], recipe: str) -> dict[str, Any]:
                 quotes = scene.get("source_quotes")
                 panels = {"quote-card", "bar-chart", "line-chart", "flow-diagram", "stat-callout", "number-counter"}
                 if not scene.get("image") and not types.intersection(panels) and isinstance(quotes, list) and quotes and isinstance(quotes[0], str) and quotes[0].strip() and len(quotes[0]) <= 320:
+                    additions.append({"type": "quote-card", "quote": quotes[0], "attribution": "SOURCE"})
+            _merge_effects(scene, normalize_effects(additions))
+    else:
+        transition_modes = [mode for mode in ("push", "wipe", "cut") if mode in allowed_transitions]
+        if not transition_modes:
+            transition_modes = ["cut"]
+        content_layouts = ("split-editorial", "process-flow", "evidence-card")
+        content_index = 0
+        for index, scene in enumerate(scenes):
+            if scene.get("kind") == "hook":
+                scene["layout"] = "hero-image"
+            elif scene.get("kind") == "cta":
+                scene["layout"] = "closing-frame"
+            elif scene.get("layout") not in content_layouts:
+                scene["layout"] = content_layouts[content_index % len(content_layouts)]
+                content_index += 1
+            else:
+                content_index += 1
+            additions = [
+                {"type": "kinetic-type", "entrance": "pop" if scene.get("kind") == "hook" else "rise", "emphasis": "highlight" if scene.get("kind") in ("hook", "cta") else "underline"},
+                {"type": "editorial-pacing", "tempo": "energetic" if scene.get("layout") == "process-flow" else "balanced"},
+                {"type": "scene-transition", "mode": transition_modes[index % len(transition_modes)], "duration_seconds": transition_duration},
+            ]
+            if scene.get("image"):
+                additions.extend([
+                    {"type": "image-motion", "mode": "slow-push" if index % 2 == 0 else "horizontal-drift", "direction": "right" if index % 2 == 0 else "left"},
+                    {"type": "image-treatment", "style": "cinematic"},
+                ])
+            if scene.get("layout") == "evidence-card":
+                quotes = scene.get("source_quotes")
+                if isinstance(quotes, list) and quotes and isinstance(quotes[0], str) and quotes[0].strip():
                     additions.append({"type": "quote-card", "quote": quotes[0], "attribution": "SOURCE"})
             _merge_effects(scene, normalize_effects(additions))
     project["effect_recipe"] = recipe

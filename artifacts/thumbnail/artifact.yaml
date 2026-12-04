@@ -1,0 +1,8 @@
+id: thumbnail
+version: 0.1.0
+description: Promotional still image for a video.
+format: png
+contract:
+  required_properties:
+    - width
+    - height

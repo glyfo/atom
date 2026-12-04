@@ -1,0 +1,16 @@
+id: captions.verify
+version: 1.0.0
+objective: Verify subtitle cue timing against the final video duration.
+inputs:
+  - subtitles
+  - video
+outputs:
+  - caption-report
+execution:
+  mode: deterministic
+skills:
+  - captions.verify
+depends_on:
+  - subtitles.generate
+acceptance:
+  - cue-bounds-valid

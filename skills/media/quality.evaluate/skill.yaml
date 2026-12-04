@@ -1,0 +1,6 @@
+id: quality.evaluate
+version: 1.0.0
+description: Produce quality evidence with deterministic checks, semantic evaluation, and human review when required.
+implementation:
+  type: hybrid
+  entrypoint: SKILL.md

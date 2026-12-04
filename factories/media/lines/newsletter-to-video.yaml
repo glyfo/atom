@@ -1,0 +1,28 @@
+id: newsletter-to-video
+version: 1.0.0
+inputs:
+  - newsletter
+  - brand-profile
+  - production-profile
+outputs:
+  - video
+  - thumbnail
+  - subtitles
+  - video-package
+stages:
+  - content.extract
+  - video.blueprint.design
+  - voice.generate
+  - assets.produce
+  - assets.review
+  - timeline.compose
+  - quality.evaluate
+  - video.render
+  - audio.mix
+  - audio.evaluate
+  - thumbnail.generate
+  - subtitles.generate
+  - captions.verify
+  - video.validate
+  - deliverables.package
+  - release.approve

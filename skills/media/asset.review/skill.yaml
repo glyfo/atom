@@ -1,0 +1,6 @@
+id: asset.review
+version: 1.0.0
+description: Record operator approval of visual assets before composition.
+implementation:
+  type: hybrid
+  entrypoint: SKILL.md

@@ -1,0 +1,8 @@
+id: storyboard
+version: 0.1.0
+description: Structured visual representation of a narrative.
+format: json
+contract:
+  required_fields:
+    - scenes
+    - visual_style

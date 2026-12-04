@@ -65,6 +65,32 @@ class StoryboardImagePathTest(unittest.TestCase):
         response = json.dumps(first) + "</think>" + json.dumps(final)
         self.assertEqual(parse_response(response)["title"], "Final")
 
+    def test_premium_storyboard_requires_layout_and_asset_requirement(self):
+        source, storyboard = self.make_storyboard()
+        with self.assertRaisesRegex(StoryboardError, "layout"):
+            validate_storyboard(storyboard, source, 30, style_id="cinematic-premium-v2")
+
+    def test_premium_storyboard_requires_a_prompt_for_a_required_asset(self):
+        source, storyboard = self.make_storyboard()
+        for index, scene in enumerate(storyboard["scenes"]):
+            scene.update({"layout": "hero-image" if index == 0 else "split-editorial", "asset_required": True, "visual_mode": "generated_image"})
+        with self.assertRaisesRegex(StoryboardError, "image_prompt"):
+            validate_storyboard(storyboard, source, 30, style_id="cinematic-premium-v2")
+
+    def test_premium_storyboard_preserves_layout_and_asset_requirement(self):
+        source, storyboard = self.make_storyboard()
+        layouts = ("hero-image", "split-editorial", "evidence-card")
+        for index, scene in enumerate(storyboard["scenes"]):
+            scene.update({
+                "layout": layouts[index],
+                "asset_required": True,
+                "visual_mode": "generated_image",
+                "image_prompt": "Portrait editorial still, one subject, natural light, no text or logo.",
+            })
+        normalized = validate_storyboard(storyboard, source, 30, style_id="cinematic-premium-v2")
+        self.assertEqual(normalized["scenes"][0]["layout"], "hero-image")
+        self.assertTrue(normalized["scenes"][0]["asset_required"])
+
 
 if __name__ == "__main__":
     unittest.main()

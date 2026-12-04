@@ -97,6 +97,28 @@ class MediaSkillsTest(unittest.TestCase):
         self.assertEqual(transition["mode"], "wipe")
         self.assertEqual(transition["duration_seconds"], 0.3)
 
+    def test_premium_v2_recipe_assigns_distinct_layout_motion(self):
+        project = copy.deepcopy(self.project)
+        project["scenes"] = [
+            {"id": "hook", "kind": "hook", "duration_seconds": 4, "headline": "Hook", "image": "data:image/png;base64,AA==", "source_quotes": [], "effects": []},
+            {"id": "scene-1", "kind": "content", "duration_seconds": 22, "headline": "Story", "layout": "split-editorial", "image": "data:image/png;base64,AA==", "source_quotes": ["Exact source quote."], "effects": []},
+            {"id": "cta", "kind": "cta", "duration_seconds": 4, "headline": "Close", "image": "data:image/png;base64,AA==", "source_quotes": [], "effects": []},
+        ]
+        result = apply_recipe(project, "premium-v2")
+        scenes = {scene["id"]: scene for scene in result["scenes"]}
+        self.assertEqual(scenes["hook"]["layout"], "hero-image")
+        self.assertEqual(scenes["cta"]["layout"], "closing-frame")
+        self.assertTrue(any(item["type"] == "image-motion" for item in scenes["hook"]["effects"]))
+        self.assertNotIn("quote-card", {item["type"] for item in scenes["scene-1"]["effects"]})
+
+    def test_premium_html_contains_each_layout_renderer(self):
+        project = copy.deepcopy(self.project)
+        project["scenes"][0]["layout"] = "hero-image"
+        html = _render_html(project)
+        for layout in ("hero-image", "split-editorial", "process-flow", "evidence-card", "closing-frame"):
+            self.assertIn(layout, html)
+        self.assertIn("drawPremiumLayout", html)
+
     def test_renderer_template_contains_component_data_and_draw_paths(self):
         project = copy.deepcopy(self.project)
         project["scenes"][0]["effects"] = normalize_effects([

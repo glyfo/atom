@@ -1,0 +1,9 @@
+id: voice-audio
+version: 0.1.0
+description: Narration audio generated from an approved narrative.
+format: wav
+contract:
+  required_properties:
+    - sample_rate
+    - channels
+    - duration_seconds

@@ -1,0 +1,9 @@
+id: caption-report
+version: 1.0.0
+description: Deterministic timing report for subtitles against the final video duration.
+format: json
+contract:
+  required_fields:
+    - result
+    - cues
+    - video_duration_seconds

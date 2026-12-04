@@ -1,0 +1,6 @@
+id: audio.evaluate
+version: 1.0.0
+description: Evaluate final-video audio stream, loudness, clipping, and silence measurements.
+implementation:
+  type: executable
+  entrypoint: atom skill audio-evaluate

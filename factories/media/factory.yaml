@@ -1,0 +1,12 @@
+id: media
+name: Media Factory
+version: 0.1.0
+purpose: Produce editorial and audiovisual content from validated source material.
+outputs:
+  - newsletter
+  - video
+  - thumbnail
+  - subtitles
+  - video-package
+lines:
+  - newsletter-to-video

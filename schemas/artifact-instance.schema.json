@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "AI Factory Artifact instance",
+  "type": "object",
+  "required": ["id", "type", "type_version", "location", "produced_by", "validation"],
+  "properties": {
+    "id": {"type": "string", "minLength": 1},
+    "type": {"type": "string", "minLength": 1},
+    "type_version": {"type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+$"},
+    "location": {"type": "string", "minLength": 1},
+    "produced_by": {
+      "type": "object",
+      "required": ["factory_version", "line", "stage", "run"],
+      "properties": {
+        "factory_version": {"type": "string"},
+        "line": {"type": "string"},
+        "stage": {"type": "string"},
+        "run": {"type": "string"}
+      },
+      "additionalProperties": false
+    },
+    "validation": {
+      "type": "object",
+      "required": ["status"],
+      "properties": {"status": {"enum": ["passed", "failed", "pending"]}},
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}

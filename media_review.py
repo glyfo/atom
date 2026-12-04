@@ -14,6 +14,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
+from media_quality import premium_quality_report
 from media_style import StyleError, load_style_profile
 
 
@@ -104,6 +105,12 @@ def deterministic_review(project_dir: Path) -> dict[str, Any]:
         "checks": checks, "result": "passed" if all(item["passed"] for item in checks) else "needs_review",
         "human_review_required": ["whether each selected image is relevant and correctly framed", "whether the story is faithful beyond exact source-string checks", "whether narration, pacing, and transitions feel coherent", "whether captions are readable and synchronized"],
     }
+    premium = premium_quality_report(project_dir)
+    if premium["applicable"]:
+        report["premium_quality"] = premium
+        report["checks"].extend(premium["checks"])
+        if premium["result"] != "passed":
+            report["result"] = "needs_review"
     return report
 
 
@@ -148,6 +155,43 @@ def _capture_project_frames(project_dir: Path, scenes: list[dict[str, Any]], tar
     return frames
 
 
+def _capture_premium_frames(project_dir: Path, scenes: list[dict[str, Any]], target_dir: Path) -> list[dict[str, Any]]:
+    """Render premium review stills with the Remotion bridge, never Playwright."""
+    try:
+        from media_remotion import render_premium_still
+    except ImportError as error:
+        raise MediaReviewError("Premium scene review requires the local Remotion renderer") from error
+    project = _read_json(project_dir / "scene.json")
+    fps = project.get("fps", 30)
+    if not isinstance(fps, int) or isinstance(fps, bool) or fps <= 0:
+        raise MediaReviewError("Premium scene project has an invalid frame rate")
+    frames = []
+    elapsed_frames = 0
+    for index, scene in enumerate(scenes):
+        duration_frames = max(1, round(float(scene["duration_seconds"]) * fps))
+        frame_number = elapsed_frames + duration_frames // 2
+        target = target_dir / f"scene-{index+1:02d}-{scene['id']}.png"
+        render_premium_still(project_dir, frame_number, target)
+        if not target.is_file() or target.stat().st_size == 0:
+            raise MediaReviewError(f"Remotion did not create a review frame for {scene['id']}")
+        frames.append({"scene_id": scene["id"], "seconds": round(frame_number / fps, 3), "path": str(target)})
+        elapsed_frames += duration_frames
+    return frames
+
+
+def _write_premium_contact_sheet(frames: list[dict[str, Any]], target: Path) -> None:
+    if not frames:
+        raise MediaReviewError("Premium scene review produced no frames")
+    inputs = [str(item["path"]) for item in frames]
+    command = [shutil.which("ffmpeg") or "ffmpeg", "-hide_banner", "-loglevel", "error"]
+    for image in inputs:
+        command += ["-i", image]
+    command += ["-filter_complex", f"xstack=inputs={len(inputs)}:layout=" + "|".join(f"{(index % 3) * 360}_{(index // 3) * 640}" for index in range(len(inputs))) + ":fill=black,scale=1080:1280", "-frames:v", "1", "-y", str(target)]
+    result = subprocess.run(command, capture_output=True, text=True, check=False, timeout=60)
+    if result.returncode or not target.is_file() or target.stat().st_size == 0:
+        raise MediaReviewError(f"Could not create premium contact sheet: {result.stderr[-1000:]}")
+
+
 def scene_review(project_dir: Path, *, output_dir: Path | None = None, video_path: Path | None = None) -> dict[str, Any]:
     project_dir = project_dir.expanduser().resolve()
     review_dir = output_dir.expanduser().resolve() if output_dir else project_dir / "review"
@@ -156,6 +200,7 @@ def scene_review(project_dir: Path, *, output_dir: Path | None = None, video_pat
     project = _read_json(project_dir / "scene.json")
     scenes = project["scenes"]
     frames: list[dict[str, Any]] = []
+    premium = report.get("premium_quality", {}).get("applicable") is True
     if video_path:
         video_path = video_path.expanduser().resolve()
         elapsed = 0.0
@@ -171,28 +216,39 @@ def scene_review(project_dir: Path, *, output_dir: Path | None = None, video_pat
                     transition_path = review_dir / f"transition-{index:02d}-{side}.png"
                     _extract_video_frame(video_path, at, transition_path)
                     frames.append({"scene_id": f"transition-{index:02d}-{side}", "seconds": round(at, 3), "path": str(transition_path)})
+    elif premium:
+        frames = _capture_premium_frames(project_dir, scenes, review_dir)
     else:
         frames = _capture_project_frames(project_dir, scenes, review_dir)
     cards = "".join(f"<figure><img src=\"{html.escape(Path(item['path']).name, quote=True)}\"><figcaption>{html.escape(item['scene_id'])} · {item['seconds']:.1f}s</figcaption></figure>" for item in frames)
     board = f"<!doctype html><meta charset='utf-8'><title>Atom scene review</title><style>body{{font:16px system-ui;margin:24px;background:#eef1f4;color:#17212b}}section{{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:16px}}figure{{margin:0;background:white;padding:10px;border-radius:12px}}img{{width:100%;height:auto}}figcaption{{padding-top:8px}}</style><h1>Scene review</h1><p>{html.escape(str(report['style'].get('id','style not verified')))} · {len(frames)} scenes · {report['result']} deterministic checks</p><section>{cards}</section>"
     (review_dir / "contact-sheet.html").write_text(board, encoding="utf-8")
-    try:
-        from playwright.sync_api import sync_playwright
-        with sync_playwright() as playwright:
-            browser = playwright.chromium.launch(headless=True, args=["--disable-gpu", "--no-sandbox"])
-            try:
-                page = browser.new_page(viewport={"width": 1440, "height": 1000})
-                page.set_content(board, wait_until="load")
-                page.screenshot(path=str(review_dir / "contact-sheet.png"), full_page=True)
-            finally:
-                browser.close()
-    except ImportError:
-        pass
+    if premium:
+        _write_premium_contact_sheet(frames, review_dir / "contact-sheet.png")
+    else:
+        try:
+            from playwright.sync_api import sync_playwright
+            with sync_playwright() as playwright:
+                browser = playwright.chromium.launch(headless=True, args=["--disable-gpu", "--no-sandbox"])
+                try:
+                    page = browser.new_page(viewport={"width": 1440, "height": 1000})
+                    page.set_content(board, wait_until="load")
+                    page.screenshot(path=str(review_dir / "contact-sheet.png"), full_page=True)
+                finally:
+                    browser.close()
+        except ImportError:
+            pass
     report["review_dir"] = str(review_dir)
     report["frames"] = frames
     report["contact_sheet"] = str(review_dir / "contact-sheet.png")
     report["final_video_sampled"] = str(video_path) if video_path else None
     report["final_video_sha256"] = _sha256(video_path) if video_path else None
+    report["render_engine"] = "remotion" if premium else "canvas-playwright"
+    if report.get("premium_quality", {}).get("applicable"):
+        (review_dir / "premium-quality.json").write_text(
+            json.dumps(report["premium_quality"], ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
     (review_dir / "report.json").write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     summary = ["# Media review", "", f"- Deterministic checks: **{report['result']}**", f"- Style: **{report['style'].get('id', 'unverified')}**", f"- Scenes: {report['scenes']}", f"- Duration: {report['duration_seconds']} s", f"- Source excerpts: {report['source']['quoted_excerpts']}", "", "## Checks", ""]
     summary.extend(f"- [{'x' if check['passed'] else ' '}] `{check['id']}`" for check in report["checks"])

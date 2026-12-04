@@ -16,6 +16,9 @@ import time
 from pathlib import Path
 from typing import Any, Callable, Optional
 
+from media_quality import PremiumQualityError, require_premium_quality
+from media_remotion import RemotionRenderError, render_premium
+
 LINKEDIN_PRESET = {"width": 1080, "height": 1920, "fps": 30}
 MAX_DURATION_SECONDS = 60
 MAX_FRAMES = MAX_DURATION_SECONDS * LINKEDIN_PRESET["fps"]
@@ -222,6 +225,27 @@ def render(bundle_dir: Path, output_path: Path, preset: str = "linkedin", progre
     frames = round(duration * project["fps"])
     if frames > MAX_FRAMES:
         raise RenderError("Scene project exceeds the frame limit")
+    try:
+        require_premium_quality(bundle)
+    except PremiumQualityError as error:
+        raise RenderError(str(error)) from error
+    style = project.get("style_profile", {})
+    if isinstance(style, dict) and style.get("style_id") == "cinematic-premium-v2":
+        try:
+            premium_result = render_premium(bundle, output_path, progress)
+        except RemotionRenderError as error:
+            raise RenderError(str(error)) from error
+        manifest["status"] = "rendered"
+        manifest["render"] = {**premium_result, "preset": preset, "engine": "remotion"}
+        descriptor, staged_manifest = tempfile.mkstemp(prefix=f"{manifest_path.name}.", dir=bundle)
+        try:
+            with os.fdopen(descriptor, "w", encoding="utf-8") as target:
+                json.dump(manifest, target, ensure_ascii=False, indent=2)
+                target.write("\n")
+            os.replace(staged_manifest, manifest_path)
+        finally:
+            Path(staged_manifest).unlink(missing_ok=True)
+        return {"status": "succeeded", "skill": "scene-render", **premium_result, "manifest": str(manifest_path)}
     missing = [name for name, available in requirements().items() if not available]
     if missing:
         advice = " Install Playwright with `python3 -m pip install playwright==1.57.0` and Chromium with `python3 -m playwright install chromium`." if "playwright" in missing or "chromium" in missing else " Install FFmpeg with `brew install ffmpeg`."

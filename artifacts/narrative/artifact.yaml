@@ -1,0 +1,9 @@
+id: narrative
+version: 0.1.0
+description: Ordered narrative that can be adapted into audiovisual scenes.
+format: json
+contract:
+  required_fields:
+    - opening
+    - beats
+    - closing

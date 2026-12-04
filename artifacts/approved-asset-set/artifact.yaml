@@ -1,0 +1,9 @@
+id: approved-asset-set
+version: 1.0.0
+description: Asset set approved for use in the production timeline.
+format: json
+contract:
+  required_fields:
+    - asset_set
+    - approved_assets
+    - reviewed_at

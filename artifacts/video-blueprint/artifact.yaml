@@ -1,0 +1,11 @@
+id: video-blueprint
+version: 1.0.0
+description: Per-video creative specification produced before assets or rendering.
+format: json
+contract:
+  required_fields:
+    - source_content_brief
+    - production_profile
+    - narrative
+    - scenes
+    - quality_requirements

@@ -1,0 +1,6 @@
+id: text.extract
+version: 0.1.0
+description: Extract defined facts and claims from a text artifact.
+implementation:
+  type: hybrid
+  entrypoint: SKILL.md

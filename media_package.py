@@ -38,6 +38,22 @@ def _run(command: list[str], timeout: int = 1800) -> None:
         raise MediaPackageError(f"{Path(command[0]).name} failed: {result.stderr.strip()[-1800:]}")
 
 
+def generate_thumbnail(video_path: Path, output: Path, *, timestamp_seconds: float = 1.0) -> dict[str, Any]:
+    video = video_path.expanduser().resolve(); output = output.expanduser().resolve()
+    validation = validate_video(video)
+    duration = float(validation["duration_seconds"])
+    if not 0 <= timestamp_seconds < duration:
+        raise MediaPackageError(f"thumbnail timestamp must be from 0 through {duration:.2f} seconds")
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        raise MediaPackageError("ffmpeg is required. Install it with: brew install ffmpeg")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    _run([ffmpeg, "-hide_banner", "-loglevel", "error", "-ss", f"{timestamp_seconds:.3f}", "-i", str(video), "-frames:v", "1", "-vf", "scale=1080:1920:force_original_aspect_ratio=decrease:flags=lanczos,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:black", "-y", str(output)], timeout=180)
+    if not output.is_file() or output.stat().st_size == 0:
+        raise MediaPackageError("ffmpeg did not write a thumbnail")
+    return {"status": "succeeded", "skill": "thumbnail-generate", "output": str(output), "timestamp_seconds": timestamp_seconds, "bytes": output.stat().st_size, "sha256": _sha256(output)}
+
+
 def package_video(video_path: Path, review_dir: Path, output_dir: Path, *, human_reviewed: bool, timestamp_seconds: float = 1.0, variants: list[str] | None = None) -> dict[str, Any]:
     video = video_path.expanduser().resolve()
     review = review_dir.expanduser().resolve()

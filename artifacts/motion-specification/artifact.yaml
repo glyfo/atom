@@ -1,0 +1,9 @@
+id: motion-specification
+version: 0.1.0
+description: A structured description of the animation required for an image.
+format: json
+contract:
+  required_fields:
+    - image_reference
+    - duration_seconds
+    - movement

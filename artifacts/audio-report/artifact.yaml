@@ -1,0 +1,8 @@
+id: audio-report
+version: 1.0.0
+description: Deterministic loudness, clipping, silence, and stream report for the final video.
+format: json
+contract:
+  required_fields:
+    - result
+    - audio

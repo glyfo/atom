@@ -1,0 +1,18 @@
+id: thumbnail.generate
+version: 1.0.0
+objective: Produce a promotional still image for a rendered video.
+inputs:
+  - video
+  - brand-profile
+outputs:
+  - thumbnail
+execution:
+  mode: guided
+skills:
+  - thumbnail.generate
+  - brand.composition
+depends_on:
+  - audio.mix
+acceptance:
+  - image-integrity
+  - brand-consistency

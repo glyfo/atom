@@ -1,0 +1,6 @@
+id: release.record
+version: 1.0.0
+description: Record an approved delivery package as release evidence.
+implementation:
+  type: executable
+  entrypoint: atom skill release-record

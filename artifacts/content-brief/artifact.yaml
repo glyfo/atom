@@ -1,0 +1,9 @@
+id: content-brief
+version: 0.1.0
+description: Structured facts, claims and audience context extracted from a newsletter.
+format: json
+contract:
+  required_fields:
+    - topic
+    - key_points
+    - sources

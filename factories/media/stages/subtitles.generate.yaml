@@ -1,0 +1,16 @@
+id: subtitles.generate
+version: 1.0.0
+objective: Transcribe the final mixed audio into timed subtitles.
+inputs:
+  - video
+outputs:
+  - subtitles
+execution:
+  mode: deterministic
+skills:
+  - subtitles.generate
+depends_on:
+  - audio.mix
+acceptance:
+  - cue-order-valid
+  - narrative-consistency

@@ -1,0 +1,8 @@
+id: music-audio
+version: 1.0.0
+description: User-supplied licensed music for the optional final audio mix.
+format: audio
+contract:
+  required_properties:
+    - duration_seconds
+    - codec

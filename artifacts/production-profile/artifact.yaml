@@ -1,0 +1,10 @@
+id: production-profile
+version: 1.0.0
+description: Versioned production rules selected for one video Run.
+format: json
+contract:
+  required_fields:
+    - id
+    - quality_level
+    - visual_style
+    - quality_policy

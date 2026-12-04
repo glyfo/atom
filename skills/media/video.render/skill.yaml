@@ -1,0 +1,6 @@
+id: video.render
+version: 0.1.0
+description: Render a timeline into a video file with a declared delivery format.
+implementation:
+  type: instructional
+  entrypoint: SKILL.md

@@ -1,0 +1,6 @@
+id: captions.verify
+version: 1.0.0
+description: Verify that SRT cues fit within the final video duration.
+implementation:
+  type: executable
+  entrypoint: atom skill captions-verify

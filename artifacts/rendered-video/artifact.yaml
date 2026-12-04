@@ -1,0 +1,10 @@
+id: rendered-video
+version: 1.0.0
+description: Silent visual render before optional narration and music are mixed.
+format: mp4
+contract:
+  required_properties:
+    - duration_seconds
+    - width
+    - height
+    - codec

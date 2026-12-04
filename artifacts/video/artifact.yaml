@@ -1,0 +1,10 @@
+id: video
+version: 0.1.0
+description: Rendered audiovisual output for publication.
+format: mp4
+contract:
+  required_properties:
+    - duration_seconds
+    - width
+    - height
+    - codec

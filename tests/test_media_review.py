@@ -1,9 +1,14 @@
+import importlib.util
 import json
+import sys
 import tempfile
+import types
 import unittest
+from unittest import mock
 from pathlib import Path
 
-from media_review import deterministic_review, scene_review
+from media_quality import premium_quality_report
+from media_review import _capture_premium_frames, deterministic_review, scene_review
 from media_scene import compose
 from newsletter_storyboard import validate_storyboard
 
@@ -48,11 +53,66 @@ class MediaReviewTest(unittest.TestCase):
         self.assertFalse(next(item for item in result["checks"] if item["id"] == "numeric_tokens_source_presence")["passed"])
         self.assertFalse(next(item for item in result["checks"] if item["id"] == "style_profile_and_fonts")["passed"])
 
+    @unittest.skipUnless(importlib.util.find_spec("playwright"), "Playwright is not installed")
     def test_scene_review_writes_contact_sheet_and_human_review_report(self):
         result = scene_review(self.root / "project")
         self.assertTrue(Path(result["contact_sheet"]).is_file())
         self.assertTrue((Path(result["review_dir"]) / "report.md").is_file())
         self.assertEqual(len(result["frames"]), 5)
+
+    def _write_premium_project(self, *, flat: bool = False) -> Path:
+        project = self.root / ("flat-premium" if flat else "premium")
+        project.mkdir()
+        scene_ids = ["hook", "scene-1", "scene-2", "scene-3", "scene-4", "cta"]
+        layouts = ["hero-image", "split-editorial", "process-flow", "evidence-card", "split-editorial", "closing-frame"]
+        transition_modes = ["push", "wipe", "cut", "push", "wipe", "cut"]
+        content = []
+        scenes = []
+        for index, scene_id in enumerate(scene_ids):
+            image = "data:image/png;base64,AA==" if scene_id in {"scene-1", "scene-2", "scene-3"} and not flat else None
+            effects = [{"type": "scene-transition", "mode": "cut" if flat else transition_modes[index]}]
+            if image:
+                effects += [{"type": "image-motion", "mode": "slow-push"}, {"type": "image-treatment", "style": "cinematic"}]
+            if scene_id == "scene-3" and not flat:
+                effects.append({"type": "quote-card"})
+            scenes.append({"id": scene_id, "duration_seconds": 5, "layout": layouts[index] if not flat else "evidence-card", "image": image, "effects": effects})
+            if scene_id.startswith("scene-"):
+                content.append({"id": scene_id, "visual_mode": "generated_image" if image else "diagram", "asset_required": bool(image), "layout": layouts[index] if not flat else "evidence-card"})
+        (project / "scene.json").write_text(json.dumps({"style_profile": {"style_id": "cinematic-premium-v2"}, "scenes": scenes}))
+        (project / "storyboard.json").write_text(json.dumps({"scenes": content}))
+        approved = [{"scene_id": scene_id, "sha256": scene_id} for scene_id in ("scene-1", "scene-2", "scene-3")]
+        (project / "asset-plan.json").write_text(json.dumps({"review_status": "approved_by_operator", "approved_assets": approved}))
+        return project
+
+    def test_premium_policy_accepts_assets_layouts_and_motion(self):
+        result = premium_quality_report(self._write_premium_project())
+        self.assertEqual(result["result"], "passed")
+        self.assertTrue(all(check["passed"] for check in result["checks"]))
+
+    def test_premium_policy_rejects_the_old_flat_project(self):
+        result = premium_quality_report(self._write_premium_project(flat=True))
+        failed = {check["id"] for check in result["checks"] if not check["passed"]}
+        self.assertTrue({"approved_image_assets", "layout_variety", "motion_and_transition_variety"}.issubset(failed))
+
+    def test_premium_scene_frames_use_the_remotion_bridge(self):
+        project = self.root / "premium-frames"
+        project.mkdir()
+        (project / "scene.json").write_text(json.dumps({"fps": 30}))
+        calls = []
+
+        def render_premium_still(bundle, frame, output):
+            calls.append((bundle, frame))
+            output.write_bytes(b"remotion-frame")
+
+        fake_bridge = types.SimpleNamespace(render_premium_still=render_premium_still)
+        scenes = [
+            {"id": "hook", "duration_seconds": 4},
+            {"id": "scene-1", "duration_seconds": 5},
+        ]
+        with mock.patch.dict(sys.modules, {"media_remotion": fake_bridge}):
+            frames = _capture_premium_frames(project, scenes, project)
+        self.assertEqual([frame for _, frame in calls], [60, 195])
+        self.assertEqual([item["scene_id"] for item in frames], ["hook", "scene-1"])
 
 
 if __name__ == "__main__":

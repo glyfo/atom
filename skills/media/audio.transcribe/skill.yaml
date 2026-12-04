@@ -1,0 +1,6 @@
+id: audio.transcribe
+version: 1.0.0
+description: Transcribe narration locally and produce timed SRT subtitles with evidence.
+implementation:
+  type: executable
+  entrypoint: atom skill audio-transcribe

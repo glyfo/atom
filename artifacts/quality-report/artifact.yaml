@@ -1,0 +1,26 @@
+id: quality-report
+version: 1.0.0
+description: Quality evidence for a video timeline or rendered video.
+format: json
+contract:
+  required_fields:
+    - subject
+    - checks
+    - result
+  check_fields:
+    - criterion
+    - method
+    - result
+    - evidence
+  check_methods:
+    - deterministic
+    - semantic
+    - human
+  check_results:
+    - passed
+    - failed
+    - inconclusive
+  result_values:
+    - passed
+    - failed
+    - inconclusive

@@ -1,0 +1,16 @@
+id: audio.generate
+version: 0.1.0
+objective: Generate narration audio that matches an approved narrative.
+inputs:
+  - narrative
+outputs:
+  - voice-audio
+execution:
+  mode: guided
+skills:
+  - voice.generate
+depends_on:
+  - narrative.design
+acceptance:
+  - audio-integrity
+  - narrative-consistency

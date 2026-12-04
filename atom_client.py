@@ -27,16 +27,19 @@ from pathlib import Path
 from typing import Any, Callable, Optional, Tuple
 
 from motion_image import MotionImageError, render as render_motion_image
-from local_skills import LocalSkillError, inspect_audio, linkedin_render_plan, script_to_captions, validate_video
+from local_skills import LocalSkillError, evaluate_audio, inspect_audio, linkedin_render_plan, script_to_captions, validate_video, verify_captions
 from media_scene import PATTERNS, SceneError, compose as compose_scene
 from media_render import RenderError, render as render_scene, requirements as media_render_requirements
+from media_remotion import remotion_requirements
 from media_effects import COMPONENTS as MEDIA_EFFECT_COMPONENTS, MediaEffectsError, RECIPES as MEDIA_EFFECT_RECIPES, apply_to_bundle as apply_media_effects
 from media_style import StyleError, available_profiles, load_style_profile
 from media_style_preview import render_style_preview
 from scene_assets import SceneAssetError, build_scene_assets, mark_scene_assets_reviewed
 from media_audio import MediaAudioError, mix_audio
+from media_tts import MediaTtsError, synthesize_narration
+from voice_runtime import VoiceRuntimeError, install as install_voice_models, status as voice_models_status, synthesize as synthesize_voice, transcribe as transcribe_voice
 from media_review import MediaReviewError, scene_review
-from media_package import MediaPackageError, package_video, VARIANTS as MEDIA_VARIANTS
+from media_package import MediaPackageError, generate_thumbnail, package_video, VARIANTS as MEDIA_VARIANTS
 from newsletter_storyboard import (
     DEFAULT_DURATION_SECONDS,
     StoryboardError,
@@ -47,12 +50,15 @@ from newsletter_storyboard import (
     source_metadata,
     validate_storyboard,
 )
+from factory_runtime.runner import LocalRunner, RunError
+from factory_runtime.definitions import DefinitionRepository
+from atom_skill_registry import AtomSkillRegistry, AtomSkillRegistryError, SkillRequest, SkillResult
 
 DEFAULT_PORT = 9077
 DEFAULT_RUNTIME = "llama.cpp"
 DEFAULT_MODEL = "lfm3-1.7b"
 CLIENT_PACKAGE = "atom-cli"
-CLIENT_VERSION = "0.5.34"
+CLIENT_VERSION = "0.5.35"
 MIN_SERVER_VERSION = "0.4.24"
 READY_TIMEOUT_SECONDS = 7200
 MEDIA_RESPONSE_LIMIT = 96 * 1024 * 1024
@@ -76,6 +82,114 @@ TEST_IMAGE_PROMPT = (
 
 class AtomClientError(Exception):
     pass
+
+
+def _skill_result(payload: dict[str, object]) -> SkillResult:
+    """Normalize existing Skill payloads for registry callers without changing CLI output."""
+    paths: list[Path] = []
+    for key in ("path", "output", "output_dir", "project_dir", "storyboard", "review", "plan", "manifest", "report_file"):
+        value = payload.get(key)
+        if isinstance(value, str):
+            paths.append(Path(value))
+    return SkillResult("succeeded", tuple(paths), {}, payload)
+
+
+def atom_skill_registry() -> AtomSkillRegistry:
+    """Return Atom's executable Skill registry using the existing implementations."""
+    registry = AtomSkillRegistry()
+
+    def request_args(request: SkillRequest) -> argparse.Namespace:
+        return argparse.Namespace(**request.values)
+
+    def register(name: str, handler: Callable[[argparse.Namespace], dict[str, object]]) -> None:
+        registry.register(name, lambda request: _skill_result(handler(request_args(request))))
+
+    register("image-to-motion", lambda args: generate_image_to_motion(args.input, args.output, args.duration, args.preset))
+    register("scene-render", lambda args: render_scene_project(args))
+    register("scene-review", lambda args: scene_review(args.input_dir, output_dir=args.output_dir, video_path=args.video))
+    register("video-package", lambda args: package_video(args.input, args.review_dir, args.output_dir, human_reviewed=args.human_reviewed, timestamp_seconds=args.thumbnail_at, variants=args.alternate))
+    register("thumbnail-generate", lambda args: generate_thumbnail(args.input, args.output, timestamp_seconds=args.timestamp))
+    register("style-preview", lambda args: render_style_preview(args.style, args.output_dir))
+
+    def scene_assets(args: argparse.Namespace) -> dict[str, object]:
+        client = client_for(args.name) if args.generate_missing or args.scene else None
+        return generate_scene_assets(args, client)
+
+    def scene_compose(args: argparse.Namespace) -> dict[str, object]:
+        client = client_for(args.name) if args.newsletter is not None else None
+        return compose_newsletter_project(args, client)
+
+    register("scene-assets", scene_assets)
+    register("scene-compose", scene_compose)
+    def scene_effects(args: argparse.Namespace) -> dict[str, object]:
+        payload = apply_media_effects(args.input_dir, recipe=args.recipe, effects_path=args.effects.expanduser() if args.effects else None)
+        _write_factory_timeline_artifacts(args.input_dir.expanduser().resolve())
+        return payload
+
+    register("scene-effects", scene_effects)
+    for component_name in MEDIA_EFFECT_COMPONENTS:
+        register(component_name, apply_media_component)
+
+    def local_utility(args: argparse.Namespace) -> dict[str, object]:
+        try:
+            if args.skill_command == "script-to-captions":
+                return script_to_captions(args.input, args.output)
+            if args.skill_command == "linkedin-render-plan":
+                return linkedin_render_plan(args.input, args.output)
+            if args.skill_command == "audio-inspect":
+                return inspect_audio(args.input)
+            if args.skill_command == "audio-mix":
+                return mix_audio(args.input, args.voice, args.output, music=args.music, duration_policy=args.duration_policy, music_gain=args.music_gain)
+            return validate_video(args.input)
+        except LocalSkillError as error:
+            raise AtomClientError(str(error)) from error
+
+    for utility_name in ("script-to-captions", "linkedin-render-plan", "audio-inspect", "audio-mix", "video-validate"):
+        register(utility_name, local_utility)
+
+    def release_record(args: argparse.Namespace) -> dict[str, object]:
+        package = args.package
+        if not package.is_dir():
+            raise AtomClientError(f"Delivery package is missing: {package}")
+        _write_json(args.output, {"approved": True, "package": str(package)})
+        return {"status": "succeeded", "skill": "release-record", "output": str(args.output)}
+
+    register("release-record", release_record)
+
+    def voice_generate(args: argparse.Namespace) -> dict[str, object]:
+        if args.provided_voice is not None:
+            source = args.provided_voice.expanduser().resolve()
+            if not source.is_file() or source.stat().st_size == 0:
+                raise AtomClientError(f"Supplied narration is missing or empty: {source}")
+            args.output.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(source, args.output)
+            return {"status": "succeeded", "skill": "voice-generate", "output": str(args.output), "source": "supplied"}
+        narrative = json.loads(args.narrative.read_text(encoding="utf-8"))
+        beats = narrative.get("beats", []) if isinstance(narrative, dict) else []
+        if not isinstance(beats, list):
+            raise AtomClientError("Narrative beats must be a list")
+        text = " ".join(str(item) for item in beats if str(item).strip())
+        try:
+            readiness = voice_models_status(client_home())
+            if readiness["ready"]:
+                return synthesize_voice(client_home(), text, args.output, voice=args.voice, language=getattr(args, "language", "en"), rate=args.rate)
+            if args.voice in {"af_heart", "ef_dora", "em_alex"}:
+                raise VoiceRuntimeError("Kokoro voice models are not installed. Run `atom voice install` first.")
+            return synthesize_narration(text, args.output, voice=args.voice, rate=args.rate)
+        except VoiceRuntimeError as error:
+            raise AtomClientError(str(error)) from error
+
+    register("voice-generate", voice_generate)
+    def audio_transcribe(args: argparse.Namespace) -> dict[str, object]:
+        try:
+            return transcribe_voice(client_home(), args.input, args.output, language=args.language)
+        except VoiceRuntimeError as error:
+            raise AtomClientError(str(error)) from error
+
+    register("audio-transcribe", audio_transcribe)
+    register("audio-evaluate", lambda args: evaluate_audio(args.input))
+    register("captions-verify", lambda args: verify_captions(args.input, args.video))
+    return registry
 
 
 def client_home() -> Path:
@@ -106,6 +220,46 @@ def save_connections(value: dict[str, Any]) -> None:
     temporary = path.with_suffix(".tmp")
     temporary.write_text(json.dumps(value, indent=2) + "\n", encoding="utf-8")
     temporary.replace(path)
+
+
+def factory_root() -> Path:
+    """Return the Factory, Artifact, and Skill definitions shipped with Atom."""
+    return Path(__file__).resolve().parent
+
+
+def factory_runner(factory_id: str = "media", line_id: str = "newsletter-to-video") -> LocalRunner:
+    root = Path(__file__).resolve().parent
+    return LocalRunner.create(
+        factory_root=factory_root(),
+        runs_root=client_home() / "factory-runs",
+        atom_root=root,
+        binding_path=root / "factory_bindings" / "atom-local" / f"{line_id}.json",
+        factory_id=factory_id,
+        line_id=line_id,
+        skill_registry=atom_skill_registry(),
+    )
+
+
+def factory_doctor() -> dict[str, Any]:
+    runner = factory_runner()
+    local = local_skills_status()
+    required = ("scene-compose", "scene-effects", "scene-review", "scene-render", "audio-mix", "video-validate", "video-package", "script-to-captions")
+    skills = {name: local.get(name, {}).get("status") == "ready" for name in required}
+    try:
+        client_for(None)
+        text_connected, text_error = True, None
+    except (AtomClientError, AtomSkillRegistryError) as error:
+        text_connected, text_error = False, str(error)
+    skills["scene-assets"] = text_connected
+    result = "passed" if all(skills.values()) and text_connected else "blocked"
+    return {
+        "result": result,
+        "factory_root": str(factory_root()),
+        "runs_root": str(client_home() / "factory-runs"),
+        "line": {"id": runner.line.id, "version": runner.line.version},
+        "skills": skills,
+        "text_service": {"connected": text_connected, "error": text_error},
+    }
 
 
 def keychain_store(name: str, token: str) -> None:
@@ -402,15 +556,19 @@ def local_utility_skill_status() -> dict[str, Any]:
 
 def local_media_skill_status() -> dict[str, Any]:
     requirements = media_render_requirements()
-    render_ready = all(requirements.values())
+    premium_requirements = remotion_requirements()
+    render_ready = all(requirements.values()) or all(premium_requirements.values())
+    review_ready = (
+        requirements.get("playwright") and requirements.get("chromium") and requirements.get("ffmpeg")
+    ) or all(premium_requirements.values())
     component_status = {name: {"status": "ready", "location": "mac-cpu"} for name in MEDIA_EFFECT_COMPONENTS}
     return {
         "style-preview": {"status": "ready" if requirements.get("playwright") and requirements.get("chromium") else "blocked", "location": "mac-cpu", "styles": available_profiles()},
         "scene-compose": {"status": "ready", "location": "mac", "newsletter_drafting": "requires_connected_atom_text"},
         **component_status,
         "scene-effects": {"status": "ready", "location": "mac-cpu", "recipes": list(MEDIA_EFFECT_RECIPES), "composes": list(MEDIA_EFFECT_COMPONENTS)},
-        "scene-render": {"status": "ready" if render_ready else "blocked", "location": "mac-cpu", "requirements": requirements},
-        "scene-review": {"status": "ready" if requirements.get("playwright") and requirements.get("chromium") and requirements.get("ffmpeg") else "blocked", "location": "mac-cpu", "requirements": requirements},
+        "scene-render": {"status": "ready" if render_ready else "blocked", "location": "mac-cpu", "requirements": {"legacy_canvas": requirements, "premium_remotion": premium_requirements}},
+        "scene-review": {"status": "ready" if review_ready else "blocked", "location": "mac-cpu", "requirements": {"legacy_canvas": requirements, "premium_remotion": premium_requirements}},
         "video-package": {"status": "ready" if requirements.get("ffmpeg") and requirements.get("ffprobe") else "blocked", "location": "mac-cpu", "variants": list(MEDIA_VARIANTS)},
     }
 
@@ -466,8 +624,11 @@ def apply_media_component(args: argparse.Namespace) -> dict[str, Any]:
 
 def local_skills_status() -> dict[str, Any]:
     motion = local_motion_skill_status()
+    voice_status = voice_models_status(client_home())
     return {
         "image-to-motion": motion,
+        "voice-generate": {"status": "ready" if voice_status["models"]["tts"]["ready"] else "blocked", "location": "mac-cpu", "model": voice_status["models"]["tts"]["id"]},
+        "audio-transcribe": {"status": "ready" if voice_status["models"]["transcription"]["ready"] else "blocked", "location": "mac-cpu", "model": voice_status["models"]["transcription"]["id"]},
         **local_utility_skill_status(),
         **local_media_skill_status(),
     }
@@ -566,6 +727,68 @@ def _write_json(path: Path, value: dict[str, Any]) -> None:
         Path(temporary_name).unlink(missing_ok=True)
 
 
+def _write_factory_story_artifacts(
+    output_dir: Path, storyboard: dict[str, Any], source_text: str, style_id: str | None, *, initial: bool,
+) -> None:
+    """Emit the declared Factory artifacts from the composed source of truth.
+
+    These are produced by the composition Skill, not invented later by the
+    Factory runner.  The runner merely records and validates them.
+    """
+    scenes = storyboard.get("scenes", [])
+    if not isinstance(scenes, list):
+        raise AtomClientError("Storyboard has no scene list for Factory artifacts")
+    title = str(storyboard.get("title", "Newsletter video"))
+    narration = [str(scene.get("narration", "")).strip() for scene in scenes if isinstance(scene, dict)]
+    if initial:
+        _write_json(output_dir / "content-brief.json", {
+            "topic": title,
+            "key_points": [item for item in narration if item],
+            "sources": [source_text],
+        })
+        return
+    narrative = {
+        "opening": str(storyboard.get("hook", title)),
+        "beats": [item for item in narration if item],
+        "closing": str(storyboard.get("closing_cta", "")),
+    }
+    _write_json(output_dir / "narrative.json", narrative)
+    _write_json(output_dir / "video-blueprint.json", {
+        "source_content_brief": "content-brief.json",
+        "production_profile": style_id or "unresolved-style",
+        "narrative": narrative,
+        "scenes": scenes,
+        "quality_requirements": ["source-coverage", "brand-consistency", "scene-completeness"],
+    })
+
+
+def _write_factory_timeline_artifacts(project: Path) -> None:
+    """Derive declared timeline metadata and timed caption cues after composition."""
+    storyboard = load_storyboard(project / "storyboard.json", (project / "source.md").read_text(encoding="utf-8"))
+    scenes = storyboard.get("scenes", [])
+    if not isinstance(scenes, list) or not scenes:
+        raise AtomClientError("Cannot create Factory timeline artifacts without storyboard scenes")
+    duration = max(1, 45 // len(scenes))
+    cues = []
+    for index, scene in enumerate(scenes):
+        if not isinstance(scene, dict):
+            continue
+        text = str(scene.get("narration") or scene.get("on_screen_text") or "").strip()
+        if text:
+            cues.append({"start_seconds": index * duration, "end_seconds": (index + 1) * duration, "text": text})
+    if not cues:
+        raise AtomClientError("Cannot create caption cues without scene narration")
+    _write_json(project / "caption-cues.json", {"cues": cues})
+    scene_path = project / "scene.json"
+    scene = json.loads(scene_path.read_text(encoding="utf-8"))
+    if not isinstance(scene, dict):
+        raise AtomClientError("Composed timeline is invalid")
+    scene.setdefault("tracks", [])
+    scene.setdefault("duration_seconds", cues[-1]["end_seconds"])
+    scene["source_assets"] = "asset-plan.json"
+    _write_json(scene_path, scene)
+
+
 def compose_newsletter_project(args: argparse.Namespace, client: Optional[AtomClient] = None) -> dict[str, Any]:
     output_dir = args.output_dir.expanduser().resolve()
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -586,7 +809,7 @@ def compose_newsletter_project(args: argparse.Namespace, client: Optional[AtomCl
         if client is None:
             raise AtomClientError("Newsletter drafting requires a connected Atom server. Run: atom connect")
         try:
-            prompt = build_storyboard_prompt(source_text, args.duration, args.audience, args.tone, args.source_url)
+            prompt = build_storyboard_prompt(source_text, args.duration, args.audience, args.tone, args.source_url, selected_style)
         except StoryboardError as error:
             raise AtomClientError(str(error)) from error
         attempts = []
@@ -602,7 +825,7 @@ def compose_newsletter_project(args: argparse.Namespace, client: Optional[AtomCl
             total_elapsed_ms += elapsed_ms
             raw_response = response["output"]["text"]
             try:
-                storyboard = validate_storyboard(parse_storyboard_response(raw_response), source_text, args.duration, args.source_url)
+                storyboard = validate_storyboard(parse_storyboard_response(raw_response), source_text, args.duration, args.source_url, selected_style)
                 validation_error = None
             except StoryboardError as error:
                 validation_error = error
@@ -610,7 +833,7 @@ def compose_newsletter_project(args: argparse.Namespace, client: Optional[AtomCl
             if validation_error is None:
                 break
             if attempt_index == 0:
-                current_prompt = build_storyboard_repair_prompt(source_text, args.duration, args.audience, args.tone, args.source_url, raw_response, str(validation_error))
+                current_prompt = build_storyboard_repair_prompt(source_text, args.duration, args.audience, args.tone, args.source_url, raw_response, str(validation_error), selected_style)
         if validation_error is not None or storyboard is None or response is None:
             draft_path = output_dir / "draft.json"
             _write_json(draft_path, {"schema": "atom.newsletter-draft/v1", "status": "needs_review", "prompt": prompt, "generation_attempts": attempts, "raw_response": attempts[-1]["raw_response"], "error": str(validation_error), "source": source_metadata(source_text, source_path, args.source_url)})
@@ -634,10 +857,6 @@ def compose_newsletter_project(args: argparse.Namespace, client: Optional[AtomCl
             source_text = source_path.read_text(encoding="utf-8")
         except OSError as error:
             raise AtomClientError(f"Cannot read newsletter source: {source_path}. Pass --source or use the original project directory.") from error
-        try:
-            storyboard = load_storyboard(storyboard_path, source_text, args.source_url)
-        except StoryboardError as error:
-            raise AtomClientError(str(error)) from error
         manifest_path = output_dir / "manifest.json"
         if manifest_path.is_file():
             try:
@@ -647,6 +866,10 @@ def compose_newsletter_project(args: argparse.Namespace, client: Optional[AtomCl
                 selected_style = selected_style or old_manifest.get("style", {}).get("id")
             except (OSError, json.JSONDecodeError):
                 generation = None
+        try:
+            storyboard = load_storyboard(storyboard_path, source_text, args.source_url, selected_style)
+        except StoryboardError as error:
+            raise AtomClientError(str(error)) from error
         asset_plan_path = output_dir / "asset-plan.json"
         if asset_plan_path.is_file():
             try:
@@ -664,6 +887,7 @@ def compose_newsletter_project(args: argparse.Namespace, client: Optional[AtomCl
         result = compose_scene(storyboard, selected_pattern, output_dir, source_text=source_text, source_path=source_path, source_url=args.source_url or storyboard.get("source_url"), generation=generation, style_id=selected_style)
     except (SceneError, OSError) as error:
         raise AtomClientError(str(error)) from error
+    _write_factory_story_artifacts(output_dir, storyboard, source_text, selected_style, initial=args.newsletter is not None)
     result["draft"] = str(output_dir / "draft.json") if (output_dir / "draft.json").is_file() else None
     return result
 
@@ -704,7 +928,7 @@ def generate_scene_assets(args: argparse.Namespace, client: Optional[AtomClient]
             raise AtomClientError("Still-image generation needs a connected Atom server. Run: atom connect")
         generator = lambda prompt, path, width, height, steps: generate_image(client, prompt, path, width, height, steps)
     try:
-        return build_scene_assets(project, generate_missing=args.generate_missing, scene_ids=[args.scene] if args.scene else None, force=args.force, generate=generator, style_prompt_rules=profile_rules, width=args.width, height=args.height, steps=args.steps)
+        return build_scene_assets(project, generate_missing=args.generate_missing, scene_ids=[args.scene] if args.scene else None, force=args.force, generate=generator, style_prompt_rules=profile_rules, style_id=style_id, width=args.width, height=args.height, steps=args.steps)
     except (SceneAssetError, OSError) as error:
         raise AtomClientError(str(error)) from error
 
@@ -1151,9 +1375,33 @@ def main(argv: Optional[list[str]] = None) -> int:
     sub = parser.add_subparsers(dest="command", required=True)
     connect = sub.add_parser("connect"); connect.add_argument("name", nargs="?"); connect.add_argument("--url"); connect.add_argument("--host"); connect.add_argument("--port", type=int, default=DEFAULT_PORT); connect.add_argument("--code")
     status = sub.add_parser("status"); status.add_argument("name", nargs="?"); status.add_argument("--details", action="store_true")
+    voice = sub.add_parser("voice", help="Install and inspect local voice models")
+    voice_sub = voice.add_subparsers(dest="voice_command", required=True)
+    voice_sub.add_parser("install", help="Install local CPU narration and transcription models")
+    voice_sub.add_parser("status", help="Show local voice model readiness")
     skills = sub.add_parser("skill", help="List or execute an Atom Skill"); skills.add_argument("--name")
     skills_sub = skills.add_subparsers(dest="skill_command")
     skills_sub.add_parser("list", help="Show Skills and where they run")
+    factory = sub.add_parser("factory", help="Run an AI Factory Line through Atom Skills")
+    factory_sub = factory.add_subparsers(dest="factory_command", required=True)
+    factory_sub.add_parser("doctor", help="Validate the associated Factory and Atom Skills")
+    factory_sub.add_parser("list", help="List Lines available in the associated Factory")
+    factory_run = factory_sub.add_parser("run", help="Create and execute a local Factory Run")
+    factory_run.add_argument("factory", help="Factory id from factories/<factory>/factory.yaml")
+    factory_run.add_argument("line", help="Line id declared by that Factory")
+    factory_run.add_argument("--newsletter", required=True, type=Path)
+    factory_run.add_argument("--brand-profile", required=True, type=Path)
+    factory_run.add_argument("--profile", required=True, choices=tuple(available_profiles()))
+    factory_run.add_argument("--voice", type=Path, help="Optional supplied narration WAV, MP3, or M4A")
+    factory_run.add_argument("--music", type=Path, help="Optional licensed music, mixed below --voice")
+    for command, help_text in (
+        ("status", "Show a local Factory Run"),
+        ("approve-assets", "Record review approval for generated assets"),
+        ("approve-release", "Record final review approval for delivery"),
+        ("resume", "Continue a paused Factory Run"),
+    ):
+        item = factory_sub.add_parser(command, help=help_text)
+        item.add_argument("run_id")
     skill_prompt = skills_sub.add_parser("prompt-to-image", help="Generate an image on the Windows GPU node")
     skill_prompt.add_argument("--prompt", required=True)
     skill_prompt.add_argument("--output", type=Path, default=Path("atom-image.png"))
@@ -1280,8 +1528,31 @@ def main(argv: Optional[list[str]] = None) -> int:
     audio_mix.add_argument("--output", required=True, type=Path)
     audio_mix.add_argument("--duration-policy", choices=("strict", "fit"), default="strict", help="Reject mismatched narration or explicitly trim/pad it to the video duration")
     audio_mix.add_argument("--music-gain", type=float, default=0.16, help="Music bed gain from 0 to 0.5")
+    voice_generate = skills_sub.add_parser("voice-generate", help="Generate a local narration WAV from an approved narrative")
+    voice_generate.add_argument("--narrative", required=True, type=Path)
+    voice_generate.add_argument("--output", required=True, type=Path)
+    voice_generate.add_argument("--voice", help="Kokoro voice (af_heart, ef_dora, em_alex), or macOS voice when models are not installed")
+    voice_generate.add_argument("--language", choices=("en", "es"), default="en", help="Narration language (default: en)")
+    voice_generate.add_argument("--rate", type=int, default=180)
+    voice_generate.add_argument("--provided-voice", type=Path, help="Copy a reviewed narration instead of synthesizing it")
+    audio_transcribe = skills_sub.add_parser("audio-transcribe", help="Transcribe speech locally and create timed SRT captions")
+    audio_transcribe.add_argument("--input", required=True, type=Path, help="Audio file with speech")
+    audio_transcribe.add_argument("--output", required=True, type=Path, help="SRT output path")
+    audio_transcribe.add_argument("--language", choices=("en", "es"), help="Speech language; omit for automatic detection")
     video_validate = skills_sub.add_parser("video-validate", help="Validate a local MP4 video file")
     video_validate.add_argument("--input", required=True, type=Path)
+    audio_evaluate = skills_sub.add_parser("audio-evaluate", help="Evaluate final-video audio measurements")
+    audio_evaluate.add_argument("--input", required=True, type=Path)
+    captions_verify = skills_sub.add_parser("captions-verify", help="Verify SRT timing against final video")
+    captions_verify.add_argument("--input", required=True, type=Path)
+    captions_verify.add_argument("--video", required=True, type=Path)
+    thumbnail_generate = skills_sub.add_parser("thumbnail-generate", help="Extract a validated vertical poster from a video")
+    thumbnail_generate.add_argument("--input", required=True, type=Path)
+    thumbnail_generate.add_argument("--output", required=True, type=Path)
+    thumbnail_generate.add_argument("--timestamp", type=float, default=1.0)
+    release_record = skills_sub.add_parser("release-record", help="Record approval evidence for a delivery package")
+    release_record.add_argument("--package", required=True, type=Path)
+    release_record.add_argument("--output", required=True, type=Path)
     test = sub.add_parser("test", help="Validate one Atom Skill or a Skill sequence")
     test.add_argument("target", choices=("all", "prompt-to-motion", "cpu"))
     test.add_argument("--name")
@@ -1297,8 +1568,63 @@ def main(argv: Optional[list[str]] = None) -> int:
     extraction = sub.add_parser("extract"); extraction.add_argument("document"); extraction.add_argument("--template", required=True, help="JSON object describing the fields to extract"); extraction.add_argument("--name")
     sub.add_parser("version")
     args = parser.parse_args(argv)
+    skill_registry = atom_skill_registry()
     try:
-        if args.command == "connect":
+        if args.command == "voice":
+            if args.voice_command == "install":
+                try:
+                    output = install_voice_models(client_home(), progress=print)
+                except VoiceRuntimeError as error:
+                    raise AtomClientError(str(error)) from error
+            else:
+                output = voice_models_status(client_home())
+        elif args.command == "factory":
+            if args.factory_command == "doctor":
+                output = factory_doctor()
+            elif args.factory_command == "list":
+                definitions = DefinitionRepository(factory_root())
+                output = {
+                    "factories": [
+                        {
+                            "id": factory.id,
+                            "name": factory.name,
+                            "version": factory.version,
+                            "outputs": factory.outputs,
+                            "lines": [
+                                {"id": line.id, "version": line.version, "inputs": line.inputs, "outputs": line.outputs}
+                                for line in definitions.lines(factory.id)
+                            ],
+                        }
+                        for factory in definitions.factories()
+                    ]
+                }
+            else:
+                runner = factory_runner(args.factory, args.line) if args.factory_command == "run" else factory_runner()
+                if args.factory_command == "run":
+                    doctor = factory_doctor()
+                    if doctor["result"] != "passed":
+                        text_error = doctor["text_service"]["error"]
+                        raise AtomClientError(f"Factory doctor is blocked. Connect Atom text before a Run: {text_error or 'check atom factory doctor'}")
+                    profile_path = Path(__file__).resolve().parent / "style_profiles" / f"{args.profile}.json"
+                    inputs = {"newsletter": args.newsletter, "brand-profile": args.brand_profile, "production-profile": profile_path}
+                    if args.voice is not None:
+                        inputs["voice-audio"] = args.voice
+                    if args.music is not None:
+                        inputs["music-audio"] = args.music
+                    run = runner.start(inputs=inputs)
+                    output = runner.status(run.id)
+                elif args.factory_command == "status":
+                    output = runner.status(args.run_id)
+                elif args.factory_command == "approve-assets":
+                    runner.approve_assets(args.run_id)
+                    output = runner.status(args.run_id)
+                elif args.factory_command == "approve-release":
+                    runner.approve_release(args.run_id)
+                    output = runner.status(args.run_id)
+                else:
+                    run = runner.resume(args.run_id)
+                    output = runner.status(run.id)
+        elif args.command == "connect":
             name = args.name or default_client_name()
             url = connection_url(args.url, args.host, args.port)
             code = args.code or input("Pairing code: ").strip()
@@ -1309,45 +1635,13 @@ def main(argv: Optional[list[str]] = None) -> int:
             return 0
         elif args.command == "version":
             print(f"{CLIENT_PACKAGE} {CLIENT_VERSION}"); return 0
-        elif args.command == "skill" and args.skill_command == "image-to-motion":
-            output = generate_image_to_motion(args.input, args.output, args.duration, args.preset)
-        elif args.command == "skill" and args.skill_command == "scene-render":
-            output = render_scene_project(args)
-        elif args.command == "skill" and args.skill_command == "scene-review":
-            output = scene_review(args.input_dir, output_dir=args.output_dir, video_path=args.video)
-        elif args.command == "skill" and args.skill_command == "video-package":
-            output = package_video(args.input, args.review_dir, args.output_dir, human_reviewed=args.human_reviewed, timestamp_seconds=args.thumbnail_at, variants=args.alternate)
-        elif args.command == "skill" and args.skill_command == "style-preview":
-            output = render_style_preview(args.style, args.output_dir)
-        elif args.command == "skill" and args.skill_command == "scene-assets":
-            client = client_for(args.name) if args.generate_missing or args.scene else None
-            output = generate_scene_assets(args, client)
-        elif args.command == "skill" and args.skill_command == "scene-compose":
-            client = client_for(args.name) if args.newsletter is not None else None
-            output = compose_newsletter_project(args, client)
-        elif args.command == "skill" and args.skill_command == "scene-effects":
-            output = apply_media_effects(args.input_dir, recipe=args.recipe, effects_path=args.effects.expanduser() if args.effects else None)
-        elif args.command == "skill" and args.skill_command in MEDIA_EFFECT_COMPONENTS:
-            output = apply_media_component(args)
+        elif args.command == "skill" and args.skill_command in skill_registry.names:
+            output = skill_registry.invoke(args.skill_command, SkillRequest(dict(vars(args)))).payload
         elif args.command == "skill" and args.skill_command in (None, "list"):
             try:
                 output = skills_status(client_for(args.name))
             except AtomClientError:
                 output = {"server": "not connected", "skills": local_skills_status()}
-        elif args.command == "skill" and args.skill_command in ("script-to-captions", "linkedin-render-plan", "audio-inspect", "audio-mix", "video-validate"):
-            try:
-                if args.skill_command == "script-to-captions":
-                    output = script_to_captions(args.input, args.output)
-                elif args.skill_command == "linkedin-render-plan":
-                    output = linkedin_render_plan(args.input, args.output)
-                elif args.skill_command == "audio-inspect":
-                    output = inspect_audio(args.input)
-                elif args.skill_command == "audio-mix":
-                    output = mix_audio(args.input, args.voice, args.output, music=args.music, duration_policy=args.duration_policy, music_gain=args.music_gain)
-                else:
-                    output = validate_video(args.input)
-            except LocalSkillError as error:
-                raise AtomClientError(str(error)) from error
         elif args.command == "test" and args.target == "cpu":
             if args.runs != 1:
                 raise AtomClientError("The local CPU media check runs once; omit --runs or use --runs 1")
@@ -1432,12 +1726,25 @@ def main(argv: Optional[list[str]] = None) -> int:
             for item in output["files"]:
                 print(f"  {item['role']}: {item['path']} · {item['width']} × {item['height']}")
             print(f"Manifest: {output['manifest']}")
+        elif args.command == "voice":
+            if args.voice_command == "install":
+                print("Local voice models installed.")
+                print("Narration: Kokoro-82M · English and Spanish · CPU")
+                print("Transcription: faster-whisper-small · English and Spanish · CPU")
+                print(f"Install report: {output['install_report']}")
+            else:
+                for name, model in output["models"].items():
+                    print(f"{name}: {'ready' if model['ready'] else 'missing'} · {model['id']} · {model['license']}")
+                if output["ready"]:
+                    print("Execution: local CPU")
+                else:
+                    print("Install local speech models with: atom voice install")
         else:
             print(json.dumps(output, indent=2))
         return 0
-    except AtomClientError as error:
+    except (AtomClientError, AtomSkillRegistryError) as error:
         print(f"atom: {error}", file=sys.stderr); return 2
-    except (StoryboardError, SceneError, RenderError, MediaEffectsError, LocalSkillError, SceneAssetError, MediaAudioError, MediaReviewError, MediaPackageError, OSError) as error:
+    except (StoryboardError, SceneError, RenderError, MediaEffectsError, LocalSkillError, SceneAssetError, MediaAudioError, MediaTtsError, MediaReviewError, MediaPackageError, RunError, VoiceRuntimeError, OSError) as error:
         print(f"atom: {error}", file=sys.stderr); return 2
     except StyleError as error:
         print(f"atom: {error}", file=sys.stderr); return 2

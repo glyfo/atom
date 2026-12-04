@@ -1,0 +1,16 @@
+id: video.validate
+version: 1.0.0
+objective: Validate the final audiovisual delivery before it can be released.
+inputs:
+  - video
+outputs:
+  - quality-report
+execution:
+  mode: deterministic
+skills:
+  - video.validate
+depends_on:
+  - audio.mix
+acceptance:
+  - media-integrity
+  - full-decode-valid

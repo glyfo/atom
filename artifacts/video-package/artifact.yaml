@@ -1,0 +1,10 @@
+id: video-package
+version: 1.0.0
+description: Local delivery directory containing the publishable video and derivatives.
+format: directory
+contract:
+  required_fields:
+    - video.mp4
+    - poster.png
+    - subtitles.srt
+    - manifest.json

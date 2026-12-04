@@ -1,0 +1,6 @@
+id: brand.composition
+version: 0.1.0
+description: Apply an approved brand profile to a production artifact.
+implementation:
+  type: hybrid
+  entrypoint: SKILL.md

@@ -1,0 +1,17 @@
+id: audio.mix
+version: 1.0.0
+objective: Produce the final video by preserving the render or mixing supplied narration and music.
+inputs:
+  - rendered-video
+outputs:
+  - video
+execution:
+  mode: deterministic
+skills:
+  - audio.mix
+depends_on:
+  - video.render
+  - voice.generate
+acceptance:
+  - media-integrity
+  - narration-synchronization

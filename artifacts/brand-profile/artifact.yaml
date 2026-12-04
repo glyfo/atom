@@ -1,0 +1,9 @@
+id: brand-profile
+version: 0.1.0
+description: Approved visual and editorial rules for a brand.
+format: json
+contract:
+  required_fields:
+    - colors
+    - typography
+    - tone

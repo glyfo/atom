@@ -1,0 +1,17 @@
+id: motion.generate
+version: 0.1.0
+objective: Animate an approved image according to a motion specification.
+inputs:
+  - image
+  - motion-specification
+outputs:
+  - video-clip
+execution:
+  mode: adaptive
+skills:
+  - motion.image
+depends_on:
+  - assets.generate
+acceptance:
+  - media-integrity
+  - motion-specification-complete

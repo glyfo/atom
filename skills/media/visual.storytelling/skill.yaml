@@ -1,0 +1,6 @@
+id: visual.storytelling
+version: 0.1.0
+description: Apply visual storytelling principles when converting a narrative into scenes.
+implementation:
+  type: instructional
+  entrypoint: SKILL.md

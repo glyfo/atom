@@ -1,0 +1,248 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+
+from factory_runtime.artifacts import ArtifactContractError, ArtifactRegistry
+from factory_runtime.contracts import Run
+from factory_runtime.atom_executor import AtomCommandError, CommandResult
+from factory_runtime.bindings import AtomLocalBinding
+from factory_runtime.definitions import DefinitionRepository
+from factory_runtime.run_store import RunStore
+from factory_runtime.runner import LocalRunner
+
+
+ROOT = Path(__file__).resolve().parents[1]
+AI_FACTORY = ROOT
+BINDING = ROOT / "factory_bindings/atom-local/newsletter-to-video.json"
+
+
+class FakeAtom:
+    def run(self, arguments: list[str], *, cwd: Path) -> CommandResult:
+        command = arguments[1]
+        project = cwd / "project"
+        delivery = cwd / "delivery"
+        project.mkdir(parents=True, exist_ok=True)
+        if command == "scene-compose":
+            if "--newsletter" in arguments:
+                (project / "content-brief.json").write_text('{"topic":"Atom","key_points":["Point"],"sources":["Source"]}\n', encoding="utf-8")
+            else:
+                (project / "video-blueprint.json").write_text('{"source_content_brief":"content-brief.json","production_profile":"cinematic-premium-v2","narrative":{},"scenes":[{}],"quality_requirements":["quality"]}\n', encoding="utf-8")
+                (project / "narrative.json").write_text('{"opening":"Open","beats":["Beat"],"closing":"Close"}\n', encoding="utf-8")
+            (project / "storyboard.json").write_text('{"scenes": [{"id": "hook"}]}\n', encoding="utf-8")
+        elif command == "scene-assets":
+            approved = "--mark-reviewed" in arguments
+            (project / "asset-plan.json").write_text(json.dumps({"blueprint": "video-blueprint.json", "assets": [{"id": "hero"}], "review_status": "approved_by_operator" if approved else "needs_review", "asset_set": "asset-plan.json", "approved_assets": [{"id": "hero"}], "reviewed_at": "2026-01-01T00:00:00Z"}) + "\n", encoding="utf-8")
+        elif command == "voice-generate":
+            (project / "voice.wav").write_bytes(b"wav")
+        elif command == "scene-effects":
+            (project / "scene.json").write_text('{"tracks": [], "duration_seconds": 30, "source_assets": "asset-plan.json"}\n', encoding="utf-8")
+            (project / "caption-cues.json").write_text('{"cues": [{"start_seconds": 0, "end_seconds": 1, "text": "Caption"}]}\n', encoding="utf-8")
+        elif command == "scene-review":
+            (project / "review").mkdir(exist_ok=True)
+            (project / "review" / "premium-quality.json").write_text('{"subject":"timeline","result":"passed","checks": []}\n', encoding="utf-8")
+        elif command == "scene-render":
+            delivery.mkdir(parents=True, exist_ok=True)
+            (delivery / "rendered-video.mp4").write_bytes(b"mp4")
+        elif command == "audio-mix":
+            delivery.mkdir(parents=True, exist_ok=True)
+            (delivery / "video.mp4").write_bytes(b"mp4")
+        elif command == "thumbnail-generate":
+            delivery.mkdir(parents=True, exist_ok=True)
+            (delivery / "thumbnail.png").write_bytes(b"png")
+        elif command in {"script-to-captions", "audio-transcribe"}:
+            delivery.mkdir(parents=True, exist_ok=True)
+            (delivery / "subtitles.srt").write_text("1\n00:00:00,000 --> 00:00:01,000\nCaption\n", encoding="utf-8")
+            (delivery / "subtitles.json").write_text('{"language":"en","segments":[]}', encoding="utf-8")
+        elif command == "video-package":
+            package = delivery / "package"
+            package.mkdir(parents=True, exist_ok=True)
+            (package / "poster.png").write_bytes(b"png")
+            (package / "video.mp4").write_bytes(b"mp4")
+            (package / "subtitles.srt").write_text("Caption\n", encoding="utf-8")
+            (package / "manifest.json").write_text("{}\n", encoding="utf-8")
+        elif command == "video-validate":
+            pass
+        elif command == "audio-evaluate":
+            (project / "review").mkdir(exist_ok=True)
+            (project / "review" / "audio-report.json").write_text('{"result": "passed", "audio": {}}\n', encoding="utf-8")
+        elif command == "captions-verify":
+            (project / "review").mkdir(exist_ok=True)
+            (project / "review" / "caption-report.json").write_text('{"result": "passed", "cues": 1, "video_duration_seconds": 30}\n', encoding="utf-8")
+        elif command == "release-record":
+            (project / "review").mkdir(exist_ok=True)
+            (project / "review" / "release-evidence.json").write_text('{"approved": true, "package": "package"}\n', encoding="utf-8")
+        else:
+            raise AssertionError(f"unexpected Atom command: {command}")
+        return CommandResult(tuple(arguments), 0, "ok\n", "")
+
+
+def make_runner(root: Path) -> LocalRunner:
+    definitions = DefinitionRepository(AI_FACTORY)
+    line = definitions.load_line("newsletter-to-video")
+    binding = AtomLocalBinding.load(BINDING)
+    binding.validate_against_line(line, factory="media")
+    store = RunStore(root / "runs")
+    return LocalRunner(definitions, line, binding, store, ArtifactRegistry(store, definitions=definitions), FakeAtom())  # type: ignore[arg-type]
+
+
+def write_inputs(root: Path) -> dict[str, Path]:
+    newsletter = root / "newsletter.md"
+    brand = root / "brand.json"
+    profile = root / "profile.json"
+    newsletter.write_text("A newsletter source", encoding="utf-8")
+    brand.write_text('{"colors": {}, "typography": {}, "tone": "clear"}\n', encoding="utf-8")
+    profile.write_text('{"id": "cinematic-premium-v2", "quality_level": "premium", "visual_style": "cinematic", "quality_policy": {}}\n', encoding="utf-8")
+    return {"newsletter": newsletter, "brand-profile": brand, "production-profile": profile}
+
+
+class LocalRunnerTests(unittest.TestCase):
+    def test_runner_pauses_for_asset_then_release_approval(self) -> None:
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            runner = make_runner(root)
+            run = runner.start(inputs=write_inputs(root))
+            self.assertEqual("awaiting_asset_approval", run.status)
+            self.assertEqual("assets.review", runner.status(run.id)["next_stage"])
+
+            runner.approve_assets(run.id)
+            run = runner.resume(run.id)
+            self.assertEqual("awaiting_release_approval", run.status)
+            self.assertEqual("release.approve", runner.status(run.id)["next_stage"])
+
+            runner.approve_release(run.id)
+            run = runner.resume(run.id)
+            self.assertEqual("done", run.status)
+            self.assertEqual("passed", runner.artifacts.resolve(run.id, "video-package").validation["status"])
+            self.assertEqual("passed", runner.artifacts.resolve(run.id, "release-evidence").validation["status"])
+
+    def test_runner_uses_supplied_narration_before_final_validation(self) -> None:
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            voice = root / "narration.wav"
+            voice.write_bytes(b"wav")
+            runner = make_runner(root)
+            inputs = write_inputs(root)
+            inputs["voice-audio"] = voice
+            run = runner.start(inputs=inputs)
+            runner.approve_assets(run.id)
+            run = runner.resume(run.id)
+            self.assertEqual("awaiting_release_approval", run.status)
+            attempt = json.loads((runner.store.run_dir(run.id) / "attempts" / "001-audio.mix.json").read_text(encoding="utf-8"))
+            self.assertEqual("audio-mix", attempt["payload"]["commands"][0]["argv"][1])
+            self.assertTrue((runner.store.run_dir(run.id) / "workspace" / "delivery" / "video.mp4").is_file())
+            self.assertTrue((runner.store.run_dir(run.id) / "workspace" / "project" / "review" / "final-video.json").is_file())
+
+    def test_runner_generates_narration_mixes_it_and_transcribes_final_audio(self) -> None:
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            runner = make_runner(root)
+            run = runner.start(inputs=write_inputs(root))
+            runner.approve_assets(run.id)
+            run = runner.resume(run.id)
+            self.assertEqual("awaiting_release_approval", run.status)
+            workspace = runner.store.run_dir(run.id) / "workspace"
+            self.assertTrue((workspace / "project" / "voice.wav").is_file())
+            self.assertTrue((workspace / "delivery" / "video.mp4").is_file())
+            self.assertTrue((workspace / "delivery" / "subtitles.srt").is_file())
+            mix = json.loads((runner.store.run_dir(run.id) / "attempts" / "001-audio.mix.json").read_text(encoding="utf-8"))
+            self.assertIn(str(workspace / "project" / "voice.wav"), mix["payload"]["commands"][0]["argv"])
+            transcript = json.loads((runner.store.run_dir(run.id) / "attempts" / "001-subtitles.generate.json").read_text(encoding="utf-8"))
+            self.assertEqual("audio-transcribe", transcript["payload"]["commands"][0]["argv"][1])
+
+    def test_failed_quality_report_fails_run_without_rendering(self) -> None:
+        class FailingQualityAtom(FakeAtom):
+            def run(self, arguments: list[str], *, cwd: Path) -> CommandResult:
+                result = super().run(arguments, cwd=cwd)
+                if arguments[1] == "scene-review":
+                    (cwd / "project" / "review" / "premium-quality.json").write_text('{"result": "failed"}\n', encoding="utf-8")
+                return result
+
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            runner = make_runner(root)
+            runner = LocalRunner(runner.definitions, runner.line, runner.binding, runner.store, runner.artifacts, FailingQualityAtom())
+            run = runner.start(inputs=write_inputs(root))
+            runner.approve_assets(run.id)
+            result = runner.resume(run.id)
+            self.assertEqual("failed", result.status)
+            self.assertFalse((runner.store.run_dir(run.id) / "delivery" / "video.mp4").exists())
+
+    def test_failed_stage_updates_its_running_attempt(self) -> None:
+        class FailingAtom(FakeAtom):
+            def run(self, arguments: list[str], *, cwd: Path) -> CommandResult:
+                raise AtomCommandError("text service unavailable")
+
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            runner = make_runner(root)
+            runner = LocalRunner(runner.definitions, runner.line, runner.binding, runner.store, runner.artifacts, FailingAtom())
+            run = runner.start(inputs=write_inputs(root))
+            attempts = list((runner.store.run_dir(run.id) / "attempts").glob("*.json"))
+            self.assertEqual("failed", run.status)
+            self.assertEqual(1, len(attempts))
+            self.assertEqual("failed", json.loads(attempts[0].read_text(encoding="utf-8"))["attempt"]["status"])
+
+    def test_stage_attempt_records_factory_and_atom_skill_evidence(self) -> None:
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            runner = make_runner(root)
+            run = runner.start(inputs=write_inputs(root))
+            attempt = json.loads(
+                (runner.store.run_dir(run.id) / "attempts" / "001-content.extract.json").read_text(encoding="utf-8")
+            )
+            skill_attempts = attempt["payload"]["skill_attempts"]
+            self.assertEqual("text.extract", skill_attempts[0]["factory_skill"])
+            self.assertEqual("scene-compose", skill_attempts[0]["atom_skill"])
+            self.assertEqual("done", skill_attempts[0]["status"])
+
+    def test_gates_are_declared_by_stages_not_atom_bindings(self) -> None:
+        with TemporaryDirectory() as temporary:
+            runner = make_runner(Path(temporary))
+            self.assertEqual(
+                {"kind": "human-approval", "evidence": "asset-approval"},
+                runner._stage_gate("assets.review"),
+            )
+            self.assertNotIn("gate", runner.binding.stages["assets.review"].__dict__)
+
+
+class ArtifactContractTests(unittest.TestCase):
+    def _registry(self, root: Path) -> tuple[ArtifactRegistry, Run]:
+        store = RunStore(root / "runs")
+        definitions = DefinitionRepository(ROOT)
+        registry = ArtifactRegistry(store, definitions=definitions)
+        run = store.create(Run.create("media", "newsletter-to-video", "1.0.0"))
+        return registry, run
+
+    def test_registry_rejects_json_that_misses_declared_fields(self) -> None:
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            registry, run = self._registry(root)
+            source = root / "brief.json"
+            source.write_text('{"topic": "Atom"}\n', encoding="utf-8")
+            with self.assertRaisesRegex(ArtifactContractError, "key_points"):
+                registry.register_file(run, "content-brief", "0.1.0", "content.extract", source)
+
+    def test_registry_records_a_contract_compliant_caption_cues_artifact(self) -> None:
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            registry, run = self._registry(root)
+            source = root / "caption-cues.json"
+            source.write_text('{"cues": [{"start": 0, "end": 1, "text": "Hello"}]}\n', encoding="utf-8")
+            instance = registry.register_file(run, "caption-cues", "1.0.0", "timeline.compose", source)
+            self.assertEqual("caption-cues", instance.type)
+
+    def test_registry_rejects_package_directory_without_declared_outputs(self) -> None:
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            registry, run = self._registry(root)
+            package = root / "package"
+            package.mkdir()
+            with self.assertRaisesRegex(ArtifactContractError, "video"):
+                registry.register_directory(run, "video-package", "1.0.0", "deliverables.package", package)
+
+
+if __name__ == "__main__":
+    unittest.main()

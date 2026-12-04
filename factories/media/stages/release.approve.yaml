@@ -1,0 +1,18 @@
+id: release.approve
+version: 1.0.0
+objective: Record the operator's release approval after the complete delivery package is available for review.
+inputs:
+  - video-package
+outputs:
+  - release-evidence
+execution:
+  mode: guided
+skills:
+  - release.record
+depends_on:
+  - deliverables.package
+gate:
+  kind: human-approval
+  evidence: release-approval
+acceptance:
+  - release-evidence-recorded

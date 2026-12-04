@@ -1,0 +1,9 @@
+id: newsletter
+version: 0.1.0
+description: An editorial document used as a source for downstream production.
+format: markdown
+contract:
+  required_sections:
+    - title
+    - body
+  source_attribution_required: true

@@ -1,0 +1,9 @@
+id: media-assets
+version: 0.1.0
+description: Approved visual assets assembled for video composition.
+format: json
+contract:
+  required_fields:
+    - assets
+    - storyboard_mapping
+    - rights

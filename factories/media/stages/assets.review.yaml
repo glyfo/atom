@@ -1,0 +1,18 @@
+id: assets.review
+version: 1.0.0
+objective: Record operator approval of the assets selected for video composition.
+inputs:
+  - asset-set
+outputs:
+  - approved-asset-set
+execution:
+  mode: guided
+skills:
+  - asset.review
+depends_on:
+  - assets.produce
+gate:
+  kind: human-approval
+  evidence: asset-approval
+acceptance:
+  - asset-review-recorded

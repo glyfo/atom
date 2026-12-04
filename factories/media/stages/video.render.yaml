@@ -1,0 +1,17 @@
+id: video.render
+version: 1.0.0
+objective: Render a quality-approved production timeline into a publishable video.
+inputs:
+  - timeline
+  - quality-report
+outputs:
+  - rendered-video
+execution:
+  mode: deterministic
+skills:
+  - video.render
+depends_on:
+  - quality.evaluate
+acceptance:
+  - media-integrity
+  - delivery-format-valid

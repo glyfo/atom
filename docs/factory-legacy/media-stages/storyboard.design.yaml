@@ -1,0 +1,20 @@
+id: storyboard.design
+version: 0.1.0
+objective: Transform a narrative and brand profile into visual scenes.
+inputs:
+  - narrative
+  - brand-profile
+outputs:
+  - storyboard
+execution:
+  mode: adaptive
+skills:
+  - visual.storytelling
+  - brand.composition
+depends_on:
+  - narrative.design
+acceptance:
+  - schema-valid
+  - narrative-consistency
+  - brand-consistency
+  - scene-completeness

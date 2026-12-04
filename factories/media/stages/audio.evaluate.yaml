@@ -1,0 +1,16 @@
+id: audio.evaluate
+version: 1.0.0
+objective: Record deterministic audio measurements for the final video before packaging.
+inputs:
+  - video
+outputs:
+  - audio-report
+execution:
+  mode: deterministic
+skills:
+  - audio.evaluate
+depends_on:
+  - audio.mix
+acceptance:
+  - audio-stream-present
+  - loudness-measured

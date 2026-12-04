@@ -1,0 +1,6 @@
+id: subtitles.generate
+version: 0.1.0
+description: Produce timed subtitle cues from a video and its approved narrative.
+implementation:
+  type: hybrid
+  entrypoint: SKILL.md

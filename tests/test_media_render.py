@@ -1,6 +1,9 @@
 import unittest
+import json
+import tempfile
+from pathlib import Path
 
-from media_render import RenderError, _timeline_filter
+from media_render import RenderError, _timeline_filter, render
 
 
 class MediaRenderTimelineTest(unittest.TestCase):
@@ -49,6 +52,22 @@ class MediaRenderTimelineTest(unittest.TestCase):
     def test_rejects_invalid_recording_duration(self):
         with self.assertRaisesRegex(RenderError, "invalid timeline"):
             _timeline_filter([{"id": "intro", "duration_seconds": 30}], [{"scene_id": "intro", "index": 0, "elapsed_seconds": 0}], 0)
+
+    def test_renderer_refuses_a_premium_project_that_fails_quality(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            bundle = Path(temporary) / "project"
+            bundle.mkdir()
+            scenes = [{"id": "hook", "duration_seconds": 30, "layout": "evidence-card", "effects": []}]
+            (bundle / "scene.json").write_text(json.dumps({
+                "schema_version": "atom.media-scene/v1", "canvas": {"width": 1080, "height": 1920}, "fps": 30,
+                "target_duration_seconds": 30, "style_profile": {"style_id": "cinematic-premium-v2"}, "scenes": scenes,
+            }))
+            (bundle / "storyboard.json").write_text(json.dumps({"scenes": []}))
+            (bundle / "asset-plan.json").write_text(json.dumps({"assets": []}))
+            (bundle / "manifest.json").write_text(json.dumps({}))
+            (bundle / "index.html").write_text("<!doctype html>")
+            with self.assertRaisesRegex(RenderError, "Premium quality failed"):
+                render(bundle, bundle / "output.mp4")
 
 
 if __name__ == "__main__":

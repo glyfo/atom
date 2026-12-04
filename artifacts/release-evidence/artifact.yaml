@@ -1,0 +1,8 @@
+id: release-evidence
+version: 1.0.0
+description: Immutable record of the operator approval for a delivery package.
+format: json
+contract:
+  required_fields:
+    - approved
+    - package

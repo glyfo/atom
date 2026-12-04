@@ -1,0 +1,16 @@
+id: narrative.design
+version: 0.1.0
+objective: Turn a content brief into a coherent video narrative.
+inputs:
+  - content-brief
+outputs:
+  - narrative
+execution:
+  mode: adaptive
+skills:
+  - narrative.design
+depends_on:
+  - content.extract
+acceptance:
+  - schema-valid
+  - brief-consistency

@@ -19,6 +19,11 @@ class SceneAssetError(ValueError):
     pass
 
 
+PREMIUM_STYLE_ID = "cinematic-premium-v2"
+PREMIUM_MINIMUM_WIDTH = 1024
+PREMIUM_MINIMUM_HEIGHT = 1536
+
+
 def _digest(path: Path) -> str:
     digest = hashlib.sha256()
     with path.open("rb") as source:
@@ -66,17 +71,37 @@ def _write_review(project: Path, storyboard: dict[str, Any], assets: list[dict[s
     return target
 
 
-def build_scene_assets(project_dir: Path, *, generate_missing: bool, scene_ids: list[str] | None, force: bool, generate: Callable[[str, Path, int, int, int], dict[str, Any]] | None, style_prompt_rules: list[str] | None = None, width: int = 1024, height: int = 576, steps: int = 12) -> dict[str, Any]:
-    project = project_dir.expanduser().resolve()
+def _premium_asset_required(scene: dict[str, Any]) -> bool:
+    return scene.get("visual_mode") == "generated_image" and scene.get("asset_required") is True
+
+
+def _read_storyboard(project: Path) -> dict[str, Any]:
     story_path = project / "storyboard.json"
-    if not story_path.is_file():
-        raise SceneAssetError(f"Cannot find storyboard: {story_path}")
     try:
         storyboard = json.loads(story_path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as error:
         raise SceneAssetError("Storyboard JSON is invalid") from error
     if not isinstance(storyboard, dict) or not isinstance(storyboard.get("scenes"), list):
         raise SceneAssetError("Storyboard must contain a scenes array")
+    return storyboard
+
+
+def _require_premium_dimensions(width: int, height: int) -> None:
+    if width < PREMIUM_MINIMUM_WIDTH or height < PREMIUM_MINIMUM_HEIGHT or width >= height:
+        raise SceneAssetError(
+            f"Premium assets must be portrait and at least {PREMIUM_MINIMUM_WIDTH} × {PREMIUM_MINIMUM_HEIGHT} pixels"
+        )
+
+
+def build_scene_assets(project_dir: Path, *, generate_missing: bool, scene_ids: list[str] | None, force: bool, generate: Callable[[str, Path, int, int, int], dict[str, Any]] | None, style_prompt_rules: list[str] | None = None, style_id: str | None = None, width: int = 1024, height: int = 576, steps: int = 12) -> dict[str, Any]:
+    project = project_dir.expanduser().resolve()
+    story_path = project / "storyboard.json"
+    if not story_path.is_file():
+        raise SceneAssetError(f"Cannot find storyboard: {story_path}")
+    storyboard = _read_storyboard(project)
+    premium = style_id == PREMIUM_STYLE_ID
+    if premium:
+        width, height = PREMIUM_MINIMUM_WIDTH, PREMIUM_MINIMUM_HEIGHT
     selected = set(scene_ids or [])
     known = {scene.get("id") for scene in storyboard["scenes"] if isinstance(scene, dict)}
     unknown = selected - known
@@ -88,7 +113,10 @@ def build_scene_assets(project_dir: Path, *, generate_missing: bool, scene_ids: 
         raise SceneAssetError("Choose --generate-missing or --scene ID")
     if generate_missing and generate is None:
         raise SceneAssetError("Generating stills requires a connected Atom server")
-    eligible = [scene for scene in storyboard["scenes"] if scene.get("visual_mode") == "generated_image" and (not selected or scene.get("id") in selected)]
+    if premium and generate_missing:
+        eligible = [scene for scene in storyboard["scenes"] if _premium_asset_required(scene) and (not selected or scene.get("id") in selected)]
+    else:
+        eligible = [scene for scene in storyboard["scenes"] if scene.get("visual_mode") == "generated_image" and (not selected or scene.get("id") in selected)]
     if selected and any(next(row for row in storyboard["scenes"] if row.get("id") == key).get("visual_mode") != "generated_image" for key in selected):
         raise SceneAssetError("Only generated_image scenes can request a generated still")
     if len(eligible) > 5:
@@ -107,11 +135,12 @@ def build_scene_assets(project_dir: Path, *, generate_missing: bool, scene_ids: 
     results: list[dict[str, Any]] = []
     plan_path = project / "asset-plan.json"
     try:
-        plan = json.loads(plan_path.read_text(encoding="utf-8")) if plan_path.is_file() else {"schema": "atom.scene-assets/v1", "assets": []}
+        plan = json.loads(plan_path.read_text(encoding="utf-8")) if plan_path.is_file() else {"schema": "atom.scene-assets/v1", "blueprint": "video-blueprint.json", "assets": []}
     except (OSError, json.JSONDecodeError):
         plan = {"schema": "atom.scene-assets/v1", "assets": []}
     if not isinstance(plan.get("assets"), list):
         plan["assets"] = []
+    plan.setdefault("blueprint", "video-blueprint.json")
     for scene in eligible:
         scene_id = str(scene["id"])
         if scene.get("image_path") and not force:
@@ -133,6 +162,12 @@ def build_scene_assets(project_dir: Path, *, generate_missing: bool, scene_ids: 
         generated = generate(full_prompt, target, width, height, steps)  # type: ignore[misc]
         elapsed = round((time.monotonic() - started) * 1000)
         actual_width, actual_height = _png_dimensions(target)
+        if premium:
+            try:
+                _require_premium_dimensions(actual_width, actual_height)
+            except SceneAssetError:
+                target.unlink(missing_ok=True)
+                raise
         record = {"scene_id": scene_id, "path": str(target.relative_to(project)), "prompt": full_prompt, "model": generated.get("profile"), "width": actual_width, "height": actual_height, "bytes": target.stat().st_size, "sha256": _digest(target), "elapsed_ms": elapsed, "runtime": "connected-image-endpoint"}
         plan["assets"] = [item for item in plan["assets"] if item.get("scene_id") != scene_id]
         plan["assets"].append(record)
@@ -158,7 +193,26 @@ def mark_scene_assets_reviewed(project_dir: Path) -> dict[str, Any]:
     missing = [item.get("path") for item in plan["assets"] if not isinstance(item, dict) or not item.get("path") or not (project / item["path"]).is_file()]
     if missing:
         raise SceneAssetError("Cannot approve missing image asset(s): " + ", ".join(str(item) for item in missing))
+    style_id = None
+    try:
+        manifest = json.loads((project / "manifest.json").read_text(encoding="utf-8"))
+        style_id = manifest.get("style", {}).get("id")
+    except (OSError, json.JSONDecodeError, AttributeError):
+        pass
+    if style_id == PREMIUM_STYLE_ID:
+        storyboard = _read_storyboard(project)
+        assets_by_scene = {item.get("scene_id"): item for item in plan["assets"] if isinstance(item, dict)}
+        required = [scene for scene in storyboard["scenes"] if isinstance(scene, dict) and _premium_asset_required(scene)]
+        missing_required = [str(scene.get("id")) for scene in required if scene.get("id") not in assets_by_scene]
+        if missing_required:
+            raise SceneAssetError("Premium approval requires generated assets for: " + ", ".join(missing_required))
+        for scene in required:
+            asset = assets_by_scene[scene.get("id")]
+            actual_width, actual_height = _png_dimensions(project / str(asset["path"]))
+            _require_premium_dimensions(actual_width, actual_height)
     plan["review_status"] = "approved_by_operator"
+    plan["asset_set"] = "asset-plan.json"
     plan["approved_assets"] = [{"scene_id": item["scene_id"], "sha256": item["sha256"]} for item in plan["assets"]]
+    plan["reviewed_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     _write_json(plan_path, plan)
     return {"status": "succeeded", "skill": "scene-assets", "review_status": plan["review_status"], "plan": str(plan_path)}

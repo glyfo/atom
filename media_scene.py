@@ -90,6 +90,7 @@ def _make_scenes(storyboard: dict[str, Any], pattern: str, project_dir: Path) ->
             "headline": item.get("on_screen_text") or item["narration"],
             "body": item.get("visual_direction", ""), "visual_mode": item.get("visual_mode", "typography"),
             "image_prompt": item.get("image_prompt", ""), "diagram_steps": item.get("diagram_steps", []), "image": image_uri,
+            "layout": item.get("layout"), "asset_required": item.get("asset_required", False),
             "source_quotes": item.get("source_quotes", []), "metric": item.get("metric"), "pattern": pattern,
         })
     scenes.append({
@@ -121,11 +122,21 @@ const fittedLabel=(value,maxWidth,size,weight=500,family=FONT_SANS)=>{let fontSi
 const fitText=(value,x,y,maxWidth,size,weight,color,align='left',family=FONT_SANS)=>{const previousAlign=ctx.textAlign,previousFill=ctx.fillStyle,layout=fittedLabel(value,maxWidth,size,weight,family);ctx.font=layout.font;ctx.fillStyle=color;ctx.textAlign=align;ctx.fillText(layout.text,x,y);ctx.textAlign=previousAlign;ctx.fillStyle=previousFill};
 const textLines=(value,maxWidth,font,maxLines=3)=>{ctx.font=font;const rows=[];let line='';for(const word of String(value).split(/\s+/)){const next=line?line+' '+word:word;if(ctx.measureText(next).width>maxWidth&&line){rows.push(line);line=word}else line=next}if(line)rows.push(line);return rows.slice(0,maxLines)};
 const imageFilter=style=>style==='mono'?'grayscale(1) contrast(1.08)':style==='warm'?'sepia(.28) saturate(1.2)':style==='cool'?'hue-rotate(12deg) saturate(.9)':'contrast(1.08) saturate(1.12)';
+const drawPremiumLines=(value,x,y,width,size,color,maxLines=4,lineHeight=1.08)=>{const rows=textLines(value,width,'700 '+size+'px "'+FONT_SANS+'",sans-serif',maxLines);ctx.font='700 '+size+'px "'+FONT_SANS+'",sans-serif';ctx.fillStyle=color;rows.forEach((row,rowIndex)=>ctx.fillText(row,x,y+rowIndex*size*lineHeight,width));return rows.length*size*lineHeight};
+const drawPremiumLayout=(scene,layout,progress,eased,theme,W,H,pad,maxWidth,filter,motion)=>{const image=images[scene.id],motionLimit=project.style_profile?.motion?.max_scale_change||.08,zoom=motion?.mode==='slow-pull'?1+motionLimit*(1-progress):1+motionLimit*progress,drift=motion?.mode==='horizontal-drift'?(progress-.5)*.16*(motion?.direction==='left'?-1:1):0,headline=scene.headline||'',quote=(scene.source_quotes||[])[0]||headline;const drawImage=(x,y,w,h)=>{if(!image)return false;ctx.save();ctx.beginPath();ctx.rect(x,y,w,h);ctx.clip();ctx.filter=filter;cover(image,x,y,w,h,zoom,drift);ctx.filter='none';ctx.restore();return true};
+ if(layout==='hero-image'){if(drawImage(0,0,W,H)){const shade=ctx.createLinearGradient(0,H*.35,0,H);shade.addColorStop(0,'rgba(16,19,30,0)');shade.addColorStop(1,'rgba(16,19,30,.94)');ctx.fillStyle=shade;ctx.fillRect(0,0,W,H)}else{ctx.fillStyle=theme.panel;ctx.fillRect(0,0,W,H)}ctx.fillStyle=theme.accent;ctx.fillRect(pad,H-690,104,10);drawPremiumLines(headline,pad,H-560,maxWidth,96,theme.foreground,4);fitText(scene.body||project.title,pad,H-160,maxWidth,TYPE_SCALE.body,500,theme.muted);return}
+ if(layout==='split-editorial'){ctx.fillStyle=theme.panel;ctx.fillRect(0,0,W,H);const imageWidth=Math.round(W*.54);drawImage(W-imageWidth,0,imageWidth,H);const shade=ctx.createLinearGradient(W-imageWidth,0,W,0);shade.addColorStop(0,theme.panel);shade.addColorStop(1,'rgba(16,19,30,0)');ctx.fillStyle=shade;ctx.fillRect(W-imageWidth,0,imageWidth,H);ctx.fillStyle=theme.secondary||theme.accent;ctx.fillRect(pad,260,12,280);drawPremiumLines(headline,pad,650,Math.min(570,maxWidth),82,theme.foreground,5);fitText(scene.body||project.title,pad,1320,Math.min(560,maxWidth),TYPE_SCALE.body,500,theme.muted);return}
+ if(layout==='process-flow'){ctx.fillStyle=theme.background;ctx.fillRect(0,0,W,H);drawPremiumLines(headline,pad,320,maxWidth,70,theme.foreground,3);const steps=scene.diagram_steps?.length?scene.diagram_steps:["Source", "Story", "Video"],nodeW=maxWidth,stepH=170,startY=680;steps.slice(0,4).forEach((step,i)=>{const shown=Math.max(0,Math.min(1,(progress*steps.length-i)*1.7));const y=startY+i*(stepH+54);ctx.globalAlpha=.2+.8*shown;ctx.fillStyle=i===steps.length-1?(theme.highlight||theme.accent):theme.panel;rounded(pad,y,nodeW,stepH,22);ctx.fillStyle=i===steps.length-1?theme.background:theme.foreground;fitText(step,pad+42,y+103,nodeW-84,TYPE_SCALE.body,700,ctx.fillStyle);if(i<steps.length-1){ctx.strokeStyle=theme.secondary||theme.accent;ctx.lineWidth=6;ctx.beginPath();ctx.moveTo(W/2,y+stepH+12);ctx.lineTo(W/2,y+stepH+42);ctx.stroke()}});ctx.globalAlpha=1;return}
+ if(layout==='evidence-card'){drawImage(0,0,W,H);ctx.fillStyle='rgba(16,19,30,.84)';ctx.fillRect(0,0,W,H);ctx.fillStyle=theme.accent;ctx.fillRect(pad,300,12,630);ctx.font='600 46px "'+FONT_SANS+'",sans-serif';ctx.fillStyle=theme.foreground;const rows=textLines(quote,maxWidth-100,ctx.font,7);rows.forEach((row,i)=>ctx.fillText(row,pad+56,410+i*62,maxWidth-100));fitText('SOURCE',pad+56,1100,maxWidth-100,TYPE_SCALE.detail,700,theme.accent);drawPremiumLines(headline,pad,1420,maxWidth,62,theme.foreground,3);return}
+ if(layout==='closing-frame'){ctx.fillStyle=theme.panel;ctx.fillRect(0,0,W,H);drawImage(0,0,W,H*.48);ctx.fillStyle='rgba(16,19,30,.42)';ctx.fillRect(0,0,W,H*.48);ctx.fillStyle=theme.highlight||theme.accent;ctx.fillRect(pad,H*.58,120,10);drawPremiumLines(headline,pad,H*.67,maxWidth,74,theme.foreground,4);fitText(scene.body||project.title,pad,H-180,maxWidth,TYPE_SCALE.body,500,theme.muted);return}
+ ctx.fillStyle=theme.panel;ctx.fillRect(0,0,W,H);drawPremiumLines(headline,pad,720,maxWidth,74,theme.foreground,4);
+};
 window.atomDrawFrame=function(seconds){
  const scenes=project.scenes;let elapsed=0,index=scenes.length-1,local=0;
  for(let i=0;i<scenes.length;i++){if(seconds<elapsed+scenes[i].duration_seconds){index=i;local=seconds-elapsed;break}elapsed+=scenes[i].duration_seconds}
  const scene=scenes[index],progress=Math.max(0,Math.min(1,local/Math.max(.01,scene.duration_seconds))),effects=scene.effects||[],theme={background:'#111722',panel:'#202a36',foreground:'#f5f3ee',accent:'#54d6bd',muted:'#b8c5d0',...(project.theme||{})},pace=effects.find(e=>e.type==='editorial-pacing')?.tempo||'balanced',duration=pace==='energetic' ? 0.45 : pace==='calm' ? 1.1 : 0.7,enter=Math.min(1,local/duration),eased=effects.length?1-Math.pow(1-enter,3):1-Math.pow(1-progress,3),W=canvas.width,H=canvas.height,pad=project.safe_area?.left||82,maxWidth=W-pad-(project.safe_area?.right||pad);
  const background=ctx.createLinearGradient(0,0,W,H);background.addColorStop(0,theme.background);background.addColorStop(1,theme.panel);ctx.fillStyle=background;ctx.fillRect(0,0,W,H);
+ const layout=scene.layout;if(layout){const motion=effects.find(effect=>effect.type==='image-motion'),treatment=effects.find(effect=>effect.type==='image-treatment'),filter=treatment?imageFilter(treatment.style):'contrast(1.08) saturate(1.12)';drawPremiumLayout(scene,layout,progress,eased,theme,W,H,pad,maxWidth,filter,motion);ctx.fillStyle=theme.muted;ctx.fillRect(pad,H-70,maxWidth,5);ctx.fillStyle=theme.accent;ctx.fillRect(pad,H-70,maxWidth*((index+progress)/scenes.length),5);return {scene:scene.id,index,progress}}
  ctx.globalAlpha=.13;ctx.fillStyle=theme.accent;ctx.beginPath();ctx.arc(950,260+index*42,280,0,Math.PI*2);ctx.fill();ctx.globalAlpha=1;
  if(project.pattern==='insight-breakdown-cta'&&scene.kind==='content'){ctx.fillStyle=theme.panel;ctx.beginPath();ctx.roundRect(54,390,W-108,1170,28);ctx.fill();ctx.fillStyle=theme.accent;ctx.fillRect(54,430,9,230)}
  ctx.fillStyle=theme.accent;ctx.fillRect(pad,102,54,8);ctx.font='600 '+TYPE_SCALE.detail+'px Inter, sans-serif';ctx.fillStyle=theme.muted;ctx.fillText(String(index+1).padStart(2,'0')+'   /   '+String(scenes.length).padStart(2,'0'),pad,164);
@@ -199,8 +210,15 @@ def compose(storyboard: dict[str, Any], pattern: str, output_dir: Path, *, sourc
     elif not source_file.exists():
         source_file.write_text(source_text, encoding="utf-8")
     scenes, assets = _make_scenes(storyboard, pattern, output_dir)
+    if style_id == "cinematic-premium-v2":
+        scenes[0]["layout"] = "hero-image"
+        scenes[-1]["layout"] = "closing-frame"
+        image_scenes = [scene for scene in scenes if scene.get("kind") == "content" and scene.get("image")]
+        if image_scenes:
+            scenes[0]["image"] = image_scenes[0]["image"]
+            scenes[-1]["image"] = image_scenes[-1]["image"]
     palette = style_profile["palette"]
-    theme = {"background": palette.get("background", palette.get("paper")), "panel": palette.get("panel", palette.get("background", palette.get("paper"))), "foreground": palette.get("foreground", palette.get("ink")), "muted": palette.get("muted"), "accent": palette.get("accent"), "secondary": palette.get("secondary", palette.get("accent"))}
+    theme = {"background": palette.get("background", palette.get("paper")), "panel": palette.get("panel", palette.get("background", palette.get("paper"))), "foreground": palette.get("foreground", palette.get("ink")), "muted": palette.get("muted"), "accent": palette.get("accent"), "secondary": palette.get("secondary", palette.get("accent")), "highlight": palette.get("highlight", palette.get("accent"))}
     project = {
         "schema_version": SCHEMA,
         "pattern": pattern,

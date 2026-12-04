@@ -1,0 +1,10 @@
+id: video-clip
+version: 0.1.0
+description: A rendered animated clip that corresponds to one storyboard scene.
+format: mp4
+contract:
+  required_properties:
+    - duration_seconds
+    - width
+    - height
+    - codec

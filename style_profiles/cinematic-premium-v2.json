@@ -1,0 +1,41 @@
+{
+  "schema": "atom.media-style/v1",
+  "style_id": "cinematic-premium-v2",
+  "version": 2,
+  "canvas": {"width": 1080, "height": 1920, "fps": 30},
+  "safe_area": {"left": 72, "right": 72, "top": 128, "bottom": 224},
+  "palette": {
+    "background": "#10131E",
+    "panel": "#1A2030",
+    "foreground": "#F7F0E4",
+    "muted": "#BBC5D5",
+    "accent": "#FF7757",
+    "secondary": "#72DDF7",
+    "highlight": "#D2F56B"
+  },
+  "fonts": {
+    "sans": {"family": "Atom Source Sans 3", "file": "fonts/source-sans-3.ttf", "weights": [400, 600, 700]},
+    "serif": {"family": "Atom Source Serif 4", "file": "fonts/source-serif-4.ttf", "weights": [400, 600], "use": "quotes"}
+  },
+  "type_scale": {"hook": 104, "title": 76, "body": 44, "caption": 42, "label": 32, "detail": 32, "numeric": 80, "minimum": 32},
+  "imagery": {
+    "mode": "portrait-editorial-photography",
+    "prompt_rules": ["one clear subject", "portrait composition", "motivated light", "text-free", "no logo", "leave negative space for composition"],
+    "minimum_width": 1024,
+    "minimum_height": 1536
+  },
+  "graphics": {"style": "bold-editorial", "panel_radius": 20, "line_weight": 5, "chart_labels": "direct"},
+  "motion": {"image_modes": ["slow-push", "slow-pull", "horizontal-drift"], "default_image_motion": "slow-push", "max_scale_change": 0.08, "text_entrance": "short-rise"},
+  "transitions": {"allowed": ["cut", "wipe", "push"], "default": "push", "wipe_seconds": 0.42},
+  "captions": {"font": "sans", "size": 42, "max_lines": 2, "position": "lower-safe-area"},
+  "narration": {"tone": "confident and conversational", "pace_wpm": 145, "music": "optional-user-supplied"},
+  "quality_policy": {
+    "minimum_approved_image_scenes": 3,
+    "maximum_typography_scenes": 2,
+    "minimum_distinct_layouts": 4,
+    "maximum_layout_repetitions": 2,
+    "maximum_quote_cards": 1,
+    "required_hook_layout": "hero-image",
+    "required_closing_layout": "closing-frame"
+  }
+}

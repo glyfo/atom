@@ -3,12 +3,12 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from scene_assets import SceneAssetError, build_scene_assets
+from scene_assets import SceneAssetError, build_scene_assets, mark_scene_assets_reviewed
 
 
-def png_fixture() -> bytes:
+def png_fixture(width: int = 320, height: int = 180) -> bytes:
     # A minimal header is sufficient for asset metadata validation here.
-    return b"\x89PNG\r\n\x1a\n" + b"\x00\x00\x00\x0dIHDR" + (320).to_bytes(4, "big") + (180).to_bytes(4, "big") + b"\x08\x02\x00\x00\x00"
+    return b"\x89PNG\r\n\x1a\n" + b"\x00\x00\x00\x0dIHDR" + width.to_bytes(4, "big") + height.to_bytes(4, "big") + b"\x08\x02\x00\x00\x00"
 
 
 class SceneAssetsTest(unittest.TestCase):
@@ -50,6 +50,48 @@ class SceneAssetsTest(unittest.TestCase):
             (project / "storyboard.json").write_text(json.dumps(story))
             with self.assertRaisesRegex(SceneAssetError, "will not replace supplied images"):
                 build_scene_assets(project, generate_missing=False, scene_ids=["scene-1"], force=True, generate=lambda *_: {})
+
+    def test_premium_assets_use_portrait_dimensions_for_required_scenes(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            project = Path(temporary) / "project"
+            self.make_project(project)
+            storyboard_path = project / "storyboard.json"
+            storyboard = json.loads(storyboard_path.read_text())
+            storyboard["scenes"][0]["asset_required"] = True
+            storyboard_path.write_text(json.dumps(storyboard))
+            (project / "manifest.json").write_text(json.dumps({"style": {"id": "cinematic-premium-v2"}}))
+            calls = []
+
+            def fake_image(prompt, output, width, height, steps):
+                calls.append((prompt, width, height, steps))
+                output.write_bytes(png_fixture(width, height))
+                return {"profile": "test-image-model"}
+
+            result = build_scene_assets(project, generate_missing=True, scene_ids=None, force=False,
+                                        generate=fake_image, style_id="cinematic-premium-v2")
+            self.assertEqual(result["generated"], 1)
+            self.assertEqual(calls[0][1:3], (1024, 1536))
+            asset = result["assets"][0]
+            self.assertEqual((asset["width"], asset["height"]), (1024, 1536))
+
+    def test_premium_approval_rejects_landscape_or_missing_required_assets(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            project = Path(temporary) / "project"
+            self.make_project(project)
+            storyboard_path = project / "storyboard.json"
+            storyboard = json.loads(storyboard_path.read_text())
+            storyboard["scenes"][0]["asset_required"] = True
+            storyboard_path.write_text(json.dumps(storyboard))
+            (project / "manifest.json").write_text(json.dumps({"style": {"id": "cinematic-premium-v2"}}))
+            generated = project / "assets" / "generated" / "scene-1.png"
+            generated.parent.mkdir(parents=True)
+            generated.write_bytes(png_fixture(1536, 1024))
+            (project / "asset-plan.json").write_text(json.dumps({"assets": [{
+                "scene_id": "scene-1", "path": "assets/generated/scene-1.png", "sha256": "test",
+                "width": 1536, "height": 1024,
+            }]}))
+            with self.assertRaisesRegex(SceneAssetError, "portrait"):
+                mark_scene_assets_reviewed(project)
 
 
 if __name__ == "__main__":

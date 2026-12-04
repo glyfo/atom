@@ -1,0 +1,6 @@
+id: narrative.design
+version: 0.1.0
+description: Arrange an approved brief into a narrative with a clear beginning, development and close.
+implementation:
+  type: instructional
+  entrypoint: SKILL.md

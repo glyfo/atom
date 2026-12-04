@@ -8,7 +8,7 @@ from media_style import StyleError, available_profiles, load_style_profile
 
 class MediaStyleTest(unittest.TestCase):
     def test_both_candidate_profiles_are_valid_and_hash_stably(self):
-        self.assertEqual(available_profiles(), ["cinematic-editorial", "data-newsroom"])
+        self.assertEqual(available_profiles(), ["cinematic-editorial", "cinematic-premium-v2", "data-newsroom"])
         for name in available_profiles():
             with self.subTest(style=name):
                 first = load_style_profile(name)

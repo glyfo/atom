@@ -1,0 +1,6 @@
+id: audio.mix
+version: 1.0.0
+description: Preserve a silent render or mix user-supplied narration and licensed music into it.
+implementation:
+  type: executable
+  entrypoint: atom skill audio-mix

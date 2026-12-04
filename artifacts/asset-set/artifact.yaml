@@ -1,0 +1,9 @@
+id: asset-set
+version: 1.0.0
+description: Generated or supplied visual assets mapped to blueprint scenes.
+format: json
+contract:
+  required_fields:
+    - blueprint
+    - assets
+    - review_status

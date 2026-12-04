@@ -1,0 +1,6 @@
+id: voice.generate
+version: 1.0.0
+description: Synthesize a local narration WAV from the approved video narrative.
+implementation:
+  type: executable
+  entrypoint: atom skill voice-generate

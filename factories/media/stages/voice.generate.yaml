@@ -1,0 +1,16 @@
+id: voice.generate
+version: 1.0.0
+objective: Generate or record the narration that matches the approved video narrative.
+inputs:
+  - narrative
+outputs:
+  - voice-audio
+execution:
+  mode: guided
+skills:
+  - voice.generate
+depends_on:
+  - video.blueprint.design
+acceptance:
+  - audio-integrity
+  - narrative-consistency

@@ -1,26 +1,28 @@
-# Local TTS evaluation
+# Local voice models
 
-## Decision
+Atom installs two pinned, public models in its Mac application-support directory. Narration and transcription run locally on CPU; no audio is uploaded to a hosted service.
 
-Atom accepts a supplied voice recording. It does not synthesize a voice. The current Mac has the built-in `say` command with English (US) and Spanish (Mexico) voices. A short sample renders to AIFF and ffprobe reports 5.79 seconds for the English script and 5.60 seconds for the Spanish script. File sizes were 259,524 and 251,058 bytes. These numbers describe synthesis output only; no listening review was performed, so they do not establish voice quality.
+| Skill | Model | License | Use |
+| --- | --- | --- | --- |
+| `voice.generate` | Kokoro-82M | Apache-2.0 | English and Spanish WAV narration; voices `af_heart`, `ef_dora`, `em_alex` |
+| `audio.transcribe` | faster-whisper-small | MIT | English or Spanish speech recognition with timed SRT and JSON evidence |
 
-Piper is a second candidate for an offline CPU comparison, but it is not installed on this Mac and no model was downloaded. No TTS backend is selected or packaged. The recorded-voice path remains the production option until a reviewer approves a consistent English and Spanish voice and its model/license footprint.
+Install once with `atom voice install`; inspect with `atom voice status`. The package versions, model revisions, and weight checksums are recorded in the installation report. Models are stored under `~/Library/Application Support/Atom/voice/`.
 
-## Reproduce the native sample
+Generate narration from an approved narrative file:
 
 ```bash
-say -v Eddy -o sample-en.aiff \
-  "On Friday, the team reviewed 12 reports and found a 3.5 percent drop."
-say -v "Eddy (Spanish (Mexico))" -o sample-es.aiff \
-  "El viernes, el equipo revisó 12 informes y encontró una caída del 3.5 por ciento."
-ffprobe -v error -show_entries format=duration \
-  -of default=noprint_wrappers=1:nokey=1 sample-en.aiff
-ffprobe -v error -show_entries format=duration \
-  -of default=noprint_wrappers=1:nokey=1 sample-es.aiff
+atom skill voice-generate --narrative narrative.json --output voice.wav --language es
 ```
 
-`say -v '?'` lists the voices installed on the current Mac. Voice names and availability may differ between Macs.
+Create timed captions from a recording or generated narration:
 
-## Comparison gate before adding a TTS Skill
+```bash
+atom skill audio-transcribe --input voice.wav --output captions.srt --language es
+```
 
-Use the same English and Spanish scripts for each candidate. Include a person’s name, date, decimal, percentage, acronym, and sentence with a pause. Record synthesis time, output duration, sample rate, install steps, model size, license, offline behavior, and voice consistency. A human reviewer must listen for pronunciation, rhythm, artifacts, and suitability for short professional narration. Do not expose a TTS command in Atom until both languages pass that review.
+The command also writes `captions.json` with detected language, timed segments, and confidence. `audio-mix`, `audio-evaluate`, and `captions-verify` use FFmpeg and do not require another model. A person should still review pronunciation, pacing, speaker suitability, and caption corrections before publishing.
+
+## Reproducibility
+
+`voice/models.json` pins the Hugging Face repository revisions and selected Kokoro voice files. `voice/requirements.txt` pins inference package versions. The install report includes SHA-256 hashes for model weights and the voice files. Run `atom voice install` again to repair or complete a partial download.

@@ -1,0 +1,18 @@
+id: video.compose
+version: 0.1.0
+objective: Assemble media assets and narration into a timed video timeline.
+inputs:
+  - video-clip
+  - voice-audio
+outputs:
+  - timeline
+execution:
+  mode: guided
+skills:
+  - video.compose
+depends_on:
+  - motion.generate
+  - audio.generate
+acceptance:
+  - timeline-completeness
+  - audio-video-synchronization

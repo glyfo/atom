@@ -1,0 +1,6 @@
+id: deliverables.package
+version: 1.0.0
+description: Assemble the approved video and derivatives into a local delivery package.
+implementation:
+  type: hybrid
+  entrypoint: SKILL.md

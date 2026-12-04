@@ -34,25 +34,64 @@ The Windows node owns model downloads, runtimes, and CUDA dependencies. Macs con
 | Image treatment | Local CPU composition | `atom skill image-treatment --input-dir linkedin-project --scene scene-1 --style cinematic` |
 | Scene transition | Local CPU composition | `atom skill scene-transition --input-dir linkedin-project --scene scene-1 --mode fade` |
 | Scene effects and recipes | Local CPU composition | `atom skill scene-effects --input-dir linkedin-project --recipe newsletter-editorial` |
-| Scene project to LinkedIn MP4 | Chromium + FFmpeg on Mac CPU | `atom skill scene-render --input-dir linkedin-project --output linkedin-video.mp4` |
-| Scene review and source checks | Local CPU | `atom skill scene-review --input-dir linkedin-project --video linkedin-video.mp4` |
+| Scene project to LinkedIn MP4 | Remotion + FFmpeg for premium; Chromium Canvas for legacy | `atom skill scene-render --input-dir linkedin-project --output linkedin-video.mp4` |
+| Scene review and source checks | Remotion stills for premium; local Canvas for legacy | `atom skill scene-review --input-dir linkedin-project --video linkedin-video.mp4` |
 | Poster and optional aspect variants | Local FFmpeg CPU | `atom skill video-package --input final.mp4 --review-dir linkedin-project/review --human-reviewed` |
 | Image pan and zoom | Local FFmpeg | `atom skill image-to-motion --input image.png` |
 | Script to captions | Local Python | `atom skill script-to-captions --input cues.json --output captions.srt` |
 | Audio inspect | Local FFmpeg | `atom skill audio-inspect --input voiceover.wav` |
+| Voice generation and transcription | Kokoro and Whisper, local Mac CPU | `atom voice install` |
+| Timed speech captions | Local Whisper model | `atom skill audio-transcribe --input voiceover.wav --output captions.srt --language es` |
 | Voiceover and music mix | Local FFmpeg CPU | `atom skill audio-mix --input linkedin-video.mp4 --voice voiceover.wav --output final.mp4` |
 | Video validate | Local FFmpeg | `atom skill video-validate --input scene.mp4` |
 | LinkedIn render plan | Local Python | `atom skill linkedin-render-plan --input scenes.json --output render-plan.json` |
 
 A Skill receives an input and returns an output. A Skill can run on the Windows GPU node or the Mac. `prompt-to-image` creates a PNG on the Windows GPU node. GPU video generation is deferred because this node cannot currently support it reliably; it is excluded from `atom test all` and the connected Skill list. Local CPU video composition remains available through `scene-render` and `image-to-motion`. Use `atom skill list` to see available Skills.
 
-`scene-compose` turns newsletter text into an editable source-linked storyboard. First run `style-preview` and choose one of two versioned profiles, `cinematic-editorial` or `data-newsroom`; fonts, palette, safe areas, type scale, and motion limits are bundled with each project. `scene-assets` can generate still images only for scenes explicitly marked `generated_image`. It uses the Windows image endpoint and never requests GPU video. Review `asset-review.html`, mark the images approved, then recompose. Sixteen reusable composition effects run on the Mac CPU. `scene-render` creates a silent 1080 × 1920, 30 fps MP4. `audio-mix` adds a supplied voice recording and optional user-owned music. `scene-review` checks exact source strings, numeric-token presence, profile hashes, assets, and timing, then writes screenshots and a review report. Those checks do not establish semantic support or aesthetic quality; a person still reviews the images, story, narration, and sound. See [Create a LinkedIn video from a newsletter](docs/newsletter-video-workflow.md) for the workflow.
+`scene-compose` turns newsletter text into an editable source-linked storyboard. First run `style-preview` and choose a versioned profile. `cinematic-editorial` and `data-newsroom` suit standard projects. `cinematic-premium-v2` requires portrait editorial assets, varied layouts, and a passing premium quality report. Fonts, palette, safe areas, type scale, and motion limits are bundled with each project. `scene-assets` generates still images only for scenes explicitly marked `generated_image`. It uses the Windows image endpoint and never requests GPU video. Review `asset-review.html`, mark the images approved, then recompose. The legacy styles use the local Canvas renderer. `cinematic-premium-v2` uses React components rendered by Remotion, so its final video and review stills do not depend on Python Playwright. `scene-render` creates a silent 1080 × 1920, 30 fps MP4 and rejects a premium project when the quality report fails. `audio-mix` adds a supplied voice recording and optional user-owned music. `scene-review` checks source strings, numeric tokens, profile hashes, assets, timing, and premium policy. Inspect the images, story, narration, and sound before distribution. See [Create a LinkedIn video from a newsletter](docs/newsletter-video-workflow.md) for the workflow.
 
 `script-to-captions`, `linkedin-render-plan`, `audio-inspect`, and `video-validate` run on the Mac. `script-to-captions` reads a JSON object with a `cues` array. Each cue has `start_seconds`, `end_seconds`, and `text`. `linkedin-render-plan` reads a `scenes` array. Each scene has `video` and `duration_seconds`. It writes a 1080 × 1920 plan at 30 fps with safe areas. `image-to-motion`, `audio-inspect`, `video-validate`, and `scene-render` require FFmpeg. Install it with `brew install ffmpeg`.
 
-## Create a LinkedIn video from a newsletter
+## Factory runs
 
-Install the local render runtime once on the Mac:
+Use `atom factory` for the normal newsletter-to-video workflow. It reads the Media Factory definition bundled with Atom, creates a local Run, records Artifacts and evidence, invokes the required Atom Skills in process, and pauses for asset and release approval. `atom skill` remains the interface for running or diagnosing one Skill at a time.
+
+Check the local definitions and environment:
+
+```bash
+atom factory doctor
+```
+
+Run the Line with a newsletter, a brand profile, and one production profile. `cinematic-premium-v2` selects the premium visual rules; it is not a separate Line.
+
+```bash
+atom factory run media/newsletter-to-video \
+  --newsletter newsletter.md \
+  --brand-profile brand.json \
+  --profile cinematic-premium-v2
+```
+
+The Factory generates narration from the approved script by default. Pass `--voice narration.wav` to replace it with a reviewed recording; pass `--music music.wav` to add licensed music below the narration. Atom mixes the audio, transcribes the final voice track into timed subtitles, validates the result, packages the delivery files, and pauses for release approval.
+
+The command prints a Run ID. Inspect it, approve reviewed assets, resume, then approve the final release and resume again:
+
+```bash
+atom factory status RUN_ID
+atom factory approve-assets RUN_ID
+atom factory resume RUN_ID
+atom factory approve-release RUN_ID
+atom factory resume RUN_ID
+```
+
+Each Run is stored locally with its `run.json`, Stage attempts, Artifact instances, quality evidence, project workspace, and delivery package. Use `atom factory list` to inspect the available Factory Lines. Run `atom factory doctor` before a production Run to verify the definition, required Skills, renderer prerequisites, and text connection.
+
+The Factory model has five levels. `factories/media/factory.yaml` defines the Media Factory. `factories/media/lines/newsletter-to-video.yaml` defines its Line and lists the active Stages. Each Stage in `factories/media/stages/` declares inputs, outputs, dependencies, Factory Skills, and optional approval gates. The shared Artifact contracts live in `artifacts/`, and the shared Factory Skill contracts live in `skills/`. `factory_bindings/atom-local/newsletter-to-video.json` maps every Factory Skill to its Atom Skill implementation. `factory_runtime/` resolves the Stage graph and records the Run. It does not define a second workflow or launch a second CLI process.
+
+## Create a LinkedIn video with individual Skills
+
+The commands below are the manual or diagnostic route. Use them when you need to inspect, repair, or rerun one Skill; use `atom factory run` for the complete standard workflow.
+
+Install the local legacy renderer only when you use a non-premium style:
 
 ```bash
 brew install ffmpeg
@@ -61,12 +100,13 @@ python3 -m venv "$HOME/.atom-media"
 "$HOME/.atom-media/bin/python" -m playwright install chromium
 ```
 
-Put the virtual environment first in `PATH` when running `atom` so the CLI can use its Playwright package. Create and review both style boards before choosing a profile:
+Premium v2 installs its renderer under `remotion/` with `npm ci`. Put the virtual environment first in `PATH` only when you use the legacy renderer. Create and review the style boards before choosing a profile:
 
 ```bash
 PATH="$HOME/.atom-media/bin:$PATH" atom skill style-preview --output-dir style-preview
 open style-preview/cinematic-editorial/contact-sheet.png
 open style-preview/data-newsroom/contact-sheet.png
+open style-preview/cinematic-premium-v2/contact-sheet.png
 PATH="$HOME/.atom-media/bin:$PATH" atom skill scene-compose --newsletter newsletter.md --source-url https://example.com/newsletter --duration 45 --style cinematic-editorial --output-dir linkedin-project
 ```
 
@@ -84,7 +124,31 @@ PATH="$HOME/.atom-media/bin:$PATH" atom skill scene-review --input-dir linkedin-
 PATH="$HOME/.atom-media/bin:$PATH" atom skill video-validate --input final.mp4
 ```
 
-Newsletter drafting and still-image generation need a connected Atom server. Local style previews, storyboard edits, effects, rendering, audio mix, and review run on the Mac CPU. Voiceover and music are supplied by the user; the client does not bundle TTS voices or music. `scene-review` marks deterministic source checks separately from human aesthetic review.
+### Use the premium v2 standard
+
+Premium v2 creates a video only when the project contains approved portrait assets and a varied set of layouts. Create the project, generate the required assets, inspect each image, and approve the selected set before recomposing:
+
+```bash
+PATH="$HOME/.atom-media/bin:$PATH" atom skill scene-compose --newsletter newsletter.md --style cinematic-premium-v2 --output-dir premium-project
+PATH="$HOME/.atom-media/bin:$PATH" atom skill scene-assets --input-dir premium-project --generate-missing
+open premium-project/asset-review.html
+PATH="$HOME/.atom-media/bin:$PATH" atom skill scene-assets --input-dir premium-project --mark-reviewed
+PATH="$HOME/.atom-media/bin:$PATH" atom skill scene-compose --storyboard premium-project/storyboard.json --style cinematic-premium-v2 --output-dir premium-project
+PATH="$HOME/.atom-media/bin:$PATH" atom skill scene-effects --input-dir premium-project --recipe premium-v2
+PATH="$HOME/.atom-media/bin:$PATH" atom skill scene-review --input-dir premium-project
+PATH="$HOME/.atom-media/bin:$PATH" atom skill scene-render --input-dir premium-project --output premium-video.mp4
+```
+
+Premium v2 generates assets at 1024 × 1536 pixels or larger. Do not approve an image with cropped subjects, unreadable visual intent, logos, or invented text. `scene-review` writes `review/premium-quality.json`. `scene-render` rejects the project if that report finds missing approved assets, too few layouts, repeated transitions, or a generic quote-card fallback.
+
+Install the premium renderer once before the first premium render:
+
+```bash
+cd remotion
+npm ci
+```
+
+Newsletter drafting and still-image generation need a connected Atom server. Local style previews, storyboard edits, effects, rendering, narration, transcription, audio mix, and review run on the Mac CPU. Install the pinned Kokoro and faster-whisper models with `atom voice install`; check readiness with `atom voice status`. `voice-generate` defaults to English; use `--language es` for Spanish. Pass `--voice` to a Factory Run to use a reviewed recording instead, and pass `--music` for licensed music. `scene-review` marks deterministic source checks separately from human aesthetic review.
 
 ## Requirements
 
