@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import Mock, patch
 
 import atom_client
 
@@ -18,6 +19,29 @@ class FactoryCliTests(unittest.TestCase):
         self.assertIsNotNone(runner.skill_registry)
         assert runner.skill_registry is not None
         self.assertIn("scene-compose", runner.skill_registry.names)
+
+    def test_factory_doctor_checks_selected_renderer_and_all_bound_skills(self) -> None:
+        runner = atom_client.factory_runner()
+        local = {name: {"status": "ready"} for name in runner.skill_registry.names}
+        render_requirements = {
+            "legacy_canvas": {"playwright": True, "chromium": True, "ffmpeg": True, "ffprobe": True},
+            "premium_remotion": {"node": True, "remotion": False, "chromium": True, "ffmpeg": True, "ffprobe": True},
+        }
+        local["scene-render"] = {"status": "ready", "requirements": render_requirements}
+        local["scene-review"] = {"status": "ready", "requirements": render_requirements}
+        client = Mock()
+        client.require.return_value = {"capabilities": {"image": "ready"}}
+        with patch("atom_client.local_skills_status", return_value=local), patch("atom_client.client_for", return_value=client):
+            standard = atom_client.factory_doctor("cinematic-editorial")
+            premium = atom_client.factory_doctor("cinematic-premium-v2")
+        self.assertEqual("passed", standard["result"])
+        self.assertEqual("blocked", premium["result"])
+        self.assertTrue(standard["skills"]["audio-transcribe"])
+        self.assertTrue(standard["skills"]["audio-evaluate"])
+
+    def test_all_cli_profiles_have_a_factory_binding(self) -> None:
+        runner = atom_client.factory_runner()
+        self.assertEqual(set(atom_client.available_profiles()), set(runner.binding.profiles))
 
     def test_list_and_doctor_use_the_definitions_shipped_with_atom(self) -> None:
         with TemporaryDirectory() as temporary:

@@ -1,5 +1,5 @@
 id: newsletter-to-video
-version: 1.0.0
+version: 2.0.0
 inputs:
   - newsletter
   - brand-profile

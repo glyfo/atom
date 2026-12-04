@@ -58,7 +58,7 @@ DEFAULT_PORT = 9077
 DEFAULT_RUNTIME = "llama.cpp"
 DEFAULT_MODEL = "lfm3-1.7b"
 CLIENT_PACKAGE = "atom-cli"
-CLIENT_VERSION = "0.5.35"
+CLIENT_VERSION = "0.5.36"
 MIN_SERVER_VERSION = "0.4.24"
 READY_TIMEOUT_SECONDS = 7200
 MEDIA_RESPONSE_LIMIT = 96 * 1024 * 1024
@@ -240,24 +240,47 @@ def factory_runner(factory_id: str = "media", line_id: str = "newsletter-to-vide
     )
 
 
-def factory_doctor() -> dict[str, Any]:
+def factory_doctor(profile_id: Optional[str] = None) -> dict[str, Any]:
     runner = factory_runner()
     local = local_skills_status()
-    required = ("scene-compose", "scene-effects", "scene-review", "scene-render", "audio-mix", "video-validate", "video-package", "script-to-captions")
-    skills = {name: local.get(name, {}).get("status") == "ready" for name in required}
+    commands = sorted({command for stage in runner.binding.stages.values() for command in stage.commands})
+    remote_capabilities: dict[str, Any] = {}
     try:
-        client_for(None)
+        client = client_for(None)
+        status = client.require("GET", "/status")
+        raw = status.get("capabilities", {})
+        remote_capabilities = raw if isinstance(raw, dict) else {}
         text_connected, text_error = True, None
     except (AtomClientError, AtomSkillRegistryError) as error:
         text_connected, text_error = False, str(error)
-    skills["scene-assets"] = text_connected
-    result = "passed" if all(skills.values()) and text_connected else "blocked"
+    renderer_requirements = local.get("scene-render", {}).get("requirements", {})
+    profiles: dict[str, bool] = {}
+    for name in runner.binding.profiles:
+        selected = runner.binding.profile(name)
+        requirement_key = "premium_remotion" if selected.renderer == "scene-render" else "legacy_canvas"
+        requirements = renderer_requirements.get(requirement_key, {}) if isinstance(renderer_requirements, dict) else {}
+        profiles[name] = bool(requirements) and all(value is True for value in requirements.values())
+    skills: dict[str, bool] = {}
+    for name in commands:
+        if name == "scene-compose":
+            skills[name] = text_connected
+        elif name == "scene-assets":
+            skills[name] = "scene-assets" in (runner.skill_registry.names if runner.skill_registry else ()) and remote_capabilities.get("image") == "ready"
+        elif name in {"scene-render", "scene-review"}:
+            skills[name] = profiles.get(profile_id, False) if profile_id else any(profiles.values())
+        else:
+            skills[name] = name in (runner.skill_registry.names if runner.skill_registry else ()) and local.get(name, {}).get("status") == "ready"
+    selected_profiles_ready = profiles.get(profile_id, False) if profile_id else any(profiles.values())
+    result = "passed" if all(skills.values()) and text_connected and selected_profiles_ready else "blocked"
     return {
         "result": result,
         "factory_root": str(factory_root()),
         "runs_root": str(client_home() / "factory-runs"),
         "line": {"id": runner.line.id, "version": runner.line.version},
         "skills": skills,
+        "profiles": profiles,
+        "selected_profile": profile_id,
+        "image_service": {"ready": remote_capabilities.get("image") == "ready"},
         "text_service": {"connected": text_connected, "error": text_error},
     }
 
@@ -550,7 +573,11 @@ def local_utility_skill_status() -> dict[str, Any]:
         "linkedin-render-plan": {"status": "ready", "location": "mac"},
         "audio-inspect": {"status": "ready" if ffprobe_ready else "blocked", "location": "mac", "requirements": {"ffprobe": ffprobe_ready}},
         "audio-mix": {"status": "ready" if ffprobe_ready and ffmpeg_ready else "blocked", "location": "mac-cpu", "requirements": {"ffmpeg": ffmpeg_ready, "ffprobe": ffprobe_ready}},
+        "audio-evaluate": {"status": "ready" if ffprobe_ready and ffmpeg_ready else "blocked", "location": "mac-cpu", "requirements": {"ffmpeg": ffmpeg_ready, "ffprobe": ffprobe_ready}},
         "video-validate": {"status": "ready" if ffprobe_ready and ffmpeg_ready else "blocked", "location": "mac-cpu", "requirements": {"ffmpeg": ffmpeg_ready, "ffprobe": ffprobe_ready}},
+        "captions-verify": {"status": "ready" if ffprobe_ready and ffmpeg_ready else "blocked", "location": "mac-cpu", "requirements": {"ffmpeg": ffmpeg_ready, "ffprobe": ffprobe_ready}},
+        "thumbnail-generate": {"status": "ready" if ffprobe_ready and ffmpeg_ready else "blocked", "location": "mac-cpu", "requirements": {"ffmpeg": ffmpeg_ready, "ffprobe": ffprobe_ready}},
+        "release-record": {"status": "ready", "location": "mac"},
     }
 
 
@@ -1384,7 +1411,8 @@ def main(argv: Optional[list[str]] = None) -> int:
     skills_sub.add_parser("list", help="Show Skills and where they run")
     factory = sub.add_parser("factory", help="Run an AI Factory Line through Atom Skills")
     factory_sub = factory.add_subparsers(dest="factory_command", required=True)
-    factory_sub.add_parser("doctor", help="Validate the associated Factory and Atom Skills")
+    factory_doctor_parser = factory_sub.add_parser("doctor", help="Validate the associated Factory, Skills, and selected renderer")
+    factory_doctor_parser.add_argument("--profile", choices=tuple(available_profiles()), help="Check prerequisites for one production profile")
     factory_sub.add_parser("list", help="List Lines available in the associated Factory")
     factory_run = factory_sub.add_parser("run", help="Create and execute a local Factory Run")
     factory_run.add_argument("factory", help="Factory id from factories/<factory>/factory.yaml")
@@ -1580,7 +1608,7 @@ def main(argv: Optional[list[str]] = None) -> int:
                 output = voice_models_status(client_home())
         elif args.command == "factory":
             if args.factory_command == "doctor":
-                output = factory_doctor()
+                output = factory_doctor(args.profile)
             elif args.factory_command == "list":
                 definitions = DefinitionRepository(factory_root())
                 output = {
@@ -1601,10 +1629,14 @@ def main(argv: Optional[list[str]] = None) -> int:
             else:
                 runner = factory_runner(args.factory, args.line) if args.factory_command == "run" else factory_runner()
                 if args.factory_command == "run":
-                    doctor = factory_doctor()
+                    doctor = factory_doctor(args.profile)
                     if doctor["result"] != "passed":
                         text_error = doctor["text_service"]["error"]
-                        raise AtomClientError(f"Factory doctor is blocked. Connect Atom text before a Run: {text_error or 'check atom factory doctor'}")
+                        if not doctor["image_service"]["ready"]:
+                            raise AtomClientError("Factory is blocked: the connected Atom server does not report image generation ready. Check `atom status` on the node and `atom status --details` on this Mac.")
+                        if not doctor["profiles"].get(args.profile, False):
+                            raise AtomClientError(f"Factory is blocked: renderer requirements for '{args.profile}' are missing. Run `atom factory doctor --profile {args.profile}` for details.")
+                        raise AtomClientError(f"Factory is blocked. Connect Atom text before a Run: {text_error or 'check atom factory doctor'}")
                     profile_path = Path(__file__).resolve().parent / "style_profiles" / f"{args.profile}.json"
                     inputs = {"newsletter": args.newsletter, "brand-profile": args.brand_profile, "production-profile": profile_path}
                     if args.voice is not None:

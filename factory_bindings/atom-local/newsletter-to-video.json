@@ -1,8 +1,18 @@
 {
   "factory": "media",
   "line": "newsletter-to-video",
-  "line_version": "1.0.0",
+  "line_version": "2.0.0",
   "profiles": {
+    "cinematic-editorial": {
+      "style": "cinematic-editorial",
+      "effects_recipe": "premium-newsletter",
+      "renderer": "canvas"
+    },
+    "data-newsroom": {
+      "style": "data-newsroom",
+      "effects_recipe": "data-story",
+      "renderer": "canvas"
+    },
     "cinematic-premium-v2": {
       "style": "cinematic-premium-v2",
       "effects_recipe": "premium-v2",

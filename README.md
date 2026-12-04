@@ -59,7 +59,7 @@ Use `atom factory` for the normal newsletter-to-video workflow. It reads the Med
 Check the local definitions and environment:
 
 ```bash
-atom factory doctor
+atom factory doctor --profile cinematic-premium-v2
 ```
 
 Run the Line with a newsletter, a brand profile, and one production profile. `cinematic-premium-v2` selects the premium visual rules; it is not a separate Line.
@@ -71,9 +71,9 @@ atom factory run media/newsletter-to-video \
   --profile cinematic-premium-v2
 ```
 
-The Factory generates narration from the approved script by default. Pass `--voice narration.wav` to replace it with a reviewed recording; pass `--music music.wav` to add licensed music below the narration. Atom mixes the audio, transcribes the final voice track into timed subtitles, validates the result, packages the delivery files, and pauses for release approval.
+The Factory generates narration from the approved script by default. Pass `--voice narration.wav` to use a reviewed recording; pass `--music music.wav` to add licensed music below the narration. Atom mixes the audio, transcribes the final voice track, and validates the video, audio, and captions. The Run pauses for release approval. After approval, Atom creates the delivery package.
 
-The command prints a Run ID. Inspect it, approve reviewed assets, resume, then approve the final release and resume again:
+The command prints a Run ID. Review the generated assets before you approve them. After you resume the Run, review the final video, audio, captions, and thumbnail. Approve the release only after that review. Atom creates the delivery package after approval.
 
 ```bash
 atom factory status RUN_ID
@@ -83,7 +83,7 @@ atom factory approve-release RUN_ID
 atom factory resume RUN_ID
 ```
 
-Each Run is stored locally with its `run.json`, Stage attempts, Artifact instances, quality evidence, project workspace, and delivery package. Use `atom factory list` to inspect the available Factory Lines. Run `atom factory doctor` before a production Run to verify the definition, required Skills, renderer prerequisites, and text connection.
+Each Run is stored locally with its `run.json`, Stage attempts, Artifact instances, quality evidence, project workspace, and, after release approval, the delivery package. Use `atom factory list` to inspect the available Factory Lines. Run `atom factory doctor --profile PROFILE` before production to check the definition, required Skills, selected renderer, and connected text and image services.
 
 The Factory model has five levels. `factories/media/factory.yaml` defines the Media Factory. `factories/media/lines/newsletter-to-video.yaml` defines its Line and lists the active Stages. Each Stage in `factories/media/stages/` declares inputs, outputs, dependencies, Factory Skills, and optional approval gates. The shared Artifact contracts live in `artifacts/`, and the shared Factory Skill contracts live in `skills/`. `factory_bindings/atom-local/newsletter-to-video.json` maps every Factory Skill to its Atom Skill implementation. `factory_runtime/` resolves the Stage graph and records the Run. It does not define a second workflow or launch a second CLI process.
 
@@ -193,7 +193,7 @@ For a new client, replace `brew upgrade` with `brew install glyfo/atom/atom`.
 
 Enter the Windows IP and pairing code from `atom start`. `atom connect` verifies the network connection and authorization.
 
-The current release tags are `cli-v0.5.34` and `server-v0.4.24`. The Mac client and Windows server have separate version numbers and release tags. Run `atom --version` on each machine to see the installed package version. Updating the Homebrew client does not update the Windows server.
+The current release tags are `cli-v0.5.36` and `server-v0.4.24`. The Mac client and Windows server have separate version numbers and release tags. Run `atom --version` on each machine to see the installed package version. Updating the Homebrew client does not update the Windows server.
 
 ## Test Skills
 

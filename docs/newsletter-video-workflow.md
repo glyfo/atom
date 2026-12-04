@@ -9,7 +9,7 @@ Use `atom factory` for a complete, traceable production Run. It reads the `media
 Check the local definition and the environment:
 
 ```bash
-atom factory doctor
+atom factory doctor --profile cinematic-premium-v2
 ```
 
 Start a premium Run:
@@ -20,6 +20,8 @@ atom factory run media/newsletter-to-video \
   --brand-profile brand.json \
   --profile cinematic-premium-v2
 ```
+
+Review the generated assets before approving them. Then resume the Run. Review the final video, audio, captions, and thumbnail before you approve the release. Atom creates the delivery package after approval.
 
 Use the returned Run ID to inspect and advance the work:
 

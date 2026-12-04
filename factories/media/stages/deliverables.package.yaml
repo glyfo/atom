@@ -1,6 +1,6 @@
 id: deliverables.package
 version: 1.0.0
-objective: Assemble reviewed video deliverables into one local package.
+objective: Request operator approval after the final video, audio, captions, and thumbnail pass checks; package only after approval.
 inputs:
   - video
   - thumbnail
@@ -20,6 +20,9 @@ depends_on:
   - video.validate
   - audio.evaluate
   - captions.verify
+gate:
+  kind: human-approval
+  evidence: release-approval
 acceptance:
   - package-completeness
   - release-evidence-recorded

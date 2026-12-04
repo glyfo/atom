@@ -88,17 +88,30 @@ def make_runner(root: Path) -> LocalRunner:
     return LocalRunner(definitions, line, binding, store, ArtifactRegistry(store, definitions=definitions), FakeAtom())  # type: ignore[arg-type]
 
 
-def write_inputs(root: Path) -> dict[str, Path]:
+def write_inputs(root: Path, profile_id: str = "cinematic-premium-v2") -> dict[str, Path]:
     newsletter = root / "newsletter.md"
     brand = root / "brand.json"
     profile = root / "profile.json"
     newsletter.write_text("A newsletter source", encoding="utf-8")
     brand.write_text('{"colors": {}, "typography": {}, "tone": "clear"}\n', encoding="utf-8")
-    profile.write_text('{"id": "cinematic-premium-v2", "quality_level": "premium", "visual_style": "cinematic", "quality_policy": {}}\n', encoding="utf-8")
+    profile.write_text(json.dumps({
+        "schema": "atom.media-style/v1", "style_id": profile_id, "version": 2,
+        "canvas": {}, "palette": {}, "fonts": {},
+    }) + "\n", encoding="utf-8")
     return {"newsletter": newsletter, "brand-profile": brand, "production-profile": profile}
 
 
 class LocalRunnerTests(unittest.TestCase):
+    def test_factory_accepts_each_shipped_production_profile(self) -> None:
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            runner = make_runner(root)
+            for profile_id in runner.binding.profiles:
+                inputs = write_inputs(root, profile_id)
+                inputs["production-profile"] = ROOT / "style_profiles" / f"{profile_id}.json"
+                run = runner.start(inputs=inputs)
+                self.assertEqual("awaiting_asset_approval", run.status)
+
     def test_runner_pauses_for_asset_then_release_approval(self) -> None:
         with TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -110,7 +123,7 @@ class LocalRunnerTests(unittest.TestCase):
             runner.approve_assets(run.id)
             run = runner.resume(run.id)
             self.assertEqual("awaiting_release_approval", run.status)
-            self.assertEqual("release.approve", runner.status(run.id)["next_stage"])
+            self.assertEqual("deliverables.package", runner.status(run.id)["next_stage"])
 
             runner.approve_release(run.id)
             run = runner.resume(run.id)
@@ -213,7 +226,7 @@ class ArtifactContractTests(unittest.TestCase):
         store = RunStore(root / "runs")
         definitions = DefinitionRepository(ROOT)
         registry = ArtifactRegistry(store, definitions=definitions)
-        run = store.create(Run.create("media", "newsletter-to-video", "1.0.0"))
+        run = store.create(Run.create("media", "newsletter-to-video", "2.0.0"))
         return registry, run
 
     def test_registry_rejects_json_that_misses_declared_fields(self) -> None:
