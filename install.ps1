@@ -3,7 +3,7 @@
 # Copyright 2026 GLYFO LABS LLC
 [CmdletBinding()]
 param(
-    [string]$Version = "server-v0.4.29",
+    [string]$Version = "server-v0.4.30",
     [string]$Repository = "https://raw.githubusercontent.com/glyfo/atom"
 )
 
@@ -200,6 +200,23 @@ if (-not (Test-Path $producerModule) -or $installedLockHash -ne $desiredLockHash
     & (Join-Path (Split-Path $nodeExe) "npm.cmd") ci --prefix $hyperframesRoot --no-audit --no-fund *> $npmLog
     if ($LASTEXITCODE -ne 0) { throw "HyperFrames dependencies failed to install. See logs/hyperframes-install.log." }
     Set-Content -Path $installedLock -Value $desiredLockHash -Encoding Ascii
+}
+
+# HyperFrames 0.10.15 requests ANGLE/D3D11 on Windows but does not expose a
+# configuration hook for selecting the high-performance adapter. Add Chromium's
+# supported Windows switch to its pinned GPU argument list. Fail closed if the
+# pinned upstream implementation changes, so the installer cannot silently claim
+# RTX selection without applying it.
+$hyperframesBrowserManager = Join-Path $hyperframesRoot "node_modules\@hyperframes\engine\dist\services\browserManager.js"
+if (-not (Test-Path $hyperframesBrowserManager)) { throw "The pinned HyperFrames browser manager was not found." }
+$browserManagerSource = [IO.File]::ReadAllText($hyperframesBrowserManager)
+$defaultWindowsGpuArgs = 'return ["--use-gl=angle", "--use-angle=d3d11", "--enable-gpu-rasterization"];'
+$highPerformanceWindowsGpuArgs = 'return ["--use-gl=angle", "--use-angle=d3d11", "--force_high_performance_gpu", "--enable-gpu-rasterization"];'
+if ($browserManagerSource.Contains($defaultWindowsGpuArgs)) {
+    $browserManagerSource = $browserManagerSource.Replace($defaultWindowsGpuArgs, $highPerformanceWindowsGpuArgs)
+    [IO.File]::WriteAllText($hyperframesBrowserManager, $browserManagerSource, [Text.UTF8Encoding]::new($false))
+} elseif (-not $browserManagerSource.Contains($highPerformanceWindowsGpuArgs)) {
+    throw "HyperFrames browser GPU arguments changed; refusing to start without the high-performance GPU selector."
 }
 & (Join-Path (Split-Path $nodeExe) "npx.cmd") --prefix $hyperframesRoot --no-install hyperframes browser ensure *> $npmLog
 if ($LASTEXITCODE -ne 0) { throw "HyperFrames Chromium setup failed. See logs/hyperframes-install.log." }

@@ -34,7 +34,7 @@ from typing import Any
 from server_hyperframes import HyperFramesServiceError, HyperFramesServiceManager, stop_hyperframes_processes
 
 SERVER_PACKAGE = "atom-server"
-SERVER_VERSION = "0.4.29"
+SERVER_VERSION = "0.4.30"
 MAX_BODY = 32 * 1024 * 1024
 MAX_SKILL_BODY = 96 * 1024 * 1024
 MAX_MEDIA_RESPONSE = 96 * 1024 * 1024
