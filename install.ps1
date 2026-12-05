@@ -36,21 +36,69 @@ function Clear-StaleAtomServerRecord {
     param([string]$TargetWorkspace)
 
     $statePath = Join-Path $TargetWorkspace "state.json"
-    if (-not (Test-Path $statePath)) { return $true }
-
+    $hyperframesPath = Join-Path $TargetWorkspace "hyperframes-processes.json"
+    $staleState = $false
+    $liveServer = $false
+    $state = $null
     try {
-        $state = Get-Content -Raw -Path $statePath | ConvertFrom-Json
-        if (-not $state.server) { return $true }
-        $processId = 0
-        if (-not [int]::TryParse([string]$state.server.pid, [ref]$processId) -or $processId -le 0) { return $false }
-        if (Get-Process -Id $processId -ErrorAction SilentlyContinue) { return $false }
-
-        $state.server = $null
-        $state | ConvertTo-Json -Depth 10 | Set-Content -Path $statePath -Encoding utf8
-        return $true
+        if (Test-Path $statePath) {
+            $state = Get-Content -Raw -Path $statePath | ConvertFrom-Json
+            if ($state.server) {
+                $processId = 0
+                if (-not [int]::TryParse([string]$state.server.pid, [ref]$processId) -or $processId -le 0) { return $false }
+                $process = Get-Process -Id $processId -ErrorAction SilentlyContinue
+                $identity = if ($process) { Get-CimInstance Win32_Process -Filter "ProcessId = $processId" -ErrorAction SilentlyContinue } else { $null }
+                $marker = [string]$state.server.marker
+                if (-not $process -or ($marker -and $identity.CommandLine -and $identity.CommandLine.IndexOf($marker, [StringComparison]::OrdinalIgnoreCase) -lt 0)) {
+                    $state.server = $null
+                    $staleState = $true
+                } else {
+                    $liveServer = $true
+                }
+            }
+        }
     } catch {
         return $false
     }
+
+    $processRecords = $null
+    $staleProcesses = $false
+    if (Test-Path $hyperframesPath) {
+        try {
+            $processRecords = Get-Content -Raw -Path $hyperframesPath | ConvertFrom-Json
+            foreach ($provider in @($processRecords.PSObject.Properties.Name)) {
+                $record = $processRecords.$provider
+                $processId = 0
+                if (-not [int]::TryParse([string]$record.pid, [ref]$processId) -or $processId -le 0) { return $false }
+                $process = Get-Process -Id $processId -ErrorAction SilentlyContinue
+                $identity = if ($process) { Get-CimInstance Win32_Process -Filter "ProcessId = $processId" -ErrorAction SilentlyContinue } else { $null }
+                $marker = [string]$record.marker
+                if (-not $process -or ($marker -and $identity.CommandLine -and $identity.CommandLine.IndexOf($marker, [StringComparison]::OrdinalIgnoreCase) -lt 0)) {
+                    $processRecords.PSObject.Properties.Remove($provider)
+                    $staleProcesses = $true
+                }
+            }
+        } catch {
+            return $false
+        }
+    }
+
+    if ($staleState) {
+        $stateTemp = "$statePath.tmp"
+        $json = $state | ConvertTo-Json -Depth 10
+        [IO.File]::WriteAllText($stateTemp, $json, [System.Text.UTF8Encoding]::new($false))
+        Move-Item -Path $stateTemp -Destination $statePath -Force
+    }
+    if ($staleProcesses) {
+        $recordsTemp = "$hyperframesPath.tmp"
+        $json = $processRecords | ConvertTo-Json -Depth 10
+        [IO.File]::WriteAllText($recordsTemp, $json, [System.Text.UTF8Encoding]::new($false))
+        Move-Item -Path $recordsTemp -Destination $hyperframesPath -Force
+    }
+
+    # Retry the old stop command after clearing only records proven stale.
+    # A live server with no stale records still needs manual intervention.
+    return (-not $liveServer) -or $staleState -or $staleProcesses
 }
 
 function Stop-AtomServices {
@@ -59,8 +107,8 @@ function Stop-AtomServices {
     $null = & $Launcher stop 2>&1
     if ($LASTEXITCODE -eq 0) { return $true }
 
-    # Older Atom versions cannot discard a state record whose PID no longer exists.
-    # Clear only that proven-stale record, then let the existing launcher finish normally.
+    # Older Atom versions can mistake stale Windows PIDs for live processes.
+    # Clear only records confirmed dead or associated with a different command line.
     if (-not (Clear-StaleAtomServerRecord $TargetWorkspace)) { return $false }
     $null = & $Launcher stop 2>&1
     return $LASTEXITCODE -eq 0
