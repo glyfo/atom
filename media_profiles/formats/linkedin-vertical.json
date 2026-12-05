@@ -1,0 +1,14 @@
+{
+  "id": "linkedin-vertical",
+  "version": "1.0.0",
+  "description": "Vertical LinkedIn video with protected caption and title areas.",
+  "canvas": {"width": 1080, "height": 1920, "fps": 30},
+  "safe_area": {"left": 72, "right": 72, "top": 128, "bottom": 224},
+  "screen_text": {
+    "max_characters": 56,
+    "max_words": 9,
+    "max_lines": 4,
+    "instruction": "For portrait 1080x1920, use one short on-screen thought per scene. Keep it within the character and word limits; narration carries supporting detail. Preserve exact source meaning and figures."
+  },
+  "export": {"container": "mp4", "video_codec": "h264", "pixel_format": "yuv420p"}
+}

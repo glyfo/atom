@@ -1,28 +1,35 @@
 id: newsletter-to-video
-version: 2.0.0
+version: 3.3.0
+target_duration_seconds: 35
 inputs:
   - newsletter
   - brand-profile
-  - production-profile
+  - composition-profile
+  - format-profile
+  - quality-profile
 outputs:
   - video
   - thumbnail
   - subtitles
   - video-package
 stages:
+  - profile.resolve
   - content.extract
   - video.blueprint.design
   - voice.generate
   - assets.produce
   - assets.review
   - timeline.compose
+  - motion.design
   - quality.evaluate
   - video.render
+  - motion.evaluate
   - audio.mix
   - audio.evaluate
   - thumbnail.generate
   - subtitles.generate
   - captions.verify
   - video.validate
+  - video.review
   - deliverables.package
   - release.approve

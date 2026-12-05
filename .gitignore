@@ -10,5 +10,6 @@ atom-skills-test/
 newsletter-video/
 atom-output/
 **/node_modules/
-remotion/.atom-renders/
-remotion/public/assets/
+hyperframes/.atom-renders/
+hyperframes/renders/
+hyperframes/public/assets/

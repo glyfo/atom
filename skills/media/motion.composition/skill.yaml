@@ -1,0 +1,6 @@
+id: motion.composition
+version: 1.0.0
+description: Compose reusable safe-area, grid, and spatial layout rules for motion elements.
+implementation:
+  type: executable
+  entrypoint: atom skill motion-composition

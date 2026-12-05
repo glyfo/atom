@@ -1,10 +1,9 @@
 id: video.blueprint.design
 version: 1.0.0
-objective: Create the narrative and video blueprint for one newsletter and production profile.
+objective: Create the narrative and video blueprint for a newsletter using resolved brand and media inputs.
 inputs:
   - content-brief
-  - brand-profile
-  - production-profile
+  - resolved-media-profile
 outputs:
   - narrative
   - video-blueprint
@@ -15,6 +14,7 @@ skills:
   - visual.storytelling
   - brand.composition
 depends_on:
+  - profile.resolve
   - content.extract
 acceptance:
   - schema-valid

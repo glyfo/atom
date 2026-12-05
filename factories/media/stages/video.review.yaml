@@ -1,0 +1,19 @@
+id: video.review
+version: 1.0.0
+objective: Review the exact final MP4 and record visual evidence before packaging.
+inputs:
+  - video
+  - timeline
+  - motion-report
+  - resolved-media-profile
+outputs:
+  - quality-report
+execution:
+  mode: guided
+skills:
+  - quality.evaluate
+depends_on:
+  - video.validate
+acceptance:
+  - final-video-sampled
+  - final-video-review-passed

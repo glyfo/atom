@@ -1,0 +1,6 @@
+id: motion.scene
+version: 1.0.0
+description: Define composable scene roles and persistent visual elements across the full motion composition.
+implementation:
+  type: executable
+  entrypoint: atom skill motion-scene

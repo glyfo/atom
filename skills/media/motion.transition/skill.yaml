@@ -1,0 +1,6 @@
+id: motion.transition
+version: 1.0.0
+description: Compose deterministic scene-boundary transitions that preserve visual anchors and story direction.
+implementation:
+  type: executable
+  entrypoint: atom skill motion-transition

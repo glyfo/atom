@@ -93,6 +93,50 @@ class AtomTestCase(unittest.TestCase):
         self.assertNotIn("Authentication:", message)
         self.assertNotIn("Glyfo", message)
 
+    def test_remote_skill_catalog_reports_server_execution_locations(self):
+        status, body = self.request("GET", "/skills")
+        self.assertEqual(status, 200)
+        catalog = {item["id"]: item for item in body["skills"]}
+        self.assertEqual(catalog["image.generate"]["location"], "windows-gpu")
+        self.assertEqual(catalog["motion.typography"]["location"], "windows-cpu")
+        self.assertEqual(catalog["motion.image"]["location"], "windows-gpu")
+
+    def test_capabilities_advertise_remote_skill_and_gpu_diagnostics(self):
+        status, body = self.request("GET", "/capabilities")
+        self.assertEqual(status, 200)
+        endpoints = body["endpoints"]
+        self.assertEqual(endpoints["skills"], "GET /skills")
+        self.assertEqual(endpoints["skill_execution"], "POST /skills/run")
+        self.assertEqual(endpoints["gpu_graphics_status"], "GET /graphics/status")
+        self.assertEqual(body["remote_skills"]["execution_host"], "atom-server")
+
+    def test_remote_motion_timeline_skill_runs_on_server(self):
+        project = {"title": "Test", "fps": 30, "target_duration_seconds": 1, "scenes": [{"id": "s1", "duration_seconds": 1, "headline": "A clear title", "kind": "opening", "layout": "hero-image"}]}
+        status, body = self.request("POST", "/skills/run", json.dumps({"skill": "motion.typography", "input": {"project": project, "config": {}}}))
+        self.assertEqual(status, 200)
+        self.assertEqual(body["execution"]["host"], "atom-server")
+        self.assertEqual(body["execution"]["location"], "windows-cpu")
+        self.assertEqual(body["output"]["motion_plan"]["schema"], "atom.motion-plan/v1")
+        self.assertIn("motion.typography", body["output"]["motion_plan"]["components"])
+
+    def test_remote_gpu_image_skill_reports_server_gpu_execution(self):
+        image = {"status": "completed", "profile": "z-image-turbo-q4", "data": [{"b64_json": "encoded"}], "gpu_metrics": {"available": True, "samples": 2}}
+        with patch.object(atom.AtomHandler, "_generate_image", return_value=image):
+            status, body = self.request("POST", "/skills/run", json.dumps({"skill": "image.generate", "input": {"prompt": "A test image"}}))
+        self.assertEqual(status, 200)
+        self.assertEqual(body["execution"]["location"], "windows-gpu")
+        self.assertEqual(body["execution"]["backend"], "stable-diffusion.cpp/cuda")
+        self.assertEqual(body["execution"]["gpu"]["samples"], 2)
+
+    def test_remote_gpu_motion_skill_reports_hardware_backend(self):
+        import server_graphics
+        result = {"status": "completed", "artifact": {"name": "frames.zip", "data_b64": "eA=="}, "execution": {"location": "windows-gpu", "backend": "WebGL2/ANGLE-D3D11", "gpu_renderer": "NVIDIA RTX"}, "manifest": {"schema": "atom.graphics-motion/v1"}}
+        with patch.object(server_graphics, "render_image_motion", return_value=result), patch.object(atom, "nvidia_info", return_value={"available": True, "name": "NVIDIA RTX", "memory_total_mb": 8000, "memory_free_mb": 7000, "driver_version": "1", "utilization_gpu_percent": 50, "memory_used_mb": 1000}):
+            status, body = self.request("POST", "/skills/run", json.dumps({"skill": "motion.image", "input": {}}))
+        self.assertEqual(status, 200)
+        self.assertEqual(body["execution"]["backend"], "WebGL2/ANGLE-D3D11")
+        self.assertEqual(body["execution"]["gpu_metrics"]["name"], "NVIDIA RTX")
+
     def test_pairing_issues_one_client_token(self):
         code, _ = atom.create_pairing(self.workspace)
         with patch.object(atom, "log_event") as log:
@@ -142,7 +186,7 @@ class AtomTestCase(unittest.TestCase):
 
         def require(method, path, payload=None):
             if path == "/status":
-                return {"server": {"version": "0.4.24"}, "capabilities": {name: "ready" for name in ("text", "code", "decision", "extraction", "image")}}
+                return {"server": {"version": "0.4.25"}, "capabilities": {name: "ready" for name in ("text", "code", "decision", "extraction", "image")}}
             if path == "/v1/chat/completions":
                 prompt = payload["messages"][0]["content"]
                 content = ("- Checkout was unavailable for 12 minutes.\n- 8% of payments were declined; retries recovered most orders.\n- No customer data was lost." if prompt.startswith("Summarize this incident") else 'from typing import Union\n\ndef square(number: Union[int, float]) -> int:\n    """Return the square of number."""\n    return number ** 2')
@@ -151,13 +195,20 @@ class AtomTestCase(unittest.TestCase):
                 return {"model": "d1-3b", "status": "completed", "decisions": {"model": "d1-3b", "answers": {"refund": {"type": "noul", "noul": 0.55}}, "usage": {"input_tokens": 33, "output_tokens": 0, "source": "llama.cpp.systemone"}}}
             if path == "/extract":
                 return {"model": "nuextract-2.0-2b", "status": "completed", "output": {"data": {"invoice_number": "1042", "vendor": "Acme", "total": 85.0}}}
-            if path == "/image":
-                return {"profile": "z-image-turbo-q4", "data": [{"b64_json": image}]}
+            if path == "/skills/run" and payload.get("skill") == "image.generate":
+                status, response = client.request("POST", path, payload)
+                if status >= 300:
+                    self.fail(f"Unexpected image skill failure: {response}")
+                return response
             self.fail(f"Unexpected request: {method} {path}")
 
         client = Mock()
         client.require.side_effect = require
-        client.request.side_effect = lambda method, path, payload=None: self.fail(f"Unexpected request: {method} {path}")
+        def request(method, path, payload=None):
+            if path == "/skills/run" and payload.get("skill") == "image.generate":
+                return 200, {"profile": "z-image-turbo-q4", "data": [{"b64_json": image}], "execution": {"location": "windows-gpu"}}
+            return self.fail(f"Unexpected request: {method} {path}")
+        client.request.side_effect = request
         return client
 
     def test_skill_test_checks_five_paths_without_gpu_video(self):
@@ -192,10 +243,10 @@ class AtomTestCase(unittest.TestCase):
         attributes = {item["key"]: item["value"] for item in spans[1]["attributes"]}
         self.assertEqual(attributes["atom.validation.status"]["stringValue"], "passed")
         self.assertEqual(attributes["gen_ai.usage.input_tokens"]["intValue"], "19")
-        image_calls = [call for call in client.require.call_args_list if call.args[1] == "/image"]
+        image_calls = [call for call in client.request.call_args_list if call.args[1] == "/skills/run"]
         self.assertEqual(len(image_calls), 3)
         self.assertFalse(any(call.args[1] == "/video" for call in client.require.call_args_list))
-        client.request.assert_not_called()
+        self.assertTrue(all(call.args[2]["skill"] == "image.generate" for call in client.request.call_args_list))
         self.assertIn("Run 3/3", progress)
         self.assertIn("Inference validation passed", atom_client.skill_test_summary(report))
 
@@ -349,12 +400,12 @@ class AtomTestCase(unittest.TestCase):
         report = atom_client.run_skill_test(client, self.workspace / "benchmark", runs=1, profile_name="benchmark")
         self.assertEqual(report["workloads"]["image"], "Himalayan expedition film still, 1024x576, 12 steps")
         self.assertEqual(set(report["workloads"]), {"text", "code", "decision", "extraction", "image"})
-        image_call = next(call for call in client.require.call_args_list if call.args[1] == "/image")
-        self.assertEqual(image_call.args[2]["width"], 1024)
-        self.assertEqual(image_call.args[2]["height"], 576)
-        self.assertEqual(image_call.args[2]["steps"], 12)
+        image_call = next(call for call in client.request.call_args_list if call.args[1] == "/skills/run")
+        image_input = image_call.args[2]["input"]
+        self.assertEqual(image_input["width"], 1024)
+        self.assertEqual(image_input["height"], 576)
+        self.assertEqual(image_input["steps"], 12)
         self.assertFalse(any(call.args[1] == "/video" for call in client.require.call_args_list))
-        client.request.assert_not_called()
         summary = atom_client.skill_test_summary(report)
         self.assertIn("Single end-to-end measurement.", summary)
         self.assertNotIn("median", summary)
@@ -367,7 +418,7 @@ class AtomTestCase(unittest.TestCase):
         client = self.client_for_test()
         client.require.side_effect = lambda method, path, payload=None: {"server": {"version": "0.4.21"}, "capabilities": {}} if path == "/status" else self.fail(f"Unexpected inference request: {path}")
         output_dir = self.workspace / "old-server"
-        with self.assertRaisesRegex(atom_client.AtomClientError, "Reinstall server 0.4.24"):
+        with self.assertRaisesRegex(atom_client.AtomClientError, "Install server 0.4.25"):
             atom_client.run_skill_test(client, output_dir, runs=1)
         self.assertFalse(any(call.args[1] in ("/image", "/video", "/decide", "/extract") for call in client.require.call_args_list))
         manifest = json.loads((output_dir / "manifest.json").read_text())
@@ -414,7 +465,7 @@ class AtomTestCase(unittest.TestCase):
         client = self.client_for_test()
         def fail_inference(method, path, payload=None):
             if path == "/status":
-                return {"server": {"version": "0.4.24"}, "capabilities": {name: "ready" for name in ("text", "code", "decision", "extraction", "image")}}
+                return {"server": {"version": "0.4.25"}, "capabilities": {name: "ready" for name in ("text", "code", "decision", "extraction", "image")}}
             raise atom_client.AtomClientError("text runtime unavailable")
         client.require.side_effect = fail_inference
         with self.assertRaisesRegex(atom_client.AtomClientError, "text runtime unavailable"):
@@ -433,7 +484,7 @@ class AtomTestCase(unittest.TestCase):
         client = self.client_for_test()
         def require(method, path, payload=None):
             if path == "/status":
-                return {"server": {"version": "0.4.24"}, "capabilities": {name: "ready" for name in ("text", "code", "decision", "extraction", "image")}}
+                return {"server": {"version": "0.4.25"}, "capabilities": {name: "ready" for name in ("text", "code", "decision", "extraction", "image")}}
             if path == "/v1/chat/completions":
                 prompt = payload["messages"][0]["content"]
                 content = ("- Checkout was unavailable for 12 minutes.\n- 8% of payments were declined; retries recovered most orders.\n- No customer data was lost." if prompt.startswith("Summarize this incident") else 'def square(number: int | float) -> int | float:\n    """Return the square of a number."""\n    return number * number')
@@ -851,6 +902,10 @@ class AtomTestCase(unittest.TestCase):
         self.assertIn("$registryValue.port = 9077", installer)
         self.assertIn("$registryValue", installer)
         self.assertIn("Atom refreshes its managed model registry", installer)
+        self.assertIn('"playwright==$graphicsVersion"', installer)
+        self.assertIn("playwright install chromium", installer)
+        self.assertIn('if ($python.Name -eq "py") { "py -3" }', installer)
+        self.assertIn("%PYTHONPATH%", installer)
         self.assertNotIn("function Stop-AtomServer", installer)
         self.assertIn('Write-Host "Run: atom start"', installer)
         self.assertNotIn("& $launcher doctor", installer)

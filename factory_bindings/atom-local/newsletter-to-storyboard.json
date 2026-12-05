@@ -1,0 +1,23 @@
+{
+  "factory": "media",
+  "line": "newsletter-to-storyboard",
+  "line_version": "1.0.0",
+  "stages": {
+    "profile.resolve": {
+      "command": "profile-resolve", "collector": "resolved-media-profile",
+      "skill_implementations": [{"factory_skill": "profile.resolve", "atom_skill": "profile-resolve", "collector": "resolved-media-profile"}]
+    },
+    "content.extract": {
+      "command": "scene-compose", "collector": "content-brief",
+      "skill_implementations": [{"factory_skill": "text.extract", "atom_skill": "scene-compose", "collector": "content-brief"}]
+    },
+    "video.blueprint.design": {
+      "command": "scene-compose", "collector": "video-blueprint",
+      "skill_implementations": [
+        {"factory_skill": "narrative.design", "atom_skill": "scene-compose"},
+        {"factory_skill": "visual.storytelling", "atom_skill": "scene-compose", "collector": "video-blueprint"},
+        {"factory_skill": "brand.composition", "atom_skill": "scene-compose"}
+      ]
+    }
+  }
+}

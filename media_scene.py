@@ -90,7 +90,7 @@ def _make_scenes(storyboard: dict[str, Any], pattern: str, project_dir: Path) ->
             "headline": item.get("on_screen_text") or item["narration"],
             "body": item.get("visual_direction", ""), "visual_mode": item.get("visual_mode", "typography"),
             "image_prompt": item.get("image_prompt", ""), "diagram_steps": item.get("diagram_steps", []), "image": image_uri,
-            "layout": item.get("layout"), "asset_required": item.get("asset_required", False),
+        "layout": item.get("layout"), "asset_required": item.get("asset_required", False),
             "source_quotes": item.get("source_quotes", []), "metric": item.get("metric"), "pattern": pattern,
         })
     scenes.append({
@@ -126,7 +126,8 @@ const drawPremiumLines=(value,x,y,width,size,color,maxLines=4,lineHeight=1.08)=>
 const drawPremiumLayout=(scene,layout,progress,eased,theme,W,H,pad,maxWidth,filter,motion)=>{const image=images[scene.id],motionLimit=project.style_profile?.motion?.max_scale_change||.08,zoom=motion?.mode==='slow-pull'?1+motionLimit*(1-progress):1+motionLimit*progress,drift=motion?.mode==='horizontal-drift'?(progress-.5)*.16*(motion?.direction==='left'?-1:1):0,headline=scene.headline||'',quote=(scene.source_quotes||[])[0]||headline;const drawImage=(x,y,w,h)=>{if(!image)return false;ctx.save();ctx.beginPath();ctx.rect(x,y,w,h);ctx.clip();ctx.filter=filter;cover(image,x,y,w,h,zoom,drift);ctx.filter='none';ctx.restore();return true};
  if(layout==='hero-image'){if(drawImage(0,0,W,H)){const shade=ctx.createLinearGradient(0,H*.35,0,H);shade.addColorStop(0,'rgba(16,19,30,0)');shade.addColorStop(1,'rgba(16,19,30,.94)');ctx.fillStyle=shade;ctx.fillRect(0,0,W,H)}else{ctx.fillStyle=theme.panel;ctx.fillRect(0,0,W,H)}ctx.fillStyle=theme.accent;ctx.fillRect(pad,H-690,104,10);drawPremiumLines(headline,pad,H-560,maxWidth,96,theme.foreground,4);fitText(scene.body||project.title,pad,H-160,maxWidth,TYPE_SCALE.body,500,theme.muted);return}
  if(layout==='split-editorial'){ctx.fillStyle=theme.panel;ctx.fillRect(0,0,W,H);const imageWidth=Math.round(W*.54);drawImage(W-imageWidth,0,imageWidth,H);const shade=ctx.createLinearGradient(W-imageWidth,0,W,0);shade.addColorStop(0,theme.panel);shade.addColorStop(1,'rgba(16,19,30,0)');ctx.fillStyle=shade;ctx.fillRect(W-imageWidth,0,imageWidth,H);ctx.fillStyle=theme.secondary||theme.accent;ctx.fillRect(pad,260,12,280);drawPremiumLines(headline,pad,650,Math.min(570,maxWidth),82,theme.foreground,5);fitText(scene.body||project.title,pad,1320,Math.min(560,maxWidth),TYPE_SCALE.body,500,theme.muted);return}
- if(layout==='process-flow'){ctx.fillStyle=theme.background;ctx.fillRect(0,0,W,H);drawPremiumLines(headline,pad,320,maxWidth,70,theme.foreground,3);const steps=scene.diagram_steps?.length?scene.diagram_steps:["Source", "Story", "Video"],nodeW=maxWidth,stepH=170,startY=680;steps.slice(0,4).forEach((step,i)=>{const shown=Math.max(0,Math.min(1,(progress*steps.length-i)*1.7));const y=startY+i*(stepH+54);ctx.globalAlpha=.2+.8*shown;ctx.fillStyle=i===steps.length-1?(theme.highlight||theme.accent):theme.panel;rounded(pad,y,nodeW,stepH,22);ctx.fillStyle=i===steps.length-1?theme.background:theme.foreground;fitText(step,pad+42,y+103,nodeW-84,TYPE_SCALE.body,700,ctx.fillStyle);if(i<steps.length-1){ctx.strokeStyle=theme.secondary||theme.accent;ctx.lineWidth=6;ctx.beginPath();ctx.moveTo(W/2,y+stepH+12);ctx.lineTo(W/2,y+stepH+42);ctx.stroke()}});ctx.globalAlpha=1;return}
+ if(layout==='metric-highlight'){ctx.fillStyle=theme.background;ctx.fillRect(0,0,W,H);ctx.fillStyle=theme.panel;rounded(pad,420,maxWidth,900,32);ctx.fillStyle=theme.accent;ctx.fillRect(pad+56,500,100,10);const metric=scene.metric||{};ctx.textAlign='center';ctx.fillStyle=theme.foreground;ctx.font='700 '+(project.type_scale?.numeric||168)+'px "'+FONT_MONO+'",sans-serif';fitText(metric.value||'—',W/2,900,maxWidth-120,project.type_scale?.numeric||168,700,theme.foreground,'center',FONT_MONO);ctx.font='600 '+TYPE_SCALE.title+'px "'+FONT_SANS+'",sans-serif';fitText(metric.label||headline,W/2,1080,maxWidth-120,TYPE_SCALE.title,600,theme.foreground,'center');ctx.textAlign='left';fitText(metric.source_quote||'SOURCE',pad+56,1260,maxWidth-112,TYPE_SCALE.detail,600,theme.muted);return}
+ if(layout==='process-flow'){ctx.fillStyle=theme.background;ctx.fillRect(0,0,W,H);drawPremiumLines(headline,pad,320,maxWidth,70,theme.foreground,3);const steps=Array.isArray(scene.diagram_steps)?scene.diagram_steps:[],nodeW=maxWidth,stepH=170,startY=680;if(steps.length<2||steps.length>5){fitText('Diagram needs 2–5 defined steps',pad,startY,maxWidth,TYPE_SCALE.body,600,theme.muted);return}steps.forEach((step,i)=>{const shown=Math.max(0,Math.min(1,(progress*steps.length-i)*1.7));const y=startY+i*(stepH+54);ctx.globalAlpha=.2+.8*shown;ctx.fillStyle=i===steps.length-1?(theme.highlight||theme.accent):theme.panel;rounded(pad,y,nodeW,stepH,22);ctx.fillStyle=i===steps.length-1?theme.background:theme.foreground;fitText(step,pad+42,y+103,nodeW-84,TYPE_SCALE.body,700,ctx.fillStyle);if(i<steps.length-1){ctx.strokeStyle=theme.secondary||theme.accent;ctx.lineWidth=6;ctx.beginPath();ctx.moveTo(W/2,y+stepH+12);ctx.lineTo(W/2,y+stepH+42);ctx.stroke()}});ctx.globalAlpha=1;return}
  if(layout==='evidence-card'){drawImage(0,0,W,H);ctx.fillStyle='rgba(16,19,30,.84)';ctx.fillRect(0,0,W,H);ctx.fillStyle=theme.accent;ctx.fillRect(pad,300,12,630);ctx.font='600 46px "'+FONT_SANS+'",sans-serif';ctx.fillStyle=theme.foreground;const rows=textLines(quote,maxWidth-100,ctx.font,7);rows.forEach((row,i)=>ctx.fillText(row,pad+56,410+i*62,maxWidth-100));fitText('SOURCE',pad+56,1100,maxWidth-100,TYPE_SCALE.detail,700,theme.accent);drawPremiumLines(headline,pad,1420,maxWidth,62,theme.foreground,3);return}
  if(layout==='closing-frame'){ctx.fillStyle=theme.panel;ctx.fillRect(0,0,W,H);drawImage(0,0,W,H*.48);ctx.fillStyle='rgba(16,19,30,.42)';ctx.fillRect(0,0,W,H*.48);ctx.fillStyle=theme.highlight||theme.accent;ctx.fillRect(pad,H*.58,120,10);drawPremiumLines(headline,pad,H*.67,maxWidth,74,theme.foreground,4);fitText(scene.body||project.title,pad,H-180,maxWidth,TYPE_SCALE.body,500,theme.muted);return}
  ctx.fillStyle=theme.panel;ctx.fillRect(0,0,W,H);drawPremiumLines(headline,pad,720,maxWidth,74,theme.foreground,4);
@@ -199,6 +200,8 @@ def compose(storyboard: dict[str, Any], pattern: str, output_dir: Path, *, sourc
     project_profile_path = project_profile_dir / profile_filename
     shutil.copy2(profile_source, project_profile_path)
     for font in style_profile["fonts"].values():
+        if not font.get("file"):
+            continue
         source_font = profile_source.parent / font["file"]
         target_font = project_profile_dir / font["file"]
         target_font.parent.mkdir(parents=True, exist_ok=True)
@@ -210,7 +213,8 @@ def compose(storyboard: dict[str, Any], pattern: str, output_dir: Path, *, sourc
     elif not source_file.exists():
         source_file.write_text(source_text, encoding="utf-8")
     scenes, assets = _make_scenes(storyboard, pattern, output_dir)
-    if style_id == "cinematic-premium-v2":
+    policy = style_profile.get("quality_policy", {})
+    if policy.get("required_hook_layout") == "hero-image" and policy.get("required_closing_layout") == "closing-frame":
         scenes[0]["layout"] = "hero-image"
         scenes[-1]["layout"] = "closing-frame"
         image_scenes = [scene for scene in scenes if scene.get("kind") == "content" and scene.get("image")]
@@ -222,13 +226,13 @@ def compose(storyboard: dict[str, Any], pattern: str, output_dir: Path, *, sourc
     project = {
         "schema_version": SCHEMA,
         "pattern": pattern,
-        "canvas": {"width": WIDTH, "height": HEIGHT},
-        "fps": FPS,
+        "canvas": {"width": style_profile["canvas"]["width"], "height": style_profile["canvas"]["height"]},
+        "fps": style_profile["canvas"]["fps"],
         "title": storyboard["title"],
         "theme": theme,
         "type_scale": style_profile["type_scale"],
         "safe_area": style_profile["safe_area"],
-        "style_profile": {**{key: style_profile[key] for key in ("style_id", "version", "sha256", "font_hashes", "canvas", "safe_area", "palette", "fonts", "type_scale", "imagery", "graphics", "motion", "transitions", "captions", "narration")}, "profile_path": str(project_profile_path.relative_to(output_dir))},
+        "style_profile": {**{key: style_profile[key] for key in ("style_id", "version", "sha256", "font_hashes", "canvas", "safe_area", "palette", "fonts", "type_scale", "screen_text", "imagery", "graphics", "motion", "transitions", "captions", "narration", "quality_policy", "quality_profile", "brand_profile", "composition_profile", "format_profile") if key in style_profile}, "profile_path": str(project_profile_path.relative_to(output_dir))},
         "target_duration_seconds": storyboard["target_duration_seconds"],
         "scenes": scenes,
         "assets": assets,
@@ -249,11 +253,15 @@ def compose(storyboard: dict[str, Any], pattern: str, output_dir: Path, *, sourc
         "schema": "atom.newsletter-video/v1",
         "status": "composed",
         "pattern": pattern,
-        "style": {"id": style_profile["style_id"], "version": style_profile["version"], "sha256": style_profile["sha256"], "font_hashes": style_profile["font_hashes"]},
+        "style": {"id": style_profile["style_id"], "version": style_profile["version"], "sha256": style_profile["sha256"], "font_hashes": style_profile["font_hashes"], "profile_path": str(project_profile_path.relative_to(output_dir))},
+        "brand_profile": style_profile.get("brand_profile"),
+        "composition_profile": style_profile.get("composition_profile"),
+        "format_profile": style_profile.get("format_profile"),
+        "quality_profile": style_profile.get("quality_profile"),
         "source": {"path": str(source_path) if source_path else str(source_file), "url": source_url, "bytes": len(source_text.encode()), "sha256": hashlib.sha256(source_text.encode()).hexdigest()},
         "generation": generation or previous.get("generation"),
         "storyboard": {"path": "storyboard.json", "sha256": _digest(storyboard_path)},
-        "project": {"path": "scene.json", "duration_seconds": storyboard["target_duration_seconds"], "width": WIDTH, "height": HEIGHT, "fps": FPS},
+        "project": {"path": "scene.json", "duration_seconds": storyboard["target_duration_seconds"], "width": style_profile["canvas"]["width"], "height": style_profile["canvas"]["height"], "fps": style_profile["canvas"]["fps"]},
         "assets": assets,
         "render": previous.get("render"),
     }

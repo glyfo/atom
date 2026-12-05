@@ -3,7 +3,7 @@ version: 1.0.0
 objective: Produce the visual assets required by an approved video blueprint.
 inputs:
   - video-blueprint
-  - brand-profile
+  - resolved-media-profile
 outputs:
   - asset-set
 execution:

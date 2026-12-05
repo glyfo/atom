@@ -1,0 +1,40 @@
+{
+  "brand": {
+    "id": "fieldnote-test",
+    "name": "Fieldnote Test",
+    "version": "1.0.0"
+  },
+  "palette": {
+    "background": "#14241D",
+    "foreground": "#F4F1E8",
+    "accent": "#E7A55B"
+  },
+  "typography": {
+    "sans": {
+      "family": "Arial",
+      "weights": [400, 600, 700]
+    },
+    "serif": {
+      "family": "Georgia",
+      "weights": [400, 600]
+    },
+    "scale": {
+      "hook": 104,
+      "title": 76,
+      "body": 44,
+      "caption": 42,
+      "minimum": 32
+    }
+  },
+  "voice": {
+    "tone": "clear, evidence-led, and conversational",
+    "pace_wpm": 145
+  },
+  "imagery": {
+    "style": "documentary editorial",
+    "constraints": [
+      "Use natural vineyard light and realistic agricultural details",
+      "Keep generated imagery free of text, logos, and watermarks"
+    ]
+  }
+}

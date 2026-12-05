@@ -1,0 +1,6 @@
+id: motion.effects
+version: 1.0.0
+description: Add seeded CPU-friendly texture, vignette, light, and particle effect settings to motion tracks.
+implementation:
+  type: executable
+  entrypoint: atom skill motion-effects

@@ -1,0 +1,33 @@
+id: motion.design
+version: 1.0.0
+objective: Compose reusable CPU motion skills into one validated, frame-based timeline for the newsletter video.
+inputs:
+  - timeline
+  - approved-asset-set
+  - resolved-media-profile
+  - voice-audio
+outputs:
+  - motion-plan
+  - timeline
+execution:
+  mode: deterministic
+skills:
+  - motion.scene
+  - motion.composition
+  - motion.typography
+  - motion.camera
+  - motion.transition
+  - motion.graphics
+  - motion.effects
+  - motion.synchronization
+  - motion.choreography
+depends_on:
+  - timeline.compose
+  - assets.review
+  - voice.generate
+acceptance:
+  - schema-valid
+  - every-scene-has-frame-track
+  - all-required-skills-composed
+  - persistent-elements-defined
+  - cpu-only-render-plan

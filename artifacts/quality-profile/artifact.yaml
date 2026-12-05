@@ -1,0 +1,9 @@
+id: quality-profile
+version: 1.0.0
+description: Measurable output acceptance rules independent of brand and composition.
+format: json
+contract:
+  required_fields:
+    - id
+    - version
+    - policy

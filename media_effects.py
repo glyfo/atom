@@ -360,18 +360,35 @@ def apply_recipe(project: dict[str, Any], recipe: str) -> dict[str, Any]:
         transition_modes = [mode for mode in ("push", "wipe", "cut") if mode in allowed_transitions]
         if not transition_modes:
             transition_modes = ["cut"]
-        content_layouts = ("split-editorial", "process-flow", "evidence-card")
-        content_index = 0
         for index, scene in enumerate(scenes):
             if scene.get("kind") == "hook":
                 scene["layout"] = "hero-image"
             elif scene.get("kind") == "cta":
                 scene["layout"] = "closing-frame"
-            elif scene.get("layout") not in content_layouts:
-                scene["layout"] = content_layouts[content_index % len(content_layouts)]
-                content_index += 1
             else:
-                content_index += 1
+                visual_mode = scene.get("visual_mode")
+                requested_layout = scene.get("layout")
+                if visual_mode == "data_graphic":
+                    if not isinstance(scene.get("metric"), dict):
+                        raise MediaEffectsError(f"Scene {scene.get('id')} uses data_graphic without a source-backed metric")
+                    scene["layout"] = "metric-highlight"
+                elif visual_mode == "diagram" or requested_layout == "process-flow":
+                    steps = scene.get("diagram_steps")
+                    if not isinstance(steps, list) or not 2 <= len(steps) <= 5 or any(not isinstance(step, str) or not step.strip() for step in steps):
+                        raise MediaEffectsError(f"Scene {scene.get('id')} uses process-flow without 2 to 5 nonempty diagram_steps")
+                    scene["layout"] = "process-flow"
+                elif requested_layout in {"split-editorial", "evidence-card"}:
+                    scene["layout"] = requested_layout
+                    if requested_layout == "evidence-card" and not scene.get("source_quotes"):
+                        raise MediaEffectsError(f"Scene {scene.get('id')} uses evidence-card without a source quote")
+                elif visual_mode in {"generated_image", "supplied_image"}:
+                    scene["layout"] = "split-editorial"
+                elif visual_mode == "quote":
+                    scene["layout"] = "evidence-card"
+                elif scene.get("image"):
+                    scene["layout"] = "split-editorial"
+                else:
+                    scene["layout"] = "evidence-card"
             additions = [
                 {"type": "kinetic-type", "entrance": "pop" if scene.get("kind") == "hook" else "rise", "emphasis": "highlight" if scene.get("kind") in ("hook", "cta") else "underline"},
                 {"type": "editorial-pacing", "tempo": "energetic" if scene.get("layout") == "process-flow" else "balanced"},

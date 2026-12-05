@@ -1,0 +1,6 @@
+id: motion.choreography
+version: 1.0.0
+description: Compile scene timing and motion components into a deterministic shared frame timeline.
+implementation:
+  type: executable
+  entrypoint: atom skill motion-choreography

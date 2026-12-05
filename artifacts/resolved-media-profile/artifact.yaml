@@ -1,0 +1,12 @@
+id: resolved-media-profile
+version: 1.0.0
+description: Immutable profile inputs resolved for one Media Factory Run.
+format: json
+contract:
+  required_fields:
+    - schema
+    - brand
+    - composition
+    - format
+    - quality
+    - sha256

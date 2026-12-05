@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://glyfolabs.com/schemas/atom.motion-plan.v1.json",
+  "title": "Atom motion plan",
+  "type": "object",
+  "required": ["schema", "version", "fps", "duration_frames", "seed", "renderer", "components", "elements", "scene_tracks", "persistent_elements", "quality_gates", "limitations"],
+  "properties": {
+    "schema": {"const": "atom.motion-plan/v1"},
+    "version": {"type": "integer", "const": 1},
+    "fps": {"type": "integer", "minimum": 1, "maximum": 60},
+    "duration_frames": {"type": "integer", "minimum": 1},
+    "seed": {"type": "string", "pattern": "^[a-f0-9]{16}$"},
+    "renderer": {"const": "hyperframes-cpu"},
+    "components": {"type": "object", "additionalProperties": {"type": "object", "required": ["version", "config", "status"], "properties": {"version": {"type": "string"}, "config": {"type": "object"}, "scene_id": {"type": ["string", "null"]}, "status": {"const": "applied"}}, "additionalProperties": false}},
+    "elements": {"type": "array", "items": {"type": "object", "required": ["id", "kind", "scene_id", "source", "start_frame", "end_frame", "z_index", "tracks"], "properties": {"id": {"type": "string", "minLength": 1}, "kind": {"type": "string"}, "scene_id": {"type": "string"}, "source": {"type": "string"}, "start_frame": {"type": "integer", "minimum": 0}, "end_frame": {"type": "integer", "minimum": 1}, "z_index": {"type": "integer"}, "tracks": {"type": "object"}}, "additionalProperties": false}},
+    "scene_tracks": {"type": "array", "minItems": 1, "items": {"type": "object", "required": ["scene_id", "role", "start_frame", "duration_frames", "camera", "typography", "transition", "graphics", "effects", "composition"], "properties": {"scene_id": {"type": "string", "minLength": 1}, "role": {"type": "string"}, "start_frame": {"type": "integer", "minimum": 0}, "duration_frames": {"type": "integer", "minimum": 1}, "camera": {"type": "object"}, "typography": {"type": "object"}, "transition": {"type": "object"}, "graphics": {"type": "object"}, "effects": {"type": "object"}, "composition": {"type": "object"}, "synchronization": {"type": "object"}, "choreography": {"type": "object"}, "scene": {"type": "object"}}, "additionalProperties": true}},
+    "persistent_elements": {"type": "array", "items": {"type": "object", "required": ["id", "kind", "scope", "z_index", "safe_area"], "properties": {"id": {"type": "string"}, "kind": {"type": "string"}, "scope": {"type": "string"}, "z_index": {"type": "integer"}, "safe_area": {"enum": ["top", "bottom", "center"]}}, "additionalProperties": false}},
+    "quality_gates": {"type": "array", "items": {"type": "string"}},
+    "limitations": {"type": "array", "items": {"type": "string"}}
+  },
+  "additionalProperties": false
+}

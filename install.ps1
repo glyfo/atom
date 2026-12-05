@@ -3,7 +3,7 @@
 # Copyright 2026 GLYFO LABS LLC
 [CmdletBinding()]
 param(
-    [string]$Version = "server-v0.4.24",
+    [string]$Version = "server-v0.4.26",
     [string]$Repository = "https://raw.githubusercontent.com/glyfo/atom"
 )
 
@@ -89,8 +89,85 @@ if ($drive.Free -lt 2GB) {
     Write-Warning "Less than 2 GB is free on the Atom drive. The management API can run, but the registered model cannot be deployed until you free storage."
 }
 
+# Install the server-owned WebGL motion runtime in an isolated, pinned Python environment.
+# Chromium uses ANGLE/D3D11 at render time; Atom reports a GPU skill ready only when it
+# identifies a hardware renderer rather than SwiftShader/software rendering.
+$graphicsVersion = "1.56.0"
+$graphicsRuntime = Join-Path $workspace "runtimes\graphics-playwright-$graphicsVersion"
+$graphicsPython = Join-Path $graphicsRuntime "Scripts\python.exe"
+$graphicsBrowsers = Join-Path $workspace "browsers"
+if (-not (Test-Path $graphicsPython)) {
+    $stagingRuntime = Join-Path $workspace "runtimes\graphics-playwright-$graphicsVersion.installing"
+    if (Test-Path $stagingRuntime) { Remove-Item -Recurse -Force $stagingRuntime }
+    if ($python.Name -eq "py") { & py -3 -m venv $stagingRuntime } else { & $python.Source -m venv $stagingRuntime }
+    if ($LASTEXITCODE -ne 0) { throw "Could not create the isolated Atom graphics runtime." }
+    $stagingPython = Join-Path $stagingRuntime "Scripts\python.exe"
+    & $stagingPython -m pip install --disable-pip-version-check "playwright==$graphicsVersion"
+    if ($LASTEXITCODE -ne 0) { Remove-Item -Recurse -Force $stagingRuntime -ErrorAction SilentlyContinue; throw "Could not install Playwright for the Atom GPU graphics runtime." }
+    Move-Item -Path $stagingRuntime -Destination $graphicsRuntime
+}
+
+# Install the pinned HyperFrames Producer runtime and LGPL FFmpeg build in Atom's workspace.
+$nodeVersion = "22.20.0"
+$nodeRoot = Join-Path $workspace "runtimes\node-v$nodeVersion-win-x64"
+$nodeExe = Join-Path $nodeRoot "node-v$nodeVersion-win-x64\node.exe"
+$nodeZip = Join-Path $workspace "runtimes\node-v$nodeVersion-win-x64.zip"
+if (-not (Test-Path $nodeExe)) {
+    Invoke-WebRequest -UseBasicParsing -Uri "https://nodejs.org/dist/v$nodeVersion/node-v$nodeVersion-win-x64.zip" -OutFile $nodeZip
+    $nodeHash = (Get-FileHash -Algorithm SHA256 $nodeZip).Hash.ToLowerInvariant()
+    if ($nodeHash -ne "bb819d6eb8f5bfda294bbc83a7e4ec6539da67c4233d54b0d655b9248b15e29d") { Remove-Item -Force $nodeZip; throw "Node.js archive checksum did not match." }
+    Expand-Archive -Path $nodeZip -DestinationPath $nodeRoot -Force
+    Remove-Item -Force $nodeZip
+}
+
+$ffmpegRoot = Join-Path $workspace "runtimes\ffmpeg-N-129501-g48f73e9288-lgpl"
+$ffmpegExe = Join-Path $ffmpegRoot "ffmpeg-N-129501-g48f73e9288-win64-lgpl\bin\ffmpeg.exe"
+$ffmpegZip = Join-Path $workspace "runtimes\ffmpeg-N-129501-g48f73e9288-win64-lgpl.zip"
+if (-not (Test-Path $ffmpegExe)) {
+    Invoke-WebRequest -UseBasicParsing -Uri "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-12-04-12-45/ffmpeg-N-129501-g48f73e9288-win64-lgpl.zip" -OutFile $ffmpegZip
+    $ffmpegHash = (Get-FileHash -Algorithm SHA256 $ffmpegZip).Hash.ToLowerInvariant()
+    if ($ffmpegHash -ne "a59dd11b60053023885abc1523c70e720d846f3431a5bd101ae31c2d47bc96c8") { Remove-Item -Force $ffmpegZip; throw "FFmpeg archive checksum did not match." }
+    Expand-Archive -Path $ffmpegZip -DestinationPath $ffmpegRoot -Force
+    Remove-Item -Force $ffmpegZip
+}
+
+$hyperframesRoot = Join-Path $workspace "hyperframes"
+New-Item -ItemType Directory -Force -Path $hyperframesRoot | Out-Null
 $base = "$Repository/$Version"
-foreach ($file in @("atom.py")) {
+foreach ($file in @("package.json", "package-lock.json", "server.mjs")) {
+    $destination = Join-Path $hyperframesRoot $file
+    $temporary = "$destination.download"
+    Invoke-WebRequest -UseBasicParsing -Uri "$base/hyperframes/$file" -OutFile $temporary
+    Move-Item -Force $temporary $destination
+}
+$env:PATH = "$(Split-Path $nodeExe);$(Split-Path $ffmpegExe);$env:PATH"
+$npmLog = Join-Path $workspace "logs\hyperframes-install.log"
+$installedLock = Join-Path $hyperframesRoot ".atom-installed-lock.sha256"
+$desiredLockHash = (Get-FileHash -Algorithm SHA256 (Join-Path $hyperframesRoot "package-lock.json")).Hash.ToLowerInvariant()
+$producerModule = Join-Path $hyperframesRoot "node_modules\@hyperframes\producer\package.json"
+$installedLockHash = if (Test-Path $installedLock) { (Get-Content -Raw $installedLock).Trim() } else { "" }
+if (-not (Test-Path $producerModule) -or $installedLockHash -ne $desiredLockHash) {
+    & (Join-Path (Split-Path $nodeExe) "npm.cmd") ci --prefix $hyperframesRoot --no-audit --no-fund *> $npmLog
+    if ($LASTEXITCODE -ne 0) { throw "HyperFrames dependencies failed to install. See logs/hyperframes-install.log." }
+    Set-Content -Path $installedLock -Value $desiredLockHash -Encoding Ascii
+}
+& (Join-Path (Split-Path $nodeExe) "npx.cmd") --prefix $hyperframesRoot --no-install hyperframes browser ensure *> $npmLog
+if ($LASTEXITCODE -ne 0) { throw "HyperFrames Chromium setup failed. See logs/hyperframes-install.log." }
+
+# Also repairs a partial install where the isolated Python runtime exists but Chromium
+# was removed. Playwright resolves the exact Chromium revision pinned by its package.
+New-Item -ItemType Directory -Force -Path $graphicsBrowsers | Out-Null
+$previousBrowserPath = $env:PLAYWRIGHT_BROWSERS_PATH
+try {
+    $env:PLAYWRIGHT_BROWSERS_PATH = $graphicsBrowsers
+    & $graphicsPython -m playwright install chromium
+    if ($LASTEXITCODE -ne 0) { throw "Could not install the pinned Chromium browser for Atom GPU graphics." }
+} finally {
+    $env:PLAYWRIGHT_BROWSERS_PATH = $previousBrowserPath
+}
+
+$base = "$Repository/$Version"
+foreach ($file in @("atom.py", "media_motion.py", "server_graphics.py", "server_hyperframes.py")) {
     $destination = Join-Path $workspace $file
     $temporary = "$destination.download"
     Invoke-WebRequest -UseBasicParsing -Uri "$base/$file" -OutFile $temporary
@@ -117,7 +194,8 @@ if (-not (Test-Path $config)) {
 
 # Keep node identity and network settings. Atom refreshes its managed model registry.
 $launcher = Join-Path $workspace "atom.cmd"
-$launcherContent = "@echo off`r`n`"$($python.Source)`" `"$workspace\atom.py`" %*`r`n"
+$pythonCommand = if ($python.Name -eq "py") { "py -3" } else { '"' + $python.Source + '"' }
+$launcherContent = "@echo off`r`nset `"PLAYWRIGHT_BROWSERS_PATH=$graphicsBrowsers`"`r`nset `"PYTHONPATH=$graphicsRuntime\Lib\site-packages;%PYTHONPATH%`"`r`nset `"PATH=$(Split-Path $nodeExe);$(Split-Path $ffmpegExe);%PATH%`"`r`nset `"ATOM_HYPERFRAMES_NODE=$nodeExe`"`r`n$pythonCommand `"$workspace\atom.py`" %*`r`n"
 Set-Content -Path $launcher -Value $launcherContent -Encoding Ascii
 
 $userPath = [Environment]::GetEnvironmentVariable("Path", "User")

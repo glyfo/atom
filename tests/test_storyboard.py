@@ -2,7 +2,7 @@ import unittest
 
 import json
 
-from newsletter_storyboard import StoryboardError, parse_response, validate_storyboard
+from newsletter_storyboard import StoryboardError, build_prompt, parse_response, validate_storyboard
 
 
 class StoryboardImagePathTest(unittest.TestCase):
@@ -36,6 +36,21 @@ class StoryboardImagePathTest(unittest.TestCase):
         with self.assertRaisesRegex(StoryboardError, "relative path or null"):
             validate_storyboard(storyboard, source, 30)
 
+    def test_portrait_screen_copy_is_short_and_rejected_when_it_exceeds_profile_limits(self):
+        source, storyboard = self.make_storyboard()
+        storyboard["scenes"][0]["on_screen_text"] = "Soil sensors cut irrigation use"
+        normalized = validate_storyboard(storyboard, source, 30, screen_text_policy={"max_characters": 56, "max_words": 9})
+        self.assertEqual(normalized["scenes"][0]["on_screen_text"], "Soil sensors cut irrigation use")
+        storyboard["scenes"][0]["on_screen_text"] = "A six-month vineyard trial used soil sensors to schedule irrigation based on root-zone moisture"
+        with self.assertRaisesRegex(StoryboardError, "portrait format limit"):
+            validate_storyboard(storyboard, source, 30, screen_text_policy={"max_characters": 56, "max_words": 9})
+
+    def test_storyboard_prompt_distinguishes_overlay_copy_from_narration(self):
+        prompt = build_prompt("A clear source claim.", 35, "LinkedIn professionals", "clear", None,
+                              screen_text_policy={"max_characters": 52, "max_words": 8})
+        self.assertIn("at most 52 characters and 8 words", prompt)
+        self.assertIn("supporting clauses in narration", prompt)
+
     def test_scene_visual_modes_are_explicit_and_image_prompt_is_required(self):
         source, storyboard = self.make_storyboard()
         storyboard["scenes"][0].update({"visual_mode": "generated_image", "image_prompt": "Photorealistic still, one subject, natural light, no text."})
@@ -45,6 +60,34 @@ class StoryboardImagePathTest(unittest.TestCase):
         storyboard["scenes"][1]["visual_mode"] = "generated_image"
         with self.assertRaisesRegex(StoryboardError, "requires an image_prompt"):
             validate_storyboard(storyboard, source, 30)
+
+    def test_generated_image_prompt_falls_back_to_nonempty_visual_direction(self):
+        source, storyboard = self.make_storyboard()
+        storyboard["scenes"][0].update({"visual_mode": "generated_image", "visual_direction": "A worker checks a soil sensor between vineyard rows"})
+        normalized = validate_storyboard(storyboard, source, 30)
+        self.assertIn("A worker checks a soil sensor", normalized["scenes"][0]["image_prompt"])
+        self.assertIn("No text", normalized["scenes"][0]["image_prompt"])
+
+    def test_data_graphic_infers_its_single_metric_from_an_exact_quote(self):
+        source, storyboard = self.make_storyboard()
+        storyboard["scenes"][0].update({
+            "visual_mode": "data_graphic",
+            "on_screen_text": "18% less water use",
+            "source_quotes": ["The pilot recorded 18% less water use."],
+        })
+        normalized = validate_storyboard(storyboard, source + " The pilot recorded 18% less water use.", 30)
+        self.assertEqual("18%", normalized["scenes"][0]["metric"]["value"])
+
+    def test_non_diagram_visual_discards_irrelevant_diagram_steps(self):
+        source, storyboard = self.make_storyboard()
+        storyboard["scenes"][0].update({
+            "visual_mode": "data_graphic",
+            "on_screen_text": "18% less water use",
+            "source_quotes": ["The pilot recorded 18% less water use."],
+            "diagram_steps": ["The pilot recorded 18% less water use."],
+        })
+        normalized = validate_storyboard(storyboard, source + " The pilot recorded 18% less water use.", 30)
+        self.assertEqual(normalized["scenes"][0]["diagram_steps"], [])
 
     def test_typographic_hyphens_are_normalized_back_to_exact_source_quote(self):
         source = "The report found a six-month trend. A second clear claim. A third clear claim."
@@ -59,11 +102,22 @@ class StoryboardImagePathTest(unittest.TestCase):
         normalized = validate_storyboard(storyboard, source, 30)
         self.assertEqual(normalized["scenes"][0]["source_quotes"], ["The report found a six-month trend."])
 
+    def test_quotation_marks_around_an_exact_excerpt_are_treated_as_wrappers(self):
+        source, storyboard = self.make_storyboard()
+        storyboard["scenes"][0]["source_quotes"] = ['"A clear claim."']
+        normalized = validate_storyboard(storyboard, source, 30)
+        self.assertEqual(normalized["scenes"][0]["source_quotes"], ["A clear claim."])
+
     def test_parser_selects_last_complete_storyboard_from_model_think_output(self):
         first = {"title": "Old", "hook": "Old", "narration": "Old", "closing_cta": "Old", "scenes": []}
         final = {"title": "Final", "hook": "Final", "narration": "Final", "closing_cta": "Final", "scenes": []}
         response = json.dumps(first) + "</think>" + json.dumps(final)
         self.assertEqual(parse_response(response)["title"], "Final")
+
+    def test_parser_repairs_trailing_comma_without_changing_strings(self):
+        response = '{"title":"A,}","hook":"Hook","narration":"Story","closing_cta":"Review","scenes":[],}'
+        parsed = parse_response(response)
+        self.assertEqual(parsed["title"], "A,}")
 
     def test_premium_storyboard_requires_layout_and_asset_requirement(self):
         source, storyboard = self.make_storyboard()
@@ -90,6 +144,17 @@ class StoryboardImagePathTest(unittest.TestCase):
         normalized = validate_storyboard(storyboard, source, 30, style_id="cinematic-premium-v2")
         self.assertEqual(normalized["scenes"][0]["layout"], "hero-image")
         self.assertTrue(normalized["scenes"][0]["asset_required"])
+
+    def test_premium_image_can_use_process_flow_composition(self):
+        source, storyboard = self.make_storyboard()
+        for index, scene in enumerate(storyboard["scenes"]):
+            scene.update({"layout": "hero-image" if index == 0 else "split-editorial", "asset_required": True,
+                          "visual_mode": "generated_image", "image_prompt": "Portrait vineyard photograph, no text."})
+        scene = storyboard["scenes"][1]
+        scene["layout"] = "process-flow"
+        scene["diagram_steps"] = ["A clear claim.", "A second clear claim."]
+        normalized = validate_storyboard(storyboard, source, 30, style_id="cinematic-premium-v2")
+        self.assertEqual(normalized["scenes"][1]["diagram_steps"], scene["diagram_steps"])
 
 
 if __name__ == "__main__":

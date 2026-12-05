@@ -18,6 +18,8 @@ def parse_scalar(value: str) -> object:
         return value == "true"
     if value.startswith('"') and value.endswith('"'):
         return value[1:-1]
+    if value.isdigit():
+        return int(value)
     return value
 
 

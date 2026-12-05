@@ -23,16 +23,19 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import tempfile
 import uuid
 import zipfile
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
+from server_hyperframes import HyperFramesServiceError, HyperFramesServiceManager, stop_hyperframes_processes
 
 SERVER_PACKAGE = "atom-server"
-SERVER_VERSION = "0.4.24"
+SERVER_VERSION = "0.4.26"
 MAX_BODY = 32 * 1024 * 1024
+MAX_SKILL_BODY = 96 * 1024 * 1024
 MAX_MEDIA_RESPONSE = 96 * 1024 * 1024
 MAX_INIT_IMAGE_BYTES = 12 * 1024 * 1024
 RUNTIME_TIMEOUT = 30
@@ -43,7 +46,9 @@ DEFAULT_CONFIG = {
     "runtime": {"type": "llama.cpp", "executable": "auto", "endpoint": "http://127.0.0.1:8080", "managed": False},
     "image": {"default_profile": "z-image-turbo-q4", "endpoint": "http://127.0.0.1:7861", "profiles": {}},
     "video": {"default_profile": "wan21-t2v-1.3b-q4", "image_to_video_profile": "wan21-vace-1.3b-q4km", "profiles": {}},
-    "gpu": {"enabled": True, "max_active_runtimes": 1},
+    "gpu": {"enabled": True, "max_active_runtimes": 1, "minimum_free_memory_mb": 1024, "max_graphics_jobs": 1},
+    "graphics": {"runtime": "playwright-1.56.0", "renderer": "WebGL2/ANGLE-D3D11", "max_frames": 48},
+    "hyperframes": {"node_executable": "", "version": "0.10.15", "max_archive_bytes": 67108864, "max_output_bytes": 67108864},
     "models": {"agent": "lfm3-1.7b", "code": "lfm3-1.7b", "decision": ["d1-3b"], "extraction": "nuextract-2.0-2b"},
     "deployments": {"runtimes": {}, "models": {}},
 }
@@ -226,14 +231,28 @@ def run_command(command: list[str], timeout: int = 5) -> tuple[int, str]:
 
 
 def nvidia_info() -> dict:
-    code, output = run_command(["nvidia-smi", "--query-gpu=name,memory.total,memory.free,driver_version", "--format=csv,noheader,nounits"])
+    code, output = run_command(["nvidia-smi", "--query-gpu=name,memory.total,memory.free,driver_version,utilization.gpu,memory.used", "--format=csv,noheader,nounits"])
     if code or not output:
-        return {"available": False, "name": None, "memory_total_mb": None, "memory_free_mb": None, "driver_version": None}
+        return {"available": False, "name": None, "memory_total_mb": None, "memory_free_mb": None, "driver_version": None, "utilization_gpu_percent": None, "memory_used_mb": None}
     fields = [item.strip() for item in output.splitlines()[0].split(",")]
     try:
-        return {"available": True, "name": fields[0], "memory_total_mb": int(fields[1]), "memory_free_mb": int(fields[2]), "driver_version": fields[3]}
+        return {"available": True, "name": fields[0], "memory_total_mb": int(fields[1]), "memory_free_mb": int(fields[2]), "driver_version": fields[3], "utilization_gpu_percent": int(fields[4]) if len(fields) > 4 and fields[4].isdigit() else None, "memory_used_mb": int(fields[5]) if len(fields) > 5 and fields[5].isdigit() else None}
     except (IndexError, ValueError):
-        return {"available": False, "name": None, "memory_total_mb": None, "memory_free_mb": None, "driver_version": None}
+        return {"available": False, "name": None, "memory_total_mb": None, "memory_free_mb": None, "driver_version": None, "utilization_gpu_percent": None, "memory_used_mb": None}
+
+
+def summarize_gpu_samples(samples: list[dict[str, Any]]) -> dict[str, Any]:
+    if not samples:
+        return {"available": False, "samples": 0}
+    return {
+        "available": True,
+        "name": samples[-1].get("name"),
+        "samples": len(samples),
+        "peak_utilization_gpu_percent": max((item.get("utilization_gpu_percent") or 0) for item in samples),
+        "peak_memory_used_mb": max((item.get("memory_used_mb") or 0) for item in samples),
+        "min_memory_free_mb": min((item.get("memory_free_mb") or 0) for item in samples),
+        "driver_version": samples[-1].get("driver_version"),
+    }
 
 
 def find_llama_server(config: dict, workspace: Path) -> str | None:
@@ -888,9 +907,33 @@ class AtomHTTPServer(ThreadingHTTPServer):
     daemon_threads = True
     def __init__(self, address: tuple[str, int], workspace: Path):
         self.workspace = workspace; self.config = load_config(workspace); self.credentials = load_credentials(workspace)
-        self.pairing_lock = threading.Lock(); self.inference_lock = threading.Lock()
+        self.pairing_lock = threading.Lock(); self.inference_lock = threading.Lock(); self.graphics_lock = threading.Lock(); self.graphics_status_lock = threading.Lock(); self.media_render_lock = threading.Lock()
+        self.graphics_status_cache: dict[str, Any] | None = None; self.graphics_status_checked_at = 0.0
         self.deployments = DeploymentManager(workspace, self.config)
+        self.hyperframes = HyperFramesServiceManager(workspace, self.config)
         super().__init__(address, AtomHandler)
+
+    def server_close(self) -> None:
+        try:
+            # Wait for the active render to finish its transfer and cleanup
+            # before stopping Producer and clearing its temporary workspace.
+            with self.media_render_lock:
+                self.hyperframes.shutdown()
+        finally:
+            super().server_close()
+
+    def graphics_status(self) -> dict[str, Any]:
+        with self.graphics_status_lock:
+            if self.graphics_status_cache is not None and time.monotonic() - self.graphics_status_checked_at < 60:
+                return dict(self.graphics_status_cache)
+            try:
+                from server_graphics import probe_gpu
+                result = probe_gpu()
+            except ImportError as error:
+                result = {"status": "not-installed", "gpu_accelerated": False, "reason": str(error)}
+            self.graphics_status_cache = result
+            self.graphics_status_checked_at = time.monotonic()
+            return dict(result)
 
 
 class AtomHandler(BaseHTTPRequestHandler):
@@ -905,12 +948,12 @@ class AtomHandler(BaseHTTPRequestHandler):
     def _authorized(self) -> bool:
         header = self.headers.get("Authorization", ""); prefix = "Bearer "
         return header.startswith(prefix) and token_is_valid(load_credentials(self.server.workspace), header[len(prefix):])
-    def _body(self) -> dict:
+    def _body(self, maximum: int = MAX_BODY) -> dict:
         raw_length = self.headers.get("Content-Length")
         try: length = int(raw_length or "-1")
         except ValueError: raise AtomError("Content-Length is invalid", 400)
         if length < 0: raise AtomError("Content-Length is required", 411)
-        if length > MAX_BODY: raise AtomError("Request body exceeds limit", 413, "request_too_large")
+        if length > maximum: raise AtomError("Request body exceeds limit", 413, "request_too_large")
         try: value = json.loads(self.rfile.read(length))
         except (UnicodeDecodeError, json.JSONDecodeError): raise AtomError("Request body must be JSON", 400, "invalid_json")
         if not isinstance(value, dict): raise AtomError("Request body must be a JSON object")
@@ -930,9 +973,14 @@ class AtomHandler(BaseHTTPRequestHandler):
                 video = state.get("video_profile", {})
                 system["video"] = {"id": video.get("id", self.server.config.get("video", {}).get("default_profile")), "ready": bool(video.get("ready"))}
                 self._json(200, system)
-            elif self.path == "/status": self._json(200, node_status(self.server.workspace, self.server.config))
+            elif self.path == "/status":
+                report = node_status(self.server.workspace, self.server.config)
+                report["services"] = {"hyperframes": self.server.hyperframes.status()}
+                self._json(200, report)
             elif self.path == "/ready": self._json(200, {"bootstrap": load_state(self.server.workspace).get("bootstrap", {"status": "not_started"})})
             elif self.path == "/image/status": self._json(200, image_probe(self.server.config))
+            elif self.path == "/graphics/status":
+                self._json(200, self.server.graphics_status())
             elif self.path == "/video/status":
                 state = load_state(self.server.workspace)
                 configured = self.server.config.get("video", {})
@@ -949,6 +997,7 @@ class AtomHandler(BaseHTTPRequestHandler):
                 }})
             elif self.path == "/models": self._models()
             elif self.path == "/capabilities": self._capabilities()
+            elif self.path == "/skills": self._skills()
             elif self.path == "/v1/models": self._models_openai()
             elif self.path.startswith("/jobs/"):
                 job = load_state(self.server.workspace).get("jobs", {}).get(self.path[6:])
@@ -957,7 +1006,7 @@ class AtomHandler(BaseHTTPRequestHandler):
             else: raise AtomError("Endpoint not found", 404, "not_found")
         except AtomError as error: self._error(error)
     def _logs(self) -> None:
-        names = ("bootstrap.log", "llama-server.log", "stable-diffusion.log", "atom.log")
+        names = ("bootstrap.log", "llama-server.log", "stable-diffusion.log", "atom.log", "hyperframes-install.log", "hyperframes-cpu.log", "hyperframes-gpu.log")
         logs = {}
         for name in names:
             path = self.server.workspace / "logs" / name
@@ -979,13 +1028,155 @@ class AtomHandler(BaseHTTPRequestHandler):
         catalog = self.server.config.get("deployments", {}).get("models", {})
         self._json(200, {"installed": [{"id": key, **value} for key, value in state.get("models", {}).items()], "available": external, "external": bool(external), "catalog": [{"id": key, "role": value.get("role", "text"), "version": value.get("version"), "installed": key in state.get("models", {}), "mmproj_model": value.get("mmproj_model")} for key, value in catalog.items() if isinstance(value, dict) and value.get("role") != "artifact"]})
     def _capabilities(self) -> None:
-        self._json(200, {"provider": "atom", "api_compatibility": "OpenAI chat completions plus Atom decision, extraction, image, and video endpoints", "endpoints": {"agent": "POST /v1/chat/completions", "decision": "POST /decide", "extraction": "POST /extract", "image": "POST /image", "video": "POST /video"}, "models": {"agent": self.server.config.get("models", {}).get("agent", self.server.config.get("default_model")), "decision": self.server.config.get("models", {}).get("decision", []), "extraction": self.server.config.get("models", {}).get("extraction")}, "decision_protocol": "System One via llama.cpp /v1/systemone", "image_profile": self.server.config.get("image", {}).get("default_profile"), "video_profile": self.server.config.get("video", {}).get("default_profile")})
+        self._json(200, {"provider": "atom", "api_compatibility": "OpenAI chat completions plus Atom inference and remote Skill endpoints", "endpoints": {"agent": "POST /v1/chat/completions", "decision": "POST /decide", "extraction": "POST /extract", "image": "POST /image", "video": "POST /video", "skills": "GET /skills", "skill_execution": "POST /skills/run", "gpu_graphics_status": "GET /graphics/status"}, "models": {"agent": self.server.config.get("models", {}).get("agent", self.server.config.get("default_model")), "decision": self.server.config.get("models", {}).get("decision", []), "extraction": self.server.config.get("models", {}).get("extraction")}, "decision_protocol": "System One via llama.cpp /v1/systemone", "image_profile": self.server.config.get("image", {}).get("default_profile"), "video_profile": self.server.config.get("video", {}).get("default_profile"), "remote_skills": {"execution_host": "atom-server", "image_generation": "stable-diffusion.cpp/CUDA", "image_motion": "Chromium WebGL2/ANGLE-D3D11", "hyperframes_rendering": "HyperFrames Producer with remote.cpu and remote.gpu providers", "motion_planning": "Atom CPU"}})
+    def _skills(self) -> None:
+        probe = image_probe(self.server.config)
+        image_ready = bool(probe.get("model_api") and probe.get("models"))
+        try:
+            from media_motion import SKILLS as motion_skills
+        except ImportError:
+            motion_skills = ()
+        graphics = self.server.graphics_status()
+        graphics_status = "ready" if graphics.get("gpu_accelerated") else "unverified" if graphics.get("status") == "unverified" else "blocked"
+        skills = [{"id": "image.generate", "status": "ready" if image_ready else "blocked", "location": "windows-gpu", "backend": "stable-diffusion.cpp/cuda"}, {"id": "motion.image", "status": graphics_status, "location": "windows-gpu", "backend": graphics.get("backend"), "device": graphics.get("renderer"), "reason": graphics.get("reason")}]
+        skills.extend({"id": name, "status": "ready", "location": "windows-cpu", "backend": "atom-motion-plan"} for name in motion_skills)
+        rendering = self.server.hyperframes.status()
+        cpu_provider = rendering["providers"].get("remote.cpu", {})
+        gpu_provider = rendering["providers"].get("remote.gpu", {})
+        skills.append({"id": "hyperframes.render", "status": "ready" if "ready" in {cpu_provider.get("status"), gpu_provider.get("status")} else "blocked", "location": "atom-server", "engine": "HyperFrames Producer", "providers": rendering["providers"]})
+        self._json(200, {"schema": "atom.skill-catalog/v1", "server_version": SERVER_VERSION, "skills": skills, "rendering": rendering})
+
+    def _skill_run(self, body: dict) -> None:
+        skill, value = body.get("skill"), body.get("input", {})
+        if not isinstance(skill, str) or not isinstance(value, dict):
+            raise AtomError("skill and object input are required")
+        if skill == "hyperframes.render":
+            provider = value.get("provider", "remote.cpu")
+            started = time.monotonic()
+            samples: list[dict[str, Any]] = []
+            finished = threading.Event()
+
+            def sample_gpu() -> None:
+                while not finished.is_set():
+                    sample = nvidia_info()
+                    if sample.get("available"):
+                        samples.append(sample)
+                    finished.wait(0.75)
+
+            sampler = threading.Thread(target=sample_gpu, daemon=True)
+            try:
+                if provider == "remote.gpu":
+                    current = nvidia_info()
+                    minimum_free = int(self.server.config.get("gpu", {}).get("minimum_free_memory_mb", 1024))
+                    if current.get("available") and (current.get("memory_free_mb") or 0) < minimum_free:
+                        raise AtomError(f"GPU memory is busy: need at least {minimum_free} MB free before rendering", 429, "gpu_busy")
+                    if current.get("available"):
+                        samples.append(current)
+                    sampler.start()
+                # One media render at a time; GPU renders also exclude image/video inference.
+                with self.server.media_render_lock:
+                    if provider == "remote.gpu":
+                        with self.server.graphics_lock, self.server.inference_lock:
+                            result = self.server.hyperframes.render(value, provider)
+                    else:
+                        result = self.server.hyperframes.render(value, provider)
+            except HyperFramesServiceError as error:
+                raise AtomError(str(error), error.status, error.code) from error
+            finally:
+                finished.set()
+                if sampler.is_alive():
+                    sampler.join(timeout=2)
+            result["execution"]["elapsed_ms"] = round((time.monotonic() - started) * 1000)
+            if provider == "remote.gpu":
+                result["execution"]["gpu_metrics"] = summarize_gpu_samples(samples)
+            log_event("HyperFrames remote render completed", provider=provider, elapsed_ms=result["execution"]["elapsed_ms"], duration_seconds=result["video"].get("duration_seconds"))
+            self._json(200, result)
+            return
+        if skill in {"image.generate", "prompt-to-image"}:
+            started = time.monotonic()
+            with self.server.graphics_lock, self.server.inference_lock:
+                result = self._generate_image(value)
+            result["skill"] = "image.generate"
+            result["execution"] = {"host": "atom-server", "platform": "windows", "location": "windows-gpu", "backend": "stable-diffusion.cpp/cuda", "elapsed_ms": round((time.monotonic() - started) * 1000), "gpu": result.pop("gpu_metrics", {})}
+            self._json(200, result)
+            return
+        if skill in {"motion.image", "graphics.webgl-motion"}:
+            try:
+                from server_graphics import GraphicsError, render_image_motion
+            except ImportError as error:
+                raise AtomError("GPU motion runtime is not installed. Update Atom Server on Windows.", 503, "graphics_runtime_unavailable") from error
+            started = time.monotonic()
+            samples: list[dict[str, Any]] = []
+            finished = threading.Event()
+
+            def sample_gpu() -> None:
+                while not finished.is_set():
+                    sample = nvidia_info()
+                    if sample.get("available"):
+                        samples.append(sample)
+                    finished.wait(0.75)
+
+            sampler = threading.Thread(target=sample_gpu, daemon=True)
+            try:
+                with self.server.graphics_lock, self.server.inference_lock:
+                    initial_sample = nvidia_info()
+                    if initial_sample.get("available"):
+                        minimum_free = int(self.server.config.get("gpu", {}).get("minimum_free_memory_mb", 1024))
+                        if (initial_sample.get("memory_free_mb") or 0) < minimum_free:
+                            raise AtomError(f"GPU memory is busy: need at least {minimum_free} MB free before motion rendering", 429, "gpu_busy")
+                        samples.append(initial_sample)
+                    sampler.start()
+                    result = render_image_motion(value)
+            except AtomError:
+                raise
+            except GraphicsError as error:
+                raise AtomError(str(error), 400, "graphics_input_invalid") from error
+            finally:
+                finished.set()
+                if sampler.is_alive():
+                    sampler.join(timeout=2)
+            result["execution"]["elapsed_ms"] = round((time.monotonic() - started) * 1000)
+            result["execution"]["gpu_metrics"] = summarize_gpu_samples(samples)
+            log_event("remote GPU motion Skill completed", skill="motion.image", backend=result["execution"].get("backend"), renderer=result["execution"].get("gpu_renderer"), elapsed_ms=result["execution"].get("elapsed_ms"), gpu_peak_utilization=result["execution"]["gpu_metrics"].get("peak_utilization_gpu_percent"))
+            self._json(200, result)
+            return
+        if skill.startswith("motion."):
+            try:
+                from media_motion import SKILLS as motion_skills, apply_skill as apply_motion_skill
+            except ImportError as error:
+                raise AtomError("Server motion Skills are not installed. Update Atom Server.", 503, "motion_runtime_unavailable") from error
+            if skill not in motion_skills:
+                raise AtomError(f"Unknown motion Skill: {skill}", 404, "skill_not_found")
+            project, config = value.get("project"), value.get("config", {})
+            scene_id, cues = value.get("scene_id"), value.get("caption_cues")
+            if not isinstance(project, dict) or not isinstance(config, dict):
+                raise AtomError("input.project and input.config must be objects")
+            if cues is not None and not isinstance(cues, dict):
+                raise AtomError("input.caption_cues must be an object")
+            started = time.monotonic()
+            try:
+                with tempfile.TemporaryDirectory(prefix="atom-motion-") as temporary:
+                    root = Path(temporary)
+                    (root / "scene.json").write_text(json.dumps(project, ensure_ascii=False), encoding="utf-8")
+                    config_path = root / "skill-config.json"
+                    config_path.write_text(json.dumps({"schema": "atom.motion-skill-config/v1", "skill": skill, "config": config}, ensure_ascii=False), encoding="utf-8")
+                    if cues is not None:
+                        (root / "caption-cues.json").write_text(json.dumps(cues, ensure_ascii=False), encoding="utf-8")
+                    result = apply_motion_skill(root, skill, config_path=config_path, scene_id=scene_id)
+                    output_project = json.loads((root / "scene.json").read_text(encoding="utf-8"))
+                    motion_plan = json.loads((root / "motion-plan.json").read_text(encoding="utf-8"))
+            except (ValueError, OSError, json.JSONDecodeError) as error:
+                raise AtomError(f"Motion Skill failed validation: {error}", 400, "skill_input_invalid") from error
+            self._json(200, {"status": "completed", "skill": skill, "output": {"project": output_project, "motion_plan": motion_plan}, "execution": {"host": "atom-server", "platform": "windows", "location": "windows-cpu", "backend": "atom-motion-plan", "elapsed_ms": round((time.monotonic() - started) * 1000)}, "metadata": {"schema": result.get("schema")}})
+            return
+        raise AtomError(f"Skill is not registered on Atom Server: {skill}", 404, "skill_not_found")
+
     def _models_openai(self) -> None:
         models = self.server.config.get("deployments", {}).get("models", {})
         self._json(200, {"object": "list", "data": [{"id": key, "object": "model", "owned_by": "atom", "role": value.get("role", "text")} for key, value in models.items() if isinstance(value, dict) and value.get("role") != "artifact"]})
     def do_POST(self) -> None:
         try:
-            body = self._body()
+            body = self._body(MAX_SKILL_BODY if self.path == "/skills/run" else MAX_BODY)
             if self.path == "/pair":
                 self._pair(body)
             elif not self._guard():
@@ -998,7 +1189,10 @@ class AtomHandler(BaseHTTPRequestHandler):
             elif self.path == "/decide": self._decide(body)
             elif self.path == "/extract": self._extract(body)
             elif self.path == "/image": self._image(body)
-            elif self.path == "/video": self._video(body)
+            elif self.path == "/skills/run": self._skill_run(body)
+            elif self.path == "/video":
+                with self.server.graphics_lock, self.server.inference_lock:
+                    self._video(body)
             else: raise AtomError("Endpoint not found", 404, "not_found")
         except AtomError as error: self._error(error)
     def _pair(self, body: dict) -> None:
@@ -1161,6 +1355,13 @@ class AtomHandler(BaseHTTPRequestHandler):
         if usage is not None: response["usage"] = usage
         self._json(200, response)
     def _image(self, body: dict) -> None:
+        started = time.monotonic()
+        with self.server.graphics_lock, self.server.inference_lock:
+            response = self._generate_image(body)
+        response["execution"] = {"host": "atom-server", "platform": "windows", "location": "windows-gpu", "backend": "stable-diffusion.cpp/cuda", "elapsed_ms": round((time.monotonic() - started) * 1000), "gpu": response.pop("gpu_metrics", {})}
+        self._json(200, response)
+
+    def _generate_image(self, body: dict) -> dict:
         prompt = body.get("prompt")
         negative_prompt = body.get("negative_prompt", "static shot, still image, frozen frame, no motion, camera locked, blurry, low quality, text, watermark")
         width, height, steps = body.get("width", 1024), body.get("height", 1024), body.get("steps", 8)
@@ -1172,16 +1373,20 @@ class AtomHandler(BaseHTTPRequestHandler):
             raise AtomError("width and height must be multiples of 64 between 256 and 2048")
         if not isinstance(steps, int) or not 1 <= steps <= 30:
             raise AtomError("steps must be between 1 and 30")
+        gpu = nvidia_info()
+        minimum_free_mb = int(self.server.config.get("gpu", {}).get("minimum_free_memory_mb", 1024))
+        if gpu.get("available") and (gpu.get("memory_free_mb") or 0) < minimum_free_mb:
+            raise AtomError(f"GPU memory is busy: need at least {minimum_free_mb} MB free before image generation", 429, "gpu_busy")
         components = self._profile_model_files("image")
         profile = self.server.config["image"]["default_profile"]
         payload = {"prompt": prompt.strip(), "negative_prompt": negative_prompt.strip(), "width": width, "height": height, "batch_count": 1,
                    "sample_params": {"sample_steps": steps, "guidance": {"txt_cfg": 1.0}},
                    "model": {"recipe": "z-image-turbo", "models": components}}
-        result = self._native_generation("img_gen", payload)
+        result = self._native_generation("img_gen", payload, collect_gpu=True)
         images = result.get("result", {}).get("images")
         if not isinstance(images, list) or not images or not isinstance(images[0], dict) or not isinstance(images[0].get("b64_json"), str):
             raise AtomError("stable-diffusion.cpp returned no image", 502, "image_response_invalid")
-        self._json(200, {"status": "completed", "profile": profile, "data": [{"b64_json": images[0]["b64_json"]}]})
+        return {"status": "completed", "profile": profile, "data": [{"b64_json": images[0]["b64_json"]}], "gpu_metrics": result.get("_atom_gpu_metrics", {})}
 
     def _profile_model_files(self, kind: str, profile_id: str | None = None) -> dict[str, str]:
         config = self.server.config[kind]
@@ -1198,7 +1403,7 @@ class AtomHandler(BaseHTTPRequestHandler):
             result[slot] = path.relative_to(models_root).as_posix()
         return result
 
-    def _native_generation(self, mode: str, payload: dict) -> dict:
+    def _native_generation(self, mode: str, payload: dict, collect_gpu: bool = False) -> dict:
         probe = image_probe(self.server.config)
         if not probe["model_api"]:
             raise AtomError("stable-diffusion.cpp is not ready. Check atom status and logs/stable-diffusion.log.", 503, "image_runtime_unavailable")
@@ -1207,6 +1412,11 @@ class AtomHandler(BaseHTTPRequestHandler):
         if status >= 400 or not isinstance(job_id, str):
             raise AtomError(f"stable-diffusion.cpp rejected the {mode} request: {job}", 502, f"{mode}_failed")
         log_event("generation job accepted", mode=mode, job=job_id)
+        gpu_samples: list[dict[str, Any]] = []
+        if collect_gpu:
+            sample = nvidia_info()
+            if sample.get("available"):
+                gpu_samples.append(sample)
         deadline = time.monotonic() + 7200
         next_progress = time.monotonic() + 30
         while time.monotonic() < deadline:
@@ -1215,6 +1425,11 @@ class AtomHandler(BaseHTTPRequestHandler):
                 raise AtomError(f"Could not read generation job status: {result}", 502, f"{mode}_failed")
             if result.get("status") == "completed":
                 log_event("generation job completed", mode=mode, job=job_id)
+                if collect_gpu:
+                    sample = nvidia_info()
+                    if sample.get("available"):
+                        gpu_samples.append(sample)
+                    result["_atom_gpu_metrics"] = summarize_gpu_samples(gpu_samples)
                 return result
             if result.get("status") in ("failed", "cancelled"):
                 error = result.get("error", {})
@@ -1223,6 +1438,10 @@ class AtomHandler(BaseHTTPRequestHandler):
             if time.monotonic() >= next_progress:
                 log_event("generation job progress", mode=mode, job=job_id, status=result.get("status", "running"), progress=result.get("progress", "unknown"))
                 next_progress = time.monotonic() + 30
+            if collect_gpu:
+                sample = nvidia_info()
+                if sample.get("available"):
+                    gpu_samples.append(sample)
             time.sleep(2)
         raise AtomError(f"{mode} generation timed out after two hours", 504, f"{mode}_timeout")
 
@@ -1396,13 +1615,27 @@ def cli_start(workspace: Path) -> int:
 
 def cli_stop(workspace: Path) -> int:
     state = load_state(workspace); record = state.get("server")
-    if not record: print("Atom is not running."); return 0
+    if not record:
+        stopped, error = stop_hyperframes_processes(workspace)
+        if not stopped:
+            print(error or "Could not safely stop HyperFrames services.", file=sys.stderr)
+            return 1
+        print("Atom is not running.")
+        return 0
     pid = record.get("pid")
     if not isinstance(pid, int) or not pid_alive(pid):
+        stopped, error = stop_hyperframes_processes(workspace)
+        if not stopped:
+            print(error or "Could not safely stop HyperFrames services.", file=sys.stderr)
+            return 1
         state["server"] = None; save_state(workspace, state)
         print("Atom was not running. Removed stale state.")
         return 0
     if not is_owned_process(record, pid): print("Cannot verify Atom process ownership. No process was stopped.", file=sys.stderr); return 1
+    hyperframes_stopped, hyperframes_error = stop_hyperframes_processes(workspace)
+    if not hyperframes_stopped:
+        print(hyperframes_error or "Could not safely stop HyperFrames services.", file=sys.stderr)
+        return 1
     try: stop_managed_runtime(workspace)
     except AtomError: pass
     image_process = state.get("image_process") if isinstance(state.get("image_process"), dict) else None

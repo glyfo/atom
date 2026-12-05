@@ -16,6 +16,8 @@ def _scalar(value: str) -> object:
         return value == "true"
     if value.startswith('"') and value.endswith('"'):
         return value[1:-1]
+    if value.isdigit():
+        return int(value)
     return value
 
 
@@ -83,6 +85,7 @@ class LineDefinition:
     inputs: tuple[str, ...]
     outputs: tuple[str, ...]
     stages: tuple[str, ...]
+    target_duration_seconds: int = 45
 
 
 class DefinitionRepository:
@@ -152,6 +155,13 @@ class DefinitionRepository:
         version = data.get("version")
         if data.get("id") != line_id or not isinstance(version, str):
             raise DefinitionError(f"{path}: invalid Line definition")
+        raw_duration = data.get("target_duration_seconds", "45")
+        try:
+            target_duration = int(raw_duration)
+        except (TypeError, ValueError) as error:
+            raise DefinitionError(f"{path}: target_duration_seconds must be from 30 through 60") from error
+        if not 30 <= target_duration <= 60:
+            raise DefinitionError(f"{path}: target_duration_seconds must be from 30 through 60")
         return LineDefinition(
             factory=factory_id,
             id=line_id,
@@ -159,6 +169,7 @@ class DefinitionRepository:
             inputs=self._strings(data.get("inputs"), "inputs", path),
             outputs=self._strings(data.get("outputs"), "outputs", path),
             stages=self._strings(data.get("stages"), "stages", path),
+            target_duration_seconds=target_duration,
         )
 
     def stage(self, stage_id: str, factory_id: str | None = None) -> dict[str, object]:

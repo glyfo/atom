@@ -1,9 +1,7 @@
 id: brand-profile
-version: 0.1.0
-description: Approved visual and editorial rules for a brand.
+version: 1.0.0
+description: Versioned and approved brand identity reusable across Factories.
 format: json
 contract:
   required_fields:
-    - colors
     - typography
-    - tone

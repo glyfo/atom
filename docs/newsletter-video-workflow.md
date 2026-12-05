@@ -4,21 +4,44 @@ Atom turns a reviewed newsletter into a short vertical video project. Newsletter
 
 ## Standard workflow: `atom factory`
 
-Use `atom factory` for a complete, traceable production Run. It reads the `media/newsletter-to-video` Line bundled in Atom, manages intermediate Artifacts, runs Atom Skills in process, and pauses at the asset-review and release-review gates.
-
-Check the local definition and the environment:
+Use the Brand Factory to create and approve a portable Brand Profile once. It records palette roles, typefaces, assets, voice guidance, image direction, and source hashes. Palette can come from explicit roles in the brief or deterministic sampling from artwork. Review the candidate and its contrast check before approval. The Factory does not assign the profile to a newsletter or production Line.
 
 ```bash
-atom factory doctor --profile cinematic-premium-v2
+atom factory run brand identity-to-profile \
+  --brand-source brand-source \
+  --brand-brief brand-source/brand-brief.json
+atom factory approve-brand-profile PATH_TO_CANDIDATE
 ```
 
-Start a premium Run:
+The Media Factory consumes that approved profile with independent composition, format, and quality inputs. It resolves them before any creative Skill runs and stores `resolved-media-profile.json` in the Run. `premium` means the output must pass premium quality checks. It does not bundle brand styling with one production workflow.
+
+Media Run outputs are stored outside the Factory definition tree. By default, Runs go to Atom's application support directory. Pass `--output-dir` to use a separate execution root; Atom creates one unique subfolder per Run. Pass that same directory to `status`, `approve-assets`, `approve-release`, and `resume` so they reopen the Run in the right place.
+
+Use `media/newsletter-to-storyboard` when you want the narrative and editable storyboard without rendering or generating images. It consumes the same Brand Profile and profile catalogs as `newsletter-to-video`.
 
 ```bash
-atom factory run media/newsletter-to-video \
+atom factory run media newsletter-to-storyboard \
   --newsletter newsletter.md \
-  --brand-profile brand.json \
-  --profile cinematic-premium-v2
+  --brand-profile PATH_TO_APPROVED_BRAND_PROFILE \
+  --composition editorial \
+  --format linkedin-vertical \
+  --quality premium
+```
+
+```bash
+atom factory doctor \
+  --brand-profile PATH_TO_APPROVED_BRAND_PROFILE \
+  --composition editorial \
+  --format linkedin-vertical \
+  --quality premium
+
+atom factory run media newsletter-to-video \
+  --newsletter newsletter.md \
+  --brand-profile PATH_TO_APPROVED_BRAND_PROFILE \
+  --composition editorial \
+  --format linkedin-vertical \
+  --quality premium \
+  --output-dir /tmp/atom-media-run
 ```
 
 Review the generated assets before approving them. Then resume the Run. Review the final video, audio, captions, and thumbnail before you approve the release. Atom creates the delivery package after approval.
@@ -26,16 +49,37 @@ Review the generated assets before approving them. Then resume the Run. Review t
 Use the returned Run ID to inspect and advance the work:
 
 ```bash
-atom factory status RUN_ID
-atom factory approve-assets RUN_ID
-atom factory resume RUN_ID
-atom factory approve-release RUN_ID
-atom factory resume RUN_ID
+atom factory status RUN_ID --output-dir /tmp/atom-media-run
+atom factory approve-assets RUN_ID --output-dir /tmp/atom-media-run
+atom factory resume RUN_ID --output-dir /tmp/atom-media-run
+atom factory approve-release RUN_ID --output-dir /tmp/atom-media-run
+atom factory resume RUN_ID --output-dir /tmp/atom-media-run
 ```
 
-`cinematic-premium-v2` is a production profile consumed by the one `newsletter-to-video` Line. It requires portrait assets, varied layouts, and a passing quality report. It does not create a second workflow.
+Open the `newsletter-to-video/` folder inside that Run to follow the production in order. Each numbered Stage has `input/`, `output/`, and `evidence/`; its `artifact.json` shows the type, checksum, validation state, and producing Stage. The `motion.design` Stage composes nine CPU motion Skills into `motion-plan.json` and emits a new compiled `timeline` Artifact. HyperFrames renders the scene project, then `motion.evaluate` writes `motion-evaluation.json` and a contact sheet before audio mixing.
 
-The local definition tree is part of this repository. `factories/media/factory.yaml` owns the Factory. Its Line selects the active Stages. Each Stage declares the Artifact inputs and outputs, Factory Skills, dependencies, and any approval gate. `artifacts/` defines the Artifact contracts. `factory_bindings/atom-local/` maps Factory Skills to executable Atom Skills. The runtime records Run, Stage attempt, Skill attempt, and Artifact evidence under the local Factory run directory.
+The folder includes `trace.json`, exported as OTLP/JSON OpenTelemetry. It contains a parent span per Run, a span per Stage attempt, and child spans for each Atom Skill invocation, with timing, status, response preview, and Artifact references. This trace can be loaded into an OpenTelemetry-compatible viewer; the linked Stage Artifacts remain available for human and agent review.
+
+```text
+RUN_ID/
+  newsletter-to-video/
+    01-profile.resolve/{input,output,evidence}/
+    02-content.extract/{input,output,evidence}/
+    03-video.blueprint.design/{input,output,evidence}/
+    08-motion.design/{input,output,evidence}/
+    11-motion.evaluate/{input,output,evidence}/
+    ...
+    trace.json
+    README.md
+```
+
+The old `--profile cinematic-editorial`, `--profile data-newsroom`, and `--profile cinematic-premium-v2` flags remain as migration aliases. New runs should choose `--composition`, `--format`, and `--quality` separately.
+
+Each profile selector accepts either an installed catalog ID or a path to a JSON profile with an `id` and `version`. This lets teams introduce their own compatible compositions, output formats, and quality policies without editing the Line or Atom binding. The current renderer supports 1080 × 1920 at 30 fps and the scene patterns and effect recipes shipped with Atom.
+
+The local definition tree is part of this repository. `factories/brand/` defines the Brand Factory. `factories/media/` defines Media production. Each Stage declares Artifact inputs and outputs, Skills, dependencies, and approval gates. `factory_bindings/atom-local/` maps Skills to executable Atom Skills. It does not own palette, typography, composition, or quality choices. The runtime records profile versions and hashes alongside the Run and its Stage, Skill, and Artifact evidence.
+
+The motion contract, reusable Skills, CLI examples, and current renderer limits are documented in [Advanced motion Skills](advanced-motion-skills.md).
 
 ## Individual Skills: manual and diagnostic workflow
 
@@ -155,7 +199,7 @@ PATH="$HOME/.atom-media/bin:$PATH" atom skill scene-render \
   --input-dir linkedin-project --output silent-master.mp4
 ```
 
-For a premium v2 project, replace `linkedin-project` with `premium-project`. Run `npm ci` in Atom's `remotion/` directory before the first render. `scene-render` reads the premium quality policy before it starts Remotion. It rejects a project that has missing approved portrait assets, too few layouts, repeated transitions, or a quote card used as a fallback for missing imagery. Premium scene review renders midpoint stills through Remotion. It does not require Python Playwright. Fix the storyboard or assets, recompose, run `scene-effects --recipe premium-v2`, and run `scene-review` again before rendering.
+For a premium project, replace `linkedin-project` with `premium-project`. Homebrew installs the pinned HyperFrames runtime with Atom. For a source checkout, run `cd hyperframes && npm ci && npx hyperframes browser ensure`. `scene-render` checks the premium quality policy and lints the native HyperFrames project before rendering. It rejects missing approved portrait assets, too few layouts, repeated transitions, and quote cards used in place of imagery. Premium pre-render scene review uses `hyperframes snapshot` to capture midpoint frames from that same composition. Fix the storyboard or assets, recompose, run `scene-effects --recipe premium-v2`, and run `scene-review` again before rendering.
 
 Generate narration from the approved narrative, or use a reviewed recording:
 
@@ -200,4 +244,4 @@ The review report separates deterministic checks from human judgment. It checks 
 
 `atom test cpu` renders a 30-second project with all local visual components. It does not use the Atom server or GPU endpoints. The output and report are saved under `atom-cpu-test/`.
 
-Premium video rendering requires Node, the project-local Remotion dependencies, Chromium, FFmpeg, and ffprobe. Legacy Canvas rendering requires Python Playwright, Chromium, FFmpeg, and ffprobe. The local utility commands do not require a connected Atom node. Newsletter drafting and generated stills do.
+Premium video rendering and pre-render scene review require Node.js 22.19 or later, HyperFrames 0.10.15, GSAP 3.15.0, Chromium, FFmpeg, and ffprobe. Legacy Canvas rendering and review require Python Playwright, Chromium, FFmpeg, and ffprobe. The local utility commands do not require a connected Atom node. Newsletter drafting and generated stills do. Atom Server rendering is not enabled in this release.

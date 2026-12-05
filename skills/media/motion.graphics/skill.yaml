@@ -1,0 +1,6 @@
+id: motion.graphics
+version: 1.0.0
+description: Define reusable path, chart, diagram, and label animation behavior for Atom motion scenes.
+implementation:
+  type: executable
+  entrypoint: atom skill motion-graphics

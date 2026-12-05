@@ -44,8 +44,8 @@ def load_style_profile(profile: str | Path) -> dict[str, Any]:
     if missing:
         raise StyleError("Style profile is missing: " + ", ".join(missing))
     canvas = value["canvas"]
-    if canvas != {"width": 1080, "height": 1920, "fps": 30}:
-        raise StyleError("Media style canvas must be 1080 × 1920 at 30 fps")
+    if (not isinstance(canvas, dict) or canvas.get("width") != 1080 or canvas.get("height") != 1920 or canvas.get("fps") != 30):
+        raise StyleError("Current Media renderer requires 1080 × 1920 at 30 fps")
     safe = value["safe_area"]
     if not isinstance(safe, dict) or any(not isinstance(safe.get(k), int) or safe[k] < 0 for k in ("left", "right", "top", "bottom")):
         raise StyleError("safe_area must contain nonnegative left, right, top, and bottom pixels")
@@ -67,19 +67,20 @@ def load_style_profile(profile: str | Path) -> dict[str, Any]:
         raise StyleError("fonts must be a nonempty map")
     font_hashes = {}
     for name, font in fonts.items():
-        if not isinstance(font, dict) or not isinstance(font.get("family"), str) or not isinstance(font.get("file"), str):
-            raise StyleError(f"fonts.{name} needs a family and a bundled file")
+        if not isinstance(font, dict) or not isinstance(font.get("family"), str) or not font["family"].strip():
+            raise StyleError(f"fonts.{name} needs a family name")
         weights = font.get("weights")
         if not isinstance(weights, list) or not weights or any(not isinstance(weight, int) or isinstance(weight, bool) or weight < 100 or weight > 900 or weight % 100 for weight in weights):
             raise StyleError(f"fonts.{name}.weights must list supported CSS weights from 100 to 900")
-        font_path = (path.parent / font["file"]).resolve()
-        try:
-            font_path.relative_to(path.parent.resolve())
-        except ValueError as error:
-            raise StyleError(f"fonts.{name} file escapes the style profile directory") from error
-        if not font_path.is_file():
-            raise StyleError(f"Missing bundled font: {font_path}")
-        font_hashes[name] = hashlib.sha256(font_path.read_bytes()).hexdigest()
+        if font.get("file"):
+            font_path = (path.parent / font["file"]).resolve()
+            try:
+                font_path.relative_to(path.parent.resolve())
+            except ValueError as error:
+                raise StyleError(f"fonts.{name} file escapes the style profile directory") from error
+            if not font_path.is_file():
+                raise StyleError(f"Missing bundled font: {font_path}")
+            font_hashes[name] = hashlib.sha256(font_path.read_bytes()).hexdigest()
     backgrounds = [key for key in ("background", "paper") if key in palette]
     foreground = "foreground" if "foreground" in palette else "ink"
     if not backgrounds or foreground not in palette:

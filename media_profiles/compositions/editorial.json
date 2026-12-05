@@ -1,0 +1,11 @@
+{
+  "id": "editorial",
+  "version": "1.0.0",
+  "description": "Editorial scenes with image-led openings, varied story layouts, and a clear close.",
+  "pattern": "hook-story-cta",
+  "effects_recipe": "premium-v2",
+  "imagery": {"mode": "documentary-editorial", "prompt_rules": ["one clear photographic subject", "motivated light", "photograph only, no typography or infographic", "no words, letters, labels, screens, logos, or watermarks", "no split panels or before-and-after comparisons", "leave clean negative space for scene typography"]},
+  "graphics": {"style": "editorial", "panel_radius": 20, "line_weight": 5, "chart_labels": "direct"},
+  "motion": {"image_modes": ["slow-push", "slow-pull", "horizontal-drift"], "default_image_motion": "slow-push", "max_scale_change": 0.08},
+  "transitions": {"allowed": ["cut", "dissolve", "wipe", "push"], "default": "dissolve", "wipe_seconds": 0.42}
+}

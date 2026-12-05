@@ -1,10 +1,12 @@
 id: quality.evaluate
 version: 1.0.0
-objective: Evaluate the timeline against the selected production profile before rendering.
+objective: Evaluate the timeline against the selected quality profile before rendering.
 inputs:
   - video-blueprint
   - approved-asset-set
   - timeline
+  - motion-plan
+  - resolved-media-profile
 outputs:
   - quality-report
 execution:
@@ -12,6 +14,6 @@ execution:
 skills:
   - quality.evaluate
 depends_on:
-  - timeline.compose
+  - motion.design
 acceptance:
   - quality-policy-evaluated

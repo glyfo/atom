@@ -1,0 +1,6 @@
+id: motion.evaluate
+version: 1.0.0
+description: Inspect rendered motion coverage, frame samples, technical format, and human-review evidence.
+implementation:
+  type: executable
+  entrypoint: atom skill motion-evaluate

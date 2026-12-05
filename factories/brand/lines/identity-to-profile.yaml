@@ -1,0 +1,8 @@
+id: identity-to-profile
+version: 1.0.0
+inputs:
+  - brand-source
+outputs:
+  - brand-profile
+stages:
+  - brand.profile.extract

@@ -3,6 +3,7 @@ version: 1.0.0
 objective: Record the operator's release approval after the reviewed delivery package is available.
 inputs:
   - video-package
+  - resolved-media-profile
 outputs:
   - release-evidence
 execution:

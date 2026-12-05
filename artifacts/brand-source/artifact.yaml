@@ -1,0 +1,7 @@
+id: brand-source
+version: 1.0.0
+description: Operator-supplied brand assets and structured identity brief.
+format: directory
+contract:
+  required_fields:
+    - brand-brief.json

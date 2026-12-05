@@ -4,6 +4,7 @@ objective: Compose a production timeline from an approved blueprint and assets.
 inputs:
   - video-blueprint
   - approved-asset-set
+  - resolved-media-profile
 outputs:
   - timeline
   - caption-cues

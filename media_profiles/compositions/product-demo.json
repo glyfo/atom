@@ -1,0 +1,11 @@
+{
+  "id": "product-demo",
+  "version": "1.0.0",
+  "description": "A product problem, demonstration, and outcome in a compact story.",
+  "pattern": "hook-story-cta",
+  "effects_recipe": "premium-v2",
+  "imagery": {"mode": "product-editorial", "prompt_rules": ["show one product or use case", "text-free", "preserve product details", "no invented logos"]},
+  "graphics": {"style": "product-editorial", "panel_radius": 24, "line_weight": 4, "chart_labels": "direct"},
+  "motion": {"image_modes": ["slow-push", "slow-pull", "horizontal-drift"], "default_image_motion": "slow-push", "max_scale_change": 0.06},
+  "transitions": {"allowed": ["cut", "dissolve", "wipe", "push"], "default": "dissolve", "wipe_seconds": 0.4}
+}

@@ -156,11 +156,11 @@ def _capture_project_frames(project_dir: Path, scenes: list[dict[str, Any]], tar
 
 
 def _capture_premium_frames(project_dir: Path, scenes: list[dict[str, Any]], target_dir: Path) -> list[dict[str, Any]]:
-    """Render premium review stills with the Remotion bridge, never Playwright."""
+    """Capture premium review stills from the HyperFrames composition timeline."""
     try:
-        from media_remotion import render_premium_still
+        from media_hyperframes import HyperFramesRenderError, render_hyperframes_stills
     except ImportError as error:
-        raise MediaReviewError("Premium scene review requires the local Remotion renderer") from error
+        raise MediaReviewError("Premium scene review requires the HyperFrames renderer") from error
     project = _read_json(project_dir / "scene.json")
     fps = project.get("fps", 30)
     if not isinstance(fps, int) or isinstance(fps, bool) or fps <= 0:
@@ -171,11 +171,15 @@ def _capture_premium_frames(project_dir: Path, scenes: list[dict[str, Any]], tar
         duration_frames = max(1, round(float(scene["duration_seconds"]) * fps))
         frame_number = elapsed_frames + duration_frames // 2
         target = target_dir / f"scene-{index+1:02d}-{scene['id']}.png"
-        render_premium_still(project_dir, frame_number, target)
-        if not target.is_file() or target.stat().st_size == 0:
-            raise MediaReviewError(f"Remotion did not create a review frame for {scene['id']}")
         frames.append({"scene_id": scene["id"], "seconds": round(frame_number / fps, 3), "path": str(target)})
         elapsed_frames += duration_frames
+    try:
+        render_hyperframes_stills(project_dir, [(round(float(item["seconds"]) * fps), Path(item["path"])) for item in frames])
+    except HyperFramesRenderError as error:
+        raise MediaReviewError(str(error)) from error
+    missing = [item["scene_id"] for item in frames if not Path(item["path"]).is_file() or Path(item["path"]).stat().st_size == 0]
+    if missing:
+        raise MediaReviewError("HyperFrames did not create review frames for: " + ", ".join(missing))
     return frames
 
 
@@ -186,7 +190,11 @@ def _write_premium_contact_sheet(frames: list[dict[str, Any]], target: Path) -> 
     command = [shutil.which("ffmpeg") or "ffmpeg", "-hide_banner", "-loglevel", "error"]
     for image in inputs:
         command += ["-i", image]
-    command += ["-filter_complex", f"xstack=inputs={len(inputs)}:layout=" + "|".join(f"{(index % 3) * 360}_{(index // 3) * 640}" for index in range(len(inputs))) + ":fill=black,scale=1080:1280", "-frames:v", "1", "-y", str(target)]
+    scaled = ";".join(f"[{index}:v]scale=360:640[s{index}]" for index in range(len(inputs)))
+    labels = "".join(f"[s{index}]" for index in range(len(inputs)))
+    layout = "|".join(f"{(index % 3) * 360}_{(index // 3) * 640}" for index in range(len(inputs)))
+    filter_graph = f"{scaled};{labels}xstack=inputs={len(inputs)}:layout={layout}:fill=black[out]"
+    command += ["-filter_complex", filter_graph, "-map", "[out]", "-frames:v", "1", "-y", str(target)]
     result = subprocess.run(command, capture_output=True, text=True, check=False, timeout=60)
     if result.returncode or not target.is_file() or target.stat().st_size == 0:
         raise MediaReviewError(f"Could not create premium contact sheet: {result.stderr[-1000:]}")
@@ -204,6 +212,7 @@ def scene_review(project_dir: Path, *, output_dir: Path | None = None, video_pat
     if video_path:
         video_path = video_path.expanduser().resolve()
         elapsed = 0.0
+        video_duration = sum(float(scene["duration_seconds"]) for scene in scenes)
         for index, scene in enumerate(scenes):
             duration = float(scene["duration_seconds"])
             seconds = elapsed + duration / 2
@@ -213,6 +222,8 @@ def scene_review(project_dir: Path, *, output_dir: Path | None = None, video_pat
             elapsed += duration
             if index and any(effect.get("type") == "scene-transition" and effect.get("mode") not in ("cut", "none") for effect in scene.get("effects", []) if isinstance(effect, dict)):
                 for side, at in (("before", max(0, elapsed - 0.05)), ("after", elapsed + 0.05)):
+                    if at >= video_duration:
+                        continue
                     transition_path = review_dir / f"transition-{index:02d}-{side}.png"
                     _extract_video_frame(video_path, at, transition_path)
                     frames.append({"scene_id": f"transition-{index:02d}-{side}", "seconds": round(at, 3), "path": str(transition_path)})
@@ -243,7 +254,7 @@ def scene_review(project_dir: Path, *, output_dir: Path | None = None, video_pat
     report["contact_sheet"] = str(review_dir / "contact-sheet.png")
     report["final_video_sampled"] = str(video_path) if video_path else None
     report["final_video_sha256"] = _sha256(video_path) if video_path else None
-    report["render_engine"] = "remotion" if premium else "canvas-playwright"
+    report["render_engine"] = "hyperframes" if premium else "canvas-playwright"
     if report.get("premium_quality", {}).get("applicable"):
         (review_dir / "premium-quality.json").write_text(
             json.dumps(report["premium_quality"], ensure_ascii=False, indent=2) + "\n",

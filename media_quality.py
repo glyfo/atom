@@ -37,7 +37,15 @@ def _read_json(path: Path, *, required: bool = True) -> dict[str, Any]:
 
 
 def _check(identifier: str, passed: bool, **details: Any) -> dict[str, Any]:
-    return {"id": identifier, "passed": passed, **details}
+    return {
+        "id": identifier,
+        "passed": passed,
+        "criterion": identifier,
+        "method": "deterministic",
+        "result": "passed" if passed else "failed",
+        "evidence": details,
+        **details,
+    }
 
 
 def _scene_effects(scene: dict[str, Any]) -> set[str]:
@@ -68,9 +76,13 @@ def premium_quality_report(project_dir: Path) -> dict[str, Any]:
     project_dir = project_dir.expanduser().resolve()
     project = _read_json(project_dir / "scene.json")
     style = project.get("style_profile", {})
-    if not isinstance(style, dict) or style.get("style_id") != PREMIUM_STYLE_ID:
+    quality_profile = style.get("quality_profile") if isinstance(style, dict) else None
+    quality_id = quality_profile.get("id") if isinstance(quality_profile, dict) else None
+    legacy_premium = isinstance(style, dict) and style.get("style_id") == PREMIUM_STYLE_ID
+    if not isinstance(style, dict) or (quality_id is None and not legacy_premium):
         return {
             "schema": "atom.premium-quality/v1",
+            "subject": "media-project",
             "applicable": False,
             "result": "not_applicable",
             "checks": [],
@@ -112,7 +124,9 @@ def premium_quality_report(project_dir: Path) -> dict[str, Any]:
     plan_approved = asset_plan.get("review_status") == "approved_by_operator"
     required_missing = sorted(required_asset_ids - project_images)
     approved_required = required_asset_ids <= approved_assets if required_asset_ids else True
-    image_count = len(project_images.intersection(required_asset_ids))
+    # Count images that are present in the project and explicitly approved in
+    # the asset plan, even when the storyboard does not require each image.
+    image_count = len(project_images.intersection(approved_assets))
     minimum_images = int(policy["minimum_approved_image_assets"])
     checks = [
         _check(
@@ -124,6 +138,20 @@ def premium_quality_report(project_dir: Path) -> dict[str, Any]:
     ]
 
     content_storyboard = list(storyboard_scenes.values())
+    screen_text_policy = style.get("screen_text", {}) if isinstance(style, dict) else {}
+    max_screen_chars = int(screen_text_policy.get("max_characters", 56)) if isinstance(screen_text_policy, dict) else 56
+    max_screen_words = int(screen_text_policy.get("max_words", 9)) if isinstance(screen_text_policy, dict) else 9
+    overlong_screen_copy = [
+        {"scene_id": str(scene.get("id")), "characters": len(str(scene.get("on_screen_text", ""))),
+         "words": len(str(scene.get("on_screen_text", "")).split()), "max_characters": max_screen_chars,
+         "max_words": max_screen_words}
+        for scene in content_storyboard
+        if len(str(scene.get("on_screen_text", ""))) > max_screen_chars
+        or len(str(scene.get("on_screen_text", "")).split()) > max_screen_words
+    ]
+    checks.append(_check("screen_copy_fit", not overlong_screen_copy, findings=overlong_screen_copy,
+                         max_characters=max_screen_chars, max_words=max_screen_words,
+                         max_lines=screen_text_policy.get("max_lines", 4) if isinstance(screen_text_policy, dict) else 4))
     typography_ids = sorted(str(scene.get("id")) for scene in content_storyboard if scene.get("visual_mode") == "typography")
     checks.append(_check(
         "typography_limit",
@@ -151,9 +179,27 @@ def premium_quality_report(project_dir: Path) -> dict[str, Any]:
     wrong_required = {
         scene_id: {"expected": expected, "actual": layouts.get(scene_id)}
         for scene_id, expected in required_layouts.items()
-        if layouts.get(scene_id) != expected
+        if expected and layouts.get(scene_id) != expected
     }
     checks.append(_check("required_layouts", not wrong_required, findings=wrong_required))
+
+    semantic_mismatches = []
+    for scene in scenes:
+        scene_id = str(scene.get("id"))
+        story_scene = storyboard_scenes.get(scene_id, {})
+        visual_mode = scene.get("visual_mode", story_scene.get("visual_mode"))
+        layout = layouts.get(scene_id)
+        metric = scene.get("metric", story_scene.get("metric"))
+        diagram_steps = scene.get("diagram_steps", story_scene.get("diagram_steps"))
+        if visual_mode == "data_graphic" and (layout != "metric-highlight" or not isinstance(metric, dict)):
+            semantic_mismatches.append({"scene_id": scene_id, "visual_mode": visual_mode, "layout": layout, "reason": "data graphics need a source-backed metric-highlight layout"})
+        elif visual_mode == "diagram" and (layout != "process-flow" or not isinstance(diagram_steps, list) or not 2 <= len(diagram_steps) <= 5):
+            semantic_mismatches.append({"scene_id": scene_id, "visual_mode": visual_mode, "layout": layout, "reason": "diagrams need two to five explicit steps in a process-flow layout"})
+        elif layout == "process-flow" and (not isinstance(diagram_steps, list) or not 2 <= len(diagram_steps) <= 5):
+            semantic_mismatches.append({"scene_id": scene_id, "visual_mode": visual_mode, "layout": layout, "reason": "process-flow needs two to five explicit steps"})
+        elif layout == "metric-highlight" and (not isinstance(metric, dict) or not metric.get("value") or not metric.get("label")):
+            semantic_mismatches.append({"scene_id": scene_id, "visual_mode": visual_mode, "layout": layout, "reason": "metric-highlight needs a value and label"})
+    checks.append(_check("scene_layout_semantics", not semantic_mismatches, findings=semantic_mismatches))
 
     image_motion_missing = []
     image_treatment_missing = []
@@ -186,8 +232,10 @@ def premium_quality_report(project_dir: Path) -> dict[str, Any]:
     ))
     return {
         "schema": "atom.premium-quality/v1",
+        "subject": "media-project",
         "applicable": True,
-        "style": PREMIUM_STYLE_ID,
+        "quality_profile": quality_id or PREMIUM_STYLE_ID,
+        "style": style.get("style_id"),
         "checks": checks,
         "result": "passed" if all(check["passed"] for check in checks) else "failed",
     }

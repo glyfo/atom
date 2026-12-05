@@ -54,12 +54,12 @@ class AtomLocalBinding:
             raise BindingError(f"cannot load binding: {path}") from error
         if not isinstance(data, dict):
             raise BindingError("binding must be a JSON object")
-        for key in ("factory", "line", "line_version", "profiles", "stages"):
+        for key in ("factory", "line", "line_version", "stages"):
             if key not in data:
                 raise BindingError(f"binding is missing '{key}'")
         if not all(isinstance(data[key], str) for key in ("factory", "line", "line_version")):
             raise BindingError("binding identifiers must be strings")
-        raw_profiles = data["profiles"]
+        raw_profiles = data.get("profiles", {})
         raw_stages = data["stages"]
         if not isinstance(raw_profiles, dict) or not isinstance(raw_stages, dict):
             raise BindingError("profiles and stages must be objects")

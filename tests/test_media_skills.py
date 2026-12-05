@@ -111,6 +111,32 @@ class MediaSkillsTest(unittest.TestCase):
         self.assertTrue(any(item["type"] == "image-motion" for item in scenes["hook"]["effects"]))
         self.assertNotIn("quote-card", {item["type"] for item in scenes["scene-1"]["effects"]})
 
+    def test_premium_v2_uses_source_backed_visual_semantics(self):
+        project = copy.deepcopy(self.project)
+        project["scenes"] = [
+            {"id": "hook", "kind": "hook", "duration_seconds": 4, "headline": "Hook", "image": "data:image/png;base64,AA==", "effects": []},
+            {"id": "metric", "kind": "content", "duration_seconds": 12, "headline": "Measured result", "visual_mode": "data_graphic", "metric": {"value": "18%", "label": "less water", "source_quote": "Water use fell by 18%."}, "source_quotes": ["Water use fell by 18%."], "effects": []},
+            {"id": "cta", "kind": "cta", "duration_seconds": 4, "headline": "Close", "effects": []},
+        ]
+        result = apply_recipe(project, "premium-v2")
+        self.assertEqual(result["scenes"][1]["layout"], "metric-highlight")
+        self.assertEqual(result["scenes"][1]["metric"]["value"], "18%")
+
+    def test_premium_v2_rejects_diagram_without_explicit_steps(self):
+        project = copy.deepcopy(self.project)
+        project["scenes"][0]["visual_mode"] = "diagram"
+        with self.assertRaisesRegex(MediaEffectsError, "2 to 5 nonempty diagram_steps"):
+            apply_recipe(project, "premium-v2")
+
+    def test_premium_v2_honors_authored_process_flow_with_a_generated_image(self):
+        project = copy.deepcopy(self.project)
+        project["scenes"][0].update({
+            "visual_mode": "generated_image", "layout": "process-flow",
+            "diagram_steps": ["Measure moisture", "Trigger irrigation"],
+        })
+        result = apply_recipe(project, "premium-v2")
+        self.assertEqual(result["scenes"][0]["layout"], "process-flow")
+
     def test_premium_html_contains_each_layout_renderer(self):
         project = copy.deepcopy(self.project)
         project["scenes"][0]["layout"] = "hero-image"

@@ -1,0 +1,6 @@
+id: brand.profile.extract
+version: 1.0.0
+description: Create a reviewable Brand Profile from supplied identity materials and a structured brand brief.
+implementation:
+  type: executable
+  entrypoint: atom skill brand.profile.extract

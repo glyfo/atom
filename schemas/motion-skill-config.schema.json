@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://glyfolabs.com/schemas/atom.motion-skill-config.v1.json",
+  "title": "Atom motion skill configuration",
+  "type": "object",
+  "required": ["schema", "config"],
+  "properties": {
+    "schema": {"const": "atom.motion-skill-config/v1"},
+    "skill": {"type": "string", "pattern": "^motion\\.[a-z]+$"},
+    "config": {"type": "object", "minProperties": 1}
+  },
+  "additionalProperties": false
+}

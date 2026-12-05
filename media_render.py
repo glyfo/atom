@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any, Callable, Optional
 
 from media_quality import PremiumQualityError, require_premium_quality
-from media_remotion import RemotionRenderError, render_premium
+from media_hyperframes import HyperFramesRenderError, render_hyperframes
 
 LINKEDIN_PRESET = {"width": 1080, "height": 1920, "fps": 30}
 MAX_DURATION_SECONDS = 60
@@ -230,13 +230,13 @@ def render(bundle_dir: Path, output_path: Path, preset: str = "linkedin", progre
     except PremiumQualityError as error:
         raise RenderError(str(error)) from error
     style = project.get("style_profile", {})
-    if isinstance(style, dict) and style.get("style_id") == "cinematic-premium-v2":
+    if isinstance(style, dict) and (style.get("style_id") == "cinematic-premium-v2" or isinstance(style.get("quality_profile"), dict)):
         try:
-            premium_result = render_premium(bundle, output_path, progress)
-        except RemotionRenderError as error:
+            premium_result = render_hyperframes(bundle, output_path, progress)
+        except HyperFramesRenderError as error:
             raise RenderError(str(error)) from error
         manifest["status"] = "rendered"
-        manifest["render"] = {**premium_result, "preset": preset, "engine": "remotion"}
+        manifest["render"] = {**premium_result, "preset": preset, "engine": "hyperframes"}
         descriptor, staged_manifest = tempfile.mkstemp(prefix=f"{manifest_path.name}.", dir=bundle)
         try:
             with os.fdopen(descriptor, "w", encoding="utf-8") as target:

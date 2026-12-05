@@ -3,6 +3,7 @@ version: 1.0.0
 objective: Validate the final audiovisual delivery before it can be released.
 inputs:
   - video
+  - resolved-media-profile
 outputs:
   - quality-report
 execution:

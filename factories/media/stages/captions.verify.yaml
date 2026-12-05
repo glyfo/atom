@@ -4,6 +4,7 @@ objective: Verify subtitle cue timing against the final video duration.
 inputs:
   - subtitles
   - video
+  - resolved-media-profile
 outputs:
   - caption-report
 execution:

@@ -21,7 +21,7 @@ class DefinitionValidationTests(unittest.TestCase):
     def test_repository_discovers_factory_then_its_declared_line(self) -> None:
         repository = DefinitionRepository(ROOT)
         factory = repository.factory("media")
-        self.assertEqual(("newsletter-to-video",), factory.lines)
+        self.assertEqual(("newsletter-to-video", "newsletter-to-storyboard"), factory.lines)
         line = repository.load_line(factory.id, "newsletter-to-video")
         self.assertEqual(factory.id, line.factory)
         self.assertEqual("newsletter-to-video", line.id)
@@ -74,13 +74,14 @@ class DefinitionValidationTests(unittest.TestCase):
 
     def test_newsletter_to_video_is_one_profile_driven_production_line(self) -> None:
         line = VALIDATOR.parse_yaml((ROOT / "factories/media/lines/newsletter-to-video.yaml").read_text(encoding="utf-8"))
-        self.assertEqual(line["version"], "2.0.0")
-        self.assertEqual(line["inputs"], ["newsletter", "brand-profile", "production-profile"])
+        self.assertEqual(line["version"], "3.3.0")
+        self.assertEqual(line["target_duration_seconds"], 35)
+        self.assertEqual(line["inputs"], ["newsletter", "brand-profile", "composition-profile", "format-profile", "quality-profile"])
         self.assertEqual(line["outputs"], ["video", "thumbnail", "subtitles", "video-package"])
         self.assertEqual(line["stages"], [
-            "content.extract", "video.blueprint.design", "voice.generate", "assets.produce", "assets.review",
-            "timeline.compose", "quality.evaluate", "video.render", "audio.mix", "audio.evaluate",
-            "thumbnail.generate", "subtitles.generate", "captions.verify", "video.validate", "deliverables.package", "release.approve",
+            "profile.resolve", "content.extract", "video.blueprint.design", "voice.generate", "assets.produce", "assets.review",
+            "timeline.compose", "motion.design", "quality.evaluate", "video.render", "motion.evaluate", "audio.mix", "audio.evaluate",
+            "thumbnail.generate", "subtitles.generate", "captions.verify", "video.validate", "video.review", "deliverables.package", "release.approve",
         ])
 
     def test_every_media_stage_definition_belongs_to_the_active_media_line(self) -> None:

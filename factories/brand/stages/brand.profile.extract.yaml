@@ -1,0 +1,16 @@
+id: brand.profile.extract
+version: 1.0.0
+objective: Extract a reviewable Brand Profile from supplied assets and a structured brand brief.
+inputs:
+  - brand-source
+outputs:
+  - brand-profile
+execution:
+  mode: deterministic
+skills:
+  - brand.profile.extract
+acceptance:
+  - palette-and-type-roles-valid
+  - assets-hashed
+  - font-licenses-recorded
+  - profile-remains-unapproved

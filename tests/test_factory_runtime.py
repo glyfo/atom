@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import hashlib
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -29,7 +30,7 @@ class FakeAtom:
             if "--newsletter" in arguments:
                 (project / "content-brief.json").write_text('{"topic":"Atom","key_points":["Point"],"sources":["Source"]}\n', encoding="utf-8")
             else:
-                (project / "video-blueprint.json").write_text('{"source_content_brief":"content-brief.json","production_profile":"cinematic-premium-v2","narrative":{},"scenes":[{}],"quality_requirements":["quality"]}\n', encoding="utf-8")
+                (project / "video-blueprint.json").write_text('{"source_content_brief":"content-brief.json","resolved_media_profile":"resolved-media-profile.json","narrative":{},"scenes":[{}],"quality_requirements":["quality"]}\n', encoding="utf-8")
                 (project / "narrative.json").write_text('{"opening":"Open","beats":["Beat"],"closing":"Close"}\n', encoding="utf-8")
             (project / "storyboard.json").write_text('{"scenes": [{"id": "hook"}]}\n', encoding="utf-8")
         elif command == "scene-assets":
@@ -43,12 +44,21 @@ class FakeAtom:
         elif command == "scene-review":
             (project / "review").mkdir(exist_ok=True)
             (project / "review" / "premium-quality.json").write_text('{"subject":"timeline","result":"passed","checks": []}\n', encoding="utf-8")
+            if "--video" in arguments:
+                video = Path(arguments[arguments.index("--video") + 1]).resolve()
+                (project / "review" / "report.json").write_text(json.dumps({
+                    "result": "passed", "checks": [{"id": "sampled", "passed": True}],
+                    "final_video_sampled": str(video),
+                    "final_video_sha256": hashlib.sha256(video.read_bytes()).hexdigest(),
+                }) + "\n", encoding="utf-8")
         elif command == "scene-render":
-            delivery.mkdir(parents=True, exist_ok=True)
-            (delivery / "rendered-video.mp4").write_bytes(b"mp4")
+            output = Path(arguments[arguments.index("--output") + 1])
+            output.parent.mkdir(parents=True, exist_ok=True)
+            output.write_bytes(b"silent mp4")
         elif command == "audio-mix":
-            delivery.mkdir(parents=True, exist_ok=True)
-            (delivery / "video.mp4").write_bytes(b"mp4")
+            output = Path(arguments[arguments.index("--output") + 1])
+            output.parent.mkdir(parents=True, exist_ok=True)
+            output.write_bytes(b"final mp4")
         elif command == "thumbnail-generate":
             delivery.mkdir(parents=True, exist_ok=True)
             (delivery / "thumbnail.png").write_bytes(b"png")
@@ -88,29 +98,76 @@ def make_runner(root: Path) -> LocalRunner:
     return LocalRunner(definitions, line, binding, store, ArtifactRegistry(store, definitions=definitions), FakeAtom())  # type: ignore[arg-type]
 
 
-def write_inputs(root: Path, profile_id: str = "cinematic-premium-v2") -> dict[str, Path]:
+def make_storyboard_runner(root: Path) -> LocalRunner:
+    definitions = DefinitionRepository(AI_FACTORY)
+    line = definitions.load_line("media", "newsletter-to-storyboard")
+    binding = AtomLocalBinding.load(ROOT / "factory_bindings/atom-local/newsletter-to-storyboard.json")
+    binding.validate_against_line(line, factory="media")
+    store = RunStore(root / "runs")
+    return LocalRunner(definitions, line, binding, store, ArtifactRegistry(store, definitions=definitions), FakeAtom())  # type: ignore[arg-type]
+
+
+def write_inputs(root: Path, profile_id: str = "editorial") -> dict[str, Path]:
     newsletter = root / "newsletter.md"
     brand = root / "brand.json"
-    profile = root / "profile.json"
     newsletter.write_text("A newsletter source", encoding="utf-8")
-    brand.write_text('{"colors": {}, "typography": {}, "tone": "clear"}\n', encoding="utf-8")
-    profile.write_text(json.dumps({
-        "schema": "atom.media-style/v1", "style_id": profile_id, "version": 2,
-        "canvas": {}, "palette": {}, "fonts": {},
+    brand.write_text(json.dumps({
+        "schema": "atom.brand-profile/v1", "brand": {"id": "test-brand", "version": "1.0.0"},
+        "palette": {"background": "#10131E", "foreground": "#F7F0E4", "accent": "#FF7757"},
+        "typography": {"fonts": {"sans": "Arial", "serif": "Georgia"}},
+        "voice": {"tone": "clear and conversational"},
     }) + "\n", encoding="utf-8")
-    return {"newsletter": newsletter, "brand-profile": brand, "production-profile": profile}
+    return {
+        "newsletter": newsletter,
+        "brand-profile": brand,
+        "composition-profile": ROOT / "media_profiles/compositions" / f"{profile_id}.json",
+        "format-profile": ROOT / "media_profiles/formats/linkedin-vertical.json",
+        "quality-profile": ROOT / "media_profiles/quality/premium.json",
+    }
 
 
 class LocalRunnerTests(unittest.TestCase):
-    def test_factory_accepts_each_shipped_production_profile(self) -> None:
+    def test_factory_accepts_composable_profile_inputs(self) -> None:
         with TemporaryDirectory() as temporary:
             root = Path(temporary)
             runner = make_runner(root)
-            for profile_id in runner.binding.profiles:
+            for profile_id in ("editorial", "data-story", "product-demo"):
                 inputs = write_inputs(root, profile_id)
-                inputs["production-profile"] = ROOT / "style_profiles" / f"{profile_id}.json"
                 run = runner.start(inputs=inputs)
                 self.assertEqual("awaiting_asset_approval", run.status)
+
+    def test_brand_profile_reuses_across_media_lines_and_composition_controls_pattern(self) -> None:
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            runner = make_storyboard_runner(root)
+            run = runner.start(inputs=write_inputs(root, "data-story"))
+            self.assertEqual("done", run.status)
+            workspace = runner.store.run_dir(run.id) / "workspace"
+            resolved = json.loads((workspace / "project" / "resolved-media-profile.json").read_text(encoding="utf-8"))
+            style = json.loads((workspace / "project" / "render-style.json").read_text(encoding="utf-8"))
+            self.assertEqual("test-brand", resolved["brand"]["id"])
+            self.assertEqual("data-story", resolved["composition"]["id"])
+            self.assertEqual("#10131E", style["palette"]["background"])
+            blueprint_attempt = json.loads((runner.store.run_dir(run.id) / "attempts" / "001-video.blueprint.design.json").read_text(encoding="utf-8"))
+            argv = blueprint_attempt["payload"]["commands"][0]["argv"]
+            self.assertEqual("insight-breakdown-cta", argv[argv.index("--pattern") + 1])
+
+    def test_custom_composition_profile_path_is_used_and_hashed(self) -> None:
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            inputs = write_inputs(root)
+            custom = root / "custom-composition.json"
+            profile = json.loads((ROOT / "media_profiles/compositions/data-story.json").read_text(encoding="utf-8"))
+            profile["id"] = "custom-data-story"
+            profile["version"] = "2.0.0"
+            custom.write_text(json.dumps(profile) + "\n", encoding="utf-8")
+            inputs["composition-profile"] = custom
+            runner = make_storyboard_runner(root)
+            run = runner.start(inputs=inputs)
+            resolved = json.loads((runner.store.run_dir(run.id) / "workspace/project/resolved-media-profile.json").read_text(encoding="utf-8"))
+            self.assertEqual("custom-data-story", resolved["composition"]["id"])
+            self.assertEqual("2.0.0", resolved["composition"]["version"])
+            self.assertTrue(resolved["composition"]["sha256"])
 
     def test_runner_pauses_for_asset_then_release_approval(self) -> None:
         with TemporaryDirectory() as temporary:
@@ -145,6 +202,7 @@ class LocalRunnerTests(unittest.TestCase):
             self.assertEqual("awaiting_release_approval", run.status)
             attempt = json.loads((runner.store.run_dir(run.id) / "attempts" / "001-audio.mix.json").read_text(encoding="utf-8"))
             self.assertEqual("audio-mix", attempt["payload"]["commands"][0]["argv"][1])
+            self.assertEqual("strict", attempt["payload"]["commands"][0]["argv"][-1])
             self.assertTrue((runner.store.run_dir(run.id) / "workspace" / "delivery" / "video.mp4").is_file())
             self.assertTrue((runner.store.run_dir(run.id) / "workspace" / "project" / "review" / "final-video.json").is_file())
 
@@ -159,9 +217,14 @@ class LocalRunnerTests(unittest.TestCase):
             workspace = runner.store.run_dir(run.id) / "workspace"
             self.assertTrue((workspace / "project" / "voice.wav").is_file())
             self.assertTrue((workspace / "delivery" / "video.mp4").is_file())
+            self.assertFalse((workspace / "intermediates" / "rendered-video.mp4").exists())
+            self.assertEqual([workspace / "delivery" / "video.mp4"], list((workspace / "delivery").glob("*.mp4")))
+            rendered = runner.artifacts.resolve(run.id, "rendered-video")
+            self.assertTrue((runner.store.run_dir(run.id) / rendered.location).is_file())
             self.assertTrue((workspace / "delivery" / "subtitles.srt").is_file())
             mix = json.loads((runner.store.run_dir(run.id) / "attempts" / "001-audio.mix.json").read_text(encoding="utf-8"))
             self.assertIn(str(workspace / "project" / "voice.wav"), mix["payload"]["commands"][0]["argv"])
+            self.assertEqual("fit", mix["payload"]["commands"][0]["argv"][-1])
             transcript = json.loads((runner.store.run_dir(run.id) / "attempts" / "001-subtitles.generate.json").read_text(encoding="utf-8"))
             self.assertEqual("audio-transcribe", transcript["payload"]["commands"][0]["argv"][1])
 
@@ -195,8 +258,33 @@ class LocalRunnerTests(unittest.TestCase):
             run = runner.start(inputs=write_inputs(root))
             attempts = list((runner.store.run_dir(run.id) / "attempts").glob("*.json"))
             self.assertEqual("failed", run.status)
-            self.assertEqual(1, len(attempts))
+            self.assertEqual(2, len(attempts))
+            failed = [path for path in attempts if json.loads(path.read_text(encoding="utf-8"))["attempt"]["status"] == "failed"]
+            self.assertEqual(1, len(failed))
+
+    def test_failed_run_can_retry_its_failed_stage_after_cause_is_fixed(self) -> None:
+        class FailOnceAtom(FakeAtom):
+            failed = False
+
+            def run(self, arguments: list[str], *, cwd: Path) -> CommandResult:
+                if not self.failed:
+                    self.failed = True
+                    raise AtomCommandError("temporary text service timeout")
+                return super().run(arguments, cwd=cwd)
+
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            base = make_runner(root)
+            atom = FailOnceAtom()
+            runner = LocalRunner(base.definitions, base.line, base.binding, base.store, base.artifacts, atom)
+            run = runner.start(inputs=write_inputs(root))
+            self.assertEqual("failed", run.status)
+            retried = runner.resume(run.id)
+            self.assertEqual("awaiting_asset_approval", retried.status)
+            attempts = sorted((runner.store.run_dir(run.id) / "attempts").glob("*-content.extract.json"))
+            self.assertEqual(2, len(attempts))
             self.assertEqual("failed", json.loads(attempts[0].read_text(encoding="utf-8"))["attempt"]["status"])
+            self.assertEqual("done", json.loads(attempts[1].read_text(encoding="utf-8"))["attempt"]["status"])
 
     def test_stage_attempt_records_factory_and_atom_skill_evidence(self) -> None:
         with TemporaryDirectory() as temporary:
@@ -210,6 +298,8 @@ class LocalRunnerTests(unittest.TestCase):
             self.assertEqual("text.extract", skill_attempts[0]["factory_skill"])
             self.assertEqual("scene-compose", skill_attempts[0]["atom_skill"])
             self.assertEqual("done", skill_attempts[0]["status"])
+            self.assertIn("--duration", attempt["payload"]["commands"][0]["argv"])
+            self.assertEqual("35", attempt["payload"]["commands"][0]["argv"][attempt["payload"]["commands"][0]["argv"].index("--duration") + 1])
 
     def test_gates_are_declared_by_stages_not_atom_bindings(self) -> None:
         with TemporaryDirectory() as temporary:
@@ -218,6 +308,30 @@ class LocalRunnerTests(unittest.TestCase):
                 {"kind": "human-approval", "evidence": "asset-approval"},
                 runner._stage_gate("assets.review"),
             )
+
+    def test_skill_registry_requests_use_line_duration_and_only_strict_for_supplied_voice(self) -> None:
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            runner = make_runner(root)
+            run = runner.start(inputs=write_inputs(root))
+            workspace = runner.store.run_dir(run.id) / "workspace"
+            extract = runner._skill_request("scene-compose", "content.extract", workspace, "style", "recipe", ())
+            compose = runner._skill_request("scene-compose", "video.blueprint.design", workspace, "style", "recipe", ())
+            self.assertEqual(35, extract["duration"])
+            self.assertEqual(35, compose["duration"])
+            generated_mix = runner._skill_request("audio-mix", "audio.mix", workspace, "style", "recipe", ())
+            self.assertEqual("fit", generated_mix["duration_policy"])
+            self.assertEqual(workspace / "intermediates" / "rendered-video.mp4", generated_mix["input"])
+
+            voice_inputs = workspace / "inputs"
+            (voice_inputs / "voice-audio-approved.wav").write_bytes(b"approved")
+            supplied_mix = runner._skill_request("audio-mix", "audio.mix", workspace, "style", "recipe", ())
+            self.assertEqual("strict", supplied_mix["duration_policy"])
+
+            final_review = runner._skill_request("scene-review", "video.review", workspace, "style", "recipe", ())
+            self.assertEqual(workspace / "delivery" / "video.mp4", final_review["video"])
+            package = runner._skill_request("video-package", "deliverables.package", workspace, "style", "recipe", ())
+            self.assertEqual(1.0, package["thumbnail_at"])
             self.assertNotIn("gate", runner.binding.stages["assets.review"].__dict__)
 
 
@@ -226,7 +340,8 @@ class ArtifactContractTests(unittest.TestCase):
         store = RunStore(root / "runs")
         definitions = DefinitionRepository(ROOT)
         registry = ArtifactRegistry(store, definitions=definitions)
-        run = store.create(Run.create("media", "newsletter-to-video", "2.0.0"))
+        line = definitions.load_line("media", "newsletter-to-video")
+        run = store.create(Run.create(line.factory, line.id, line.version))
         return registry, run
 
     def test_registry_rejects_json_that_misses_declared_fields(self) -> None:

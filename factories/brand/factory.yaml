@@ -1,0 +1,8 @@
+id: brand
+name: Brand Factory
+version: 1.0.0
+purpose: Build versioned identity profiles from operator-supplied brand materials.
+outputs:
+  - brand-profile
+lines:
+  - identity-to-profile

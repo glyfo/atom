@@ -1,0 +1,18 @@
+id: profile.resolve
+version: 1.0.0
+objective: Validate independent profile inputs and compile one immutable profile for this media run.
+inputs:
+  - brand-profile
+  - composition-profile
+  - format-profile
+  - quality-profile
+outputs:
+  - resolved-media-profile
+execution:
+  mode: deterministic
+skills:
+  - profile.resolve
+acceptance:
+  - schemas-valid
+  - profile-versions-recorded
+  - cross-profile-constraints-valid

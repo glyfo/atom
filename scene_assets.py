@@ -75,6 +75,30 @@ def _premium_asset_required(scene: dict[str, Any]) -> bool:
     return scene.get("visual_mode") == "generated_image" and scene.get("asset_required") is True
 
 
+def _uses_premium_quality_profile(project: Path) -> bool:
+    """Resolve premium by quality input; retain the legacy style alias."""
+    try:
+        scene = json.loads((project / "scene.json").read_text(encoding="utf-8"))
+        quality = scene.get("style_profile", {}).get("quality_profile", {})
+        if isinstance(quality, dict) and quality.get("id") == "premium":
+            return True
+    except (OSError, json.JSONDecodeError, AttributeError):
+        pass
+    try:
+        manifest = json.loads((project / "manifest.json").read_text(encoding="utf-8"))
+        style = manifest.get("style", {})
+        style_path = style.get("profile_path") if isinstance(style, dict) else None
+        if isinstance(style_path, str):
+            from media_style import load_style_profile
+            profile = load_style_profile((project / style_path).resolve())
+            quality = profile.get("quality_profile", {})
+            if isinstance(quality, dict) and quality.get("id") == "premium":
+                return True
+        return isinstance(style, dict) and style.get("id") == PREMIUM_STYLE_ID
+    except (OSError, json.JSONDecodeError, AttributeError, ValueError):
+        return False
+
+
 def _read_storyboard(project: Path) -> dict[str, Any]:
     story_path = project / "storyboard.json"
     try:
@@ -99,7 +123,7 @@ def build_scene_assets(project_dir: Path, *, generate_missing: bool, scene_ids: 
     if not story_path.is_file():
         raise SceneAssetError(f"Cannot find storyboard: {story_path}")
     storyboard = _read_storyboard(project)
-    premium = style_id == PREMIUM_STYLE_ID
+    premium = style_id == PREMIUM_STYLE_ID or _uses_premium_quality_profile(project)
     if premium:
         width, height = PREMIUM_MINIMUM_WIDTH, PREMIUM_MINIMUM_HEIGHT
     selected = set(scene_ids or [])
@@ -156,7 +180,7 @@ def build_scene_assets(project_dir: Path, *, generate_missing: bool, scene_ids: 
         full_prompt = prompt
         if style_prompt_rules:
             full_prompt += "\nArt direction: " + "; ".join(style_prompt_rules)
-        full_prompt += "\nDo not include lettering, labels, logos, signatures, UI, watermarks, or charts."
+        full_prompt += "\nPhotographic still only. No lettering, words, pseudo-text, labels, numerals, logos, signatures, UI, screens, charts, diagrams, split panels, or before/after comparisons. Keep the designated negative space clean and empty."
         target.parent.mkdir(parents=True, exist_ok=True)
         started = time.monotonic()
         generated = generate(full_prompt, target, width, height, steps)  # type: ignore[misc]
@@ -193,13 +217,7 @@ def mark_scene_assets_reviewed(project_dir: Path) -> dict[str, Any]:
     missing = [item.get("path") for item in plan["assets"] if not isinstance(item, dict) or not item.get("path") or not (project / item["path"]).is_file()]
     if missing:
         raise SceneAssetError("Cannot approve missing image asset(s): " + ", ".join(str(item) for item in missing))
-    style_id = None
-    try:
-        manifest = json.loads((project / "manifest.json").read_text(encoding="utf-8"))
-        style_id = manifest.get("style", {}).get("id")
-    except (OSError, json.JSONDecodeError, AttributeError):
-        pass
-    if style_id == PREMIUM_STYLE_ID:
+    if _uses_premium_quality_profile(project):
         storyboard = _read_storyboard(project)
         assets_by_scene = {item.get("scene_id"): item for item in plan["assets"] if isinstance(item, dict)}
         required = [scene for scene in storyboard["scenes"] if isinstance(scene, dict) and _premium_asset_required(scene)]

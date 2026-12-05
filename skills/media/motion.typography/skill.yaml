@@ -1,0 +1,6 @@
+id: motion.typography
+version: 1.0.0
+description: Create readable frame-based word, line, title, and emphasis motion tracks for Atom compositions.
+implementation:
+  type: executable
+  entrypoint: atom skill motion-typography

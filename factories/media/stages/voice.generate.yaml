@@ -3,6 +3,7 @@ version: 1.0.0
 objective: Generate or record the narration that matches the approved video narrative.
 inputs:
   - narrative
+  - resolved-media-profile
 outputs:
   - voice-audio
 execution:

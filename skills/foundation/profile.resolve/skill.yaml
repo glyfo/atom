@@ -1,0 +1,6 @@
+id: profile.resolve
+version: 1.0.0
+description: Resolve approved brand, composition, format, and quality profiles into one validated media input.
+implementation:
+  type: executable
+  entrypoint: atom skill profile.resolve

@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 import subprocess
+import time
 
 
 @dataclass(frozen=True)
@@ -13,6 +14,8 @@ class CommandResult:
     returncode: int
     stdout: str
     stderr: str
+    start_time_unix_nano: str = ""
+    end_time_unix_nano: str = ""
 
 
 class AtomCommandError(RuntimeError):
@@ -27,6 +30,7 @@ class AtomExecutor:
         self.atom_client = atom_client.expanduser().resolve()
 
     def run(self, arguments: list[str], *, cwd: Path) -> CommandResult:
+        started = str(time.time_ns())
         completed = subprocess.run(
             [self.python, str(self.atom_client), *arguments],
             cwd=cwd,
@@ -34,7 +38,8 @@ class AtomExecutor:
             text=True,
             check=False,
         )
-        result = CommandResult(tuple(str(item) for item in completed.args), completed.returncode, completed.stdout, completed.stderr)
+        ended = str(time.time_ns())
+        result = CommandResult(tuple(str(item) for item in completed.args), completed.returncode, completed.stdout, completed.stderr, started, ended)
         if result.returncode != 0:
             message = result.stderr.strip() or result.stdout.strip() or "Atom command failed"
             raise AtomCommandError(message)

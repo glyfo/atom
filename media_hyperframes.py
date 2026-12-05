@@ -1,0 +1,360 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 GLYFO LABS LLC
+"""Render Atom scene bundles through the native HyperFrames HTML runtime."""
+from __future__ import annotations
+
+import hashlib
+import html
+import json
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+import time
+from pathlib import Path
+from typing import Any, Callable
+
+from media_quality import require_premium_quality
+
+HYPERFRAMES_DIR = Path(__file__).resolve().parent / "hyperframes"
+
+
+class HyperFramesRenderError(RuntimeError):
+    pass
+
+
+def hyperframes_executable() -> str | None:
+    configured = os.environ.get("ATOM_HYPERFRAMES_CLI")
+    candidates = [configured] if configured else []
+    candidates.extend([
+        str(HYPERFRAMES_DIR / "node_modules/.bin/hyperframes"),
+        shutil.which("hyperframes"),
+    ])
+    return next((item for item in candidates if item and Path(item).is_file()), None)
+
+
+def hyperframes_requirements() -> dict[str, bool]:
+    executable = hyperframes_executable()
+    browser = False
+    if executable:
+        try:
+            browser_path = _run([executable, "browser", "path"], HYPERFRAMES_DIR, 30).stdout.strip()
+            browser = bool(browser_path and Path(browser_path).is_file())
+        except HyperFramesRenderError:
+            browser = False
+    return {
+        "node": bool(shutil.which("node")),
+        "hyperframes": executable is not None,
+        "gsap": (HYPERFRAMES_DIR / "node_modules/gsap/dist/gsap.min.js").is_file(),
+        "chromium": browser,
+        "ffmpeg": bool(shutil.which("ffmpeg")),
+        "ffprobe": bool(shutil.which("ffprobe")),
+    }
+
+
+def _read_json(path: Path) -> dict[str, Any]:
+    try:
+        value = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as error:
+        raise HyperFramesRenderError(f"Cannot read project JSON: {path.name}") from error
+    if not isinstance(value, dict):
+        raise HyperFramesRenderError(f"Project JSON must be an object: {path.name}")
+    return value
+
+
+def _safe_bundle_file(bundle: Path, relative: str) -> Path:
+    candidate = Path(relative)
+    if candidate.is_absolute():
+        raise HyperFramesRenderError("Bundle asset paths must be relative")
+    resolved = (bundle / candidate).resolve()
+    try:
+        resolved.relative_to(bundle)
+    except ValueError as error:
+        raise HyperFramesRenderError("Bundle asset path escapes the project") from error
+    if not resolved.is_file():
+        raise HyperFramesRenderError(f"Bundle asset does not exist: {relative}")
+    return resolved
+
+
+def _scene_transition(scene: dict[str, Any]) -> str:
+    motion = scene.get("motion", {})
+    transition = motion.get("transition", {}) if isinstance(motion, dict) else {}
+    value = transition.get("kind") if isinstance(transition, dict) else None
+    if isinstance(value, str):
+        return value
+    for effect in scene.get("effects", []):
+        if isinstance(effect, dict) and effect.get("type") == "scene-transition":
+            return str(effect.get("mode", "cut"))
+    return "cut"
+
+
+def _theme(project: dict[str, Any]) -> dict[str, str]:
+    raw = project.get("theme", {})
+    raw = raw if isinstance(raw, dict) else {}
+    aliases = {
+        "background": ("background", "ground"),
+        "panel": ("panel", "surface", "secondary"),
+        "foreground": ("foreground", "ink", "text"),
+        "muted": ("muted", "secondary_text"),
+        "accent": ("accent", "primary"),
+        "highlight": ("highlight", "secondary_accent"),
+    }
+    defaults = {"background": "#0b241b", "panel": "#15362a", "foreground": "#f7f5ed", "muted": "#c8d2cc", "accent": "#efa94f", "highlight": "#f4c36a"}
+    result = {}
+    for key, names in aliases.items():
+        value = next((raw[name] for name in names if isinstance(raw.get(name), str)), defaults[key])
+        if len(value) > 80 or any(char in value for char in "<>;{}"):
+            raise HyperFramesRenderError(f"Theme value for {key} is not a valid CSS token")
+        result[key] = value
+    return result
+
+
+def build_hyperframes_project(bundle_dir: Path) -> Path:
+    """Create a self-contained, root-relative HyperFrames project in the bundle."""
+    bundle = bundle_dir.expanduser().resolve()
+    require_premium_quality(bundle)
+    project = _read_json(bundle / "scene.json")
+    storyboard = _read_json(bundle / "storyboard.json")
+    asset_plan = _read_json(bundle / "asset-plan.json")
+    scenes = project.get("scenes")
+    duration = project.get("target_duration_seconds")
+    fps = project.get("fps", 30)
+    canvas = project.get("canvas", {"width": 1080, "height": 1920})
+    if (not isinstance(scenes, list) or not scenes or not isinstance(duration, (int, float))
+            or isinstance(duration, bool) or not 30 <= duration <= 60 or fps != 30
+            or canvas != {"width": 1080, "height": 1920}):
+        raise HyperFramesRenderError("Premium scene project must use a 30–60 second, 1080×1920, 30 fps timeline")
+    if abs(sum(float(scene.get("duration_seconds", 0)) for scene in scenes) - duration) > 0.01:
+        raise HyperFramesRenderError("Scene durations do not match the project duration")
+
+    root = bundle / "hyperframes-project"
+    assets_dir = root / "assets"
+    assets_dir.mkdir(parents=True, exist_ok=True)
+    gsap_source = HYPERFRAMES_DIR / "node_modules/gsap/dist/gsap.min.js"
+    if not gsap_source.is_file():
+        raise HyperFramesRenderError("HyperFrames and GSAP are missing. Run `cd hyperframes && npm ci`.")
+    shutil.copy2(gsap_source, assets_dir / "gsap.min.js")
+
+    approved = {str(item.get("scene_id")) for item in asset_plan.get("approved_assets", []) if isinstance(item, dict) and item.get("scene_id")}
+    storyboard_by_id = {str(item.get("id")): item for item in storyboard.get("scenes", []) if isinstance(item, dict) and item.get("id")}
+    compiled = {str(item.get("source_path")): str(item.get("path")) for item in project.get("assets", []) if isinstance(item, dict) and item.get("source_path") and item.get("path")}
+    image_paths: dict[str, str] = {}
+    for scene_id in sorted(approved):
+        story = storyboard_by_id.get(scene_id, {})
+        source = story.get("image_path")
+        if not isinstance(source, str):
+            continue
+        if source not in compiled:
+            raise HyperFramesRenderError(f"Approved image is absent from the scene bundle: {source}")
+        image = _safe_bundle_file(bundle, compiled[source])
+        digest = hashlib.sha256(image.read_bytes()).hexdigest()
+        scene_digest = hashlib.sha256(scene_id.encode("utf-8")).hexdigest()[:8]
+        target_name = f"{scene_digest}-{digest[:16]}{image.suffix.lower()}"
+        shutil.copy2(image, assets_dir / target_name)
+        image_paths[scene_id] = f"assets/{target_name}"
+
+    theme = _theme(project)
+    style = project.get("style_profile", {})
+    fonts = style.get("fonts", {}) if isinstance(style, dict) else {}
+    font_faces = []
+    font_families: dict[str, str] = {}
+    profile_path = style.get("profile_path") if isinstance(style, dict) else None
+    if isinstance(profile_path, str):
+        for role, item in fonts.items():
+            if not isinstance(item, dict) or not isinstance(item.get("file"), str):
+                continue
+            font_file = _safe_bundle_file(bundle, (Path(profile_path).parent / item["file"]).as_posix())
+            suffix = font_file.suffix.lower()
+            if suffix not in {".ttf", ".otf", ".woff", ".woff2"}:
+                raise HyperFramesRenderError(f"Unsupported brand font format: {font_file.name}")
+            digest = hashlib.sha256(font_file.read_bytes()).hexdigest()
+            name = f"{digest[:16]}{suffix}"
+            shutil.copy2(font_file, assets_dir / name)
+            family = str(item.get("family") or role)
+            if not re.fullmatch(r"[A-Za-z0-9 _-]{1,80}", family):
+                raise HyperFramesRenderError(f"Brand font family is not a safe CSS name: {role}")
+            font_families[str(role)] = family
+            font_faces.append(f"@font-face{{font-family:'{family}';src:url('assets/{name}')}}")
+
+    scene_html, timeline_js = [], []
+    cursor = 0.0
+    for index, scene in enumerate(scenes):
+        if not isinstance(scene, dict):
+            raise HyperFramesRenderError("Scene list contains a non-object entry")
+        scene_id = str(scene.get("id", f"scene-{index+1}"))
+        seconds = float(scene.get("duration_seconds", 0))
+        if not seconds > 0:
+            raise HyperFramesRenderError(f"Scene {scene_id} has an invalid duration")
+        start, end = cursor, cursor + seconds
+        cursor = end
+        layout = str(scene.get("layout") or "hero-image")
+        headline = html.escape(str(scene.get("headline") or ""))
+        body = html.escape(str(scene.get("body") or ""))
+        image = image_paths.get(scene_id)
+        background = f"<img class=\"scene-image\" src=\"{html.escape(image, quote=True)}\" alt=\"\">" if image else ""
+        eyebrow = html.escape(str(scene.get("section_label") or ("SOURCE" if scene.get("source_quotes") else "")))
+        metric = scene.get("metric") if isinstance(scene.get("metric"), dict) else {}
+        metric_html = ""
+        if metric:
+            metric_html = f"<div class=\"metric\"><strong>{html.escape(str(metric.get('value') or ''))}</strong><span>{html.escape(str(metric.get('label') or ''))}</span></div>"
+        steps = scene.get("diagram_steps") if isinstance(scene.get("diagram_steps"), list) else []
+        diagram_html = ""
+        if steps:
+            if not 2 <= len(steps) <= 5:
+                raise HyperFramesRenderError(f"Diagram scene {scene_id} must contain 2–5 steps")
+            diagram_html = "<ol class=\"steps\">" + "".join(f"<li><b>{i:02d}</b><span>{html.escape(str(step))}</span></li>" for i, step in enumerate(steps, 1)) + "</ol>"
+        quote = scene.get("source_quotes", [])
+        quote_html = f"<blockquote>{html.escape(str(quote[0]))}</blockquote>" if isinstance(quote, list) and quote else ""
+        classes = "scene " + layout
+        image_style = " has-image" if image else ""
+        scene_html.append(
+            f'<section id="scene-{index}" class="{classes}{image_style}" data-track-index="{index}">'
+            f'<div class="image-layer">{background}</div><div class="shade"></div>'
+            f'<div class="content"><p class="eyebrow">{eyebrow}</p><h1 class="headline">{headline}</h1>'
+            f'<p class="body">{body}</p>{metric_html}{diagram_html}{quote_html}</div>'
+            f'<div class="progress"><i></i></div></section>'
+        )
+        transition = _scene_transition(scene)
+        easing = "power3.out"
+        timeline_js.append(f"tl.set('#scene-{index}',{{opacity:1,zIndex:{index+1}}},{start:.4f});")
+        timeline_js.append(f"tl.fromTo('#scene-{index} .content',{{y:36,autoAlpha:0}},{{y:0,autoAlpha:1,duration:.72,ease:'{easing}'}},{start:.4f});")
+        if image:
+            motion = scene.get("motion", {})
+            camera = motion.get("camera", {}) if isinstance(motion, dict) else {}
+            scale = 1.06 if camera.get("mode") == "slow-push" else 1.0
+            timeline_js.append(f"tl.fromTo('#scene-{index} .scene-image',{{scale:1.12,xPercent:-1}},{{scale:{scale},xPercent:1,duration:{seconds:.4f},ease:'none'}},{start:.4f});")
+        timeline_js.append(f"tl.fromTo('#scene-{index} .progress i',{{scaleX:0}},{{scaleX:1,duration:{seconds:.4f},ease:'none'}},{start:.4f});")
+        if index and transition in {"dissolve", "fade", "opening-reveal", "resolve"}:
+            timeline_js.append(f"tl.fromTo('#scene-{index}',{{clipPath:'inset(0 0 0 0)'}},{{clipPath:'inset(0 0 0 0)',duration:.01}},{start:.4f});")
+        timeline_js.append(f"tl.to('#scene-{index}',{{opacity:0,duration:.28,ease:'power1.in'}},{max(start, end-.28):.4f});")
+
+    display_font = font_families.get("display", "Inter")
+    body_font = font_families.get("body", display_font)
+    css_theme = ";".join(f"--{key}:{value}" for key, value in theme.items()) + f";--font-display:'{display_font}',Arial,sans-serif;--font-body:'{body_font}',Arial,sans-serif"
+    css = f"""
+:root{{{css_theme}}}
+*{{box-sizing:border-box}}html,body{{margin:0;width:1080px;height:1920px;overflow:hidden;background:var(--background);color:var(--foreground);font-family:var(--font-body)}}
+#root{{position:relative;width:1080px;height:1920px;overflow:hidden;background:var(--background)}}
+.scene{{position:absolute;inset:0;width:1080px;height:1920px;overflow:hidden;opacity:0;background:var(--background)}}
+.image-layer,.shade{{position:absolute;inset:0}}.scene-image{{width:100%;height:100%;object-fit:cover;transform-origin:center}}
+.shade{{background:linear-gradient(180deg,rgba(7,22,17,.12) 0%,rgba(7,22,17,.24) 32%,rgba(7,22,17,.88) 100%)}}
+.content{{position:absolute;inset:0;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;padding:128px 88px;gap:36px}}
+.hero-image .content,.closing-frame .content{{justify-content:flex-end;padding-bottom:190px}}.split-editorial .content{{right:38%;padding-right:30px;background:linear-gradient(90deg,var(--background) 70%,transparent)}}
+.metric-highlight .content,.process-flow .content{{justify-content:center}}.eyebrow{{font-size:32px;line-height:1.1;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--accent);margin:0 0 18px;min-height:0}}
+.headline{{font-family:var(--font-display);font-size:86px;line-height:1.08;letter-spacing:-.045em;font-weight:750;max-width:900px;margin:0;text-wrap:balance;overflow-wrap:anywhere}}
+.body{{font-size:38px;line-height:1.3;color:var(--muted);max-width:850px;margin:0}}
+.metric{{display:flex;flex-direction:column;gap:24px;width:100%;padding:80px 64px;border:1px solid color-mix(in srgb,var(--accent),transparent 36%);border-radius:36px;background:color-mix(in srgb,var(--panel),transparent 6%)}}
+.metric strong{{font-size:176px;line-height:1;font-variant-numeric:tabular-nums;color:var(--accent)}}.metric span{{font-size:46px;line-height:1.18;font-weight:650}}
+.steps{{list-style:none;padding:0;margin:0;width:100%;display:grid;gap:24px}}.steps li{{display:flex;align-items:center;gap:28px;padding:38px 42px;border:1px solid color-mix(in srgb,var(--accent),transparent 50%);border-radius:28px;background:color-mix(in srgb,var(--panel),transparent 6%);font-size:38px;line-height:1.2;font-weight:650}}.steps b{{color:var(--accent);font-size:30px}}
+blockquote{{border-left:10px solid var(--accent);padding:12px 0 12px 42px;margin:28px 0 0;font-size:42px;line-height:1.25;font-weight:600;max-width:880px}}
+.progress{{position:absolute;left:88px;right:88px;bottom:78px;height:5px;background:rgba(255,255,255,.22);transform-origin:left}}.progress i{{display:block;width:100%;height:100%;background:var(--accent);transform:scaleX(0);transform-origin:left}}
+.has-image:not(.hero-image):not(.closing-frame) .shade{{background:linear-gradient(90deg,rgba(7,22,17,.94),rgba(7,22,17,.72) 48%,rgba(7,22,17,.28))}}
+"""
+    (root / "index.html").write_text(
+        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=1080,height=1920\"><title>Atom media composition</title>"
+        f"<style>{''.join(font_faces)}{css}</style><script src=\"assets/gsap.min.js\"></script></head><body>"
+        f'<div id="root" data-hf-root data-composition-id="atom-newsletter-video" data-start="0" data-duration="{float(duration):.4f}" data-fps="30" data-width="1080" data-height="1920">'
+        f'{"".join(scene_html)}</div><script>window.__timelines=window.__timelines||{{}};const tl=gsap.timeline({{paused:true}});{"".join(timeline_js)}window.__timelines["atom-newsletter-video"]=tl;tl.seek(0);</script></body></html>',
+        encoding="utf-8",
+    )
+    return root
+
+
+def _run(command: list[str], cwd: Path, timeout: int) -> subprocess.CompletedProcess[str]:
+    try:
+        environment = dict(os.environ)
+        environment["HYPERFRAMES_NO_TELEMETRY"] = "1"
+        result = subprocess.run(command, cwd=cwd, capture_output=True, text=True, check=False, timeout=timeout, env=environment)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise HyperFramesRenderError(f"Could not run {Path(command[0]).name}: {error}") from error
+    if result.returncode:
+        detail = (result.stderr or result.stdout).strip()[-3000:]
+        raise HyperFramesRenderError(f"{Path(command[0]).name} failed: {detail or 'no diagnostic output'}")
+    return result
+
+
+def _probe(path: Path) -> dict[str, Any]:
+    result = _run([shutil.which("ffprobe") or "ffprobe", "-v", "error", "-count_frames", "-show_streams", "-show_format", "-of", "json", str(path)], path.parent, 120)
+    try:
+        return json.loads(result.stdout)
+    except json.JSONDecodeError as error:
+        raise HyperFramesRenderError("ffprobe returned invalid JSON for the HyperFrames MP4") from error
+
+
+def render_hyperframes(bundle_dir: Path, output_path: Path, progress: Callable[[str], None] | None = None) -> dict[str, Any]:
+    """Lint and render a quality-approved Atom bundle with CPU browser and encoding paths."""
+    requirements = hyperframes_requirements()
+    missing = [name for name, ready in requirements.items() if not ready]
+    if missing:
+        raise HyperFramesRenderError("Missing HyperFrames render requirements: " + ", ".join(missing) + ". Run `cd hyperframes && npm ci && npx hyperframes browser ensure`; install FFmpeg if it is missing.")
+    bundle = bundle_dir.expanduser().resolve()
+    output = output_path.expanduser().resolve()
+    if output.suffix.lower() != ".mp4":
+        raise HyperFramesRenderError("LinkedIn render output must use the .mp4 extension")
+    project_dir = build_hyperframes_project(bundle)
+    executable = hyperframes_executable()
+    assert executable is not None
+    _run([executable, "lint", str(project_dir), "--json"], project_dir, 120)
+    if progress:
+        progress("Rendering with HyperFrames on the local CPU")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    scene = _read_json(bundle / "scene.json")
+    duration = float(scene["target_duration_seconds"])
+    started = time.monotonic()
+    command = [executable, "render", "-o", str(output), "--no-browser-gpu"]
+    result = _run(command, project_dir, max(300, int(duration * 12)))
+    metadata = _probe(output)
+    stream = next((item for item in metadata.get("streams", []) if item.get("codec_type") == "video"), None)
+    actual_duration = float(metadata.get("format", {}).get("duration", 0))
+    try:
+        frames = int(stream.get("nb_read_frames", 0)) if stream else 0
+    except (TypeError, ValueError):
+        frames = 0
+    expected_frames = round(duration * 30)
+    if (not stream or stream.get("codec_name") != "h264" or stream.get("width") != 1080 or stream.get("height") != 1920
+            or frames != expected_frames or abs(actual_duration - duration) > 2 / 30):
+        raise HyperFramesRenderError("ffprobe could not validate the HyperFrames H.264 video, frame count, dimensions, and duration")
+    digest = hashlib.sha256(output.read_bytes()).hexdigest()
+    return {
+        "path": str(output), "bytes": output.stat().st_size, "sha256": digest,
+        "codec": "h264", "container": "mp4", "width": 1080, "height": 1920, "fps": 30,
+        "frames": frames, "duration_seconds": round(actual_duration, 3),
+        "render_elapsed_ms": round((time.monotonic() - started) * 1000), "engine": "hyperframes",
+        "hyperframes_output": result.stdout.strip()[-1000:],
+    }
+
+
+def render_hyperframes_stills(bundle_dir: Path, frames: list[tuple[int, Path]]) -> None:
+    """Capture deterministic review stills through HyperFrames' snapshot command."""
+    project_dir = build_hyperframes_project(bundle_dir)
+    if not frames:
+        raise HyperFramesRenderError("At least one HyperFrames review frame is required")
+    outputs = [(max(0, int(frame)) / 30, output.expanduser().resolve()) for frame, output in frames]
+    for _, output in outputs:
+        output.parent.mkdir(parents=True, exist_ok=True)
+    executable = hyperframes_executable()
+    if not executable:
+        raise HyperFramesRenderError("The pinned HyperFrames CLI is required for review frames")
+    with tempfile.TemporaryDirectory(prefix="atom-hyperframes-snapshot-") as temporary:
+        command = [executable, "snapshot", str(project_dir), "--at", ",".join(f"{seconds:.6f}" for seconds, _ in outputs),
+                   "--no-end", "--no-browser-gpu", "--output-dir", temporary, "--json"]
+        result = _run(command, project_dir, 300)
+        try:
+            report = json.loads(result.stdout)
+            captured = report.get("frames", [])
+        except json.JSONDecodeError as error:
+            raise HyperFramesRenderError("HyperFrames snapshot returned invalid JSON") from error
+        if not report.get("ok") or len(captured) != len(outputs):
+            raise HyperFramesRenderError("HyperFrames snapshot did not capture every requested review frame")
+        for item, (_, output) in zip(captured, outputs):
+            source = Path(str(item.get("path", "")))
+            if not source.is_file() or source.stat().st_size == 0:
+                raise HyperFramesRenderError("HyperFrames snapshot returned a missing or empty frame")
+            shutil.copy2(source, output)
+
+
+def render_hyperframes_still(bundle_dir: Path, frame: int, output_path: Path) -> None:
+    """Capture one deterministic review still using the same composition project."""
+    render_hyperframes_stills(bundle_dir, [(frame, output_path)])

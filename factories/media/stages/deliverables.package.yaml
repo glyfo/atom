@@ -8,6 +8,7 @@ inputs:
   - quality-report
   - audio-report
   - caption-report
+  - resolved-media-profile
 outputs:
   - video-package
 execution:
@@ -20,6 +21,7 @@ depends_on:
   - video.validate
   - audio.evaluate
   - captions.verify
+  - video.review
 gate:
   kind: human-approval
   evidence: release-approval

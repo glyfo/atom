@@ -1,25 +1,12 @@
 {
   "factory": "media",
   "line": "newsletter-to-video",
-  "line_version": "2.0.0",
-  "profiles": {
-    "cinematic-editorial": {
-      "style": "cinematic-editorial",
-      "effects_recipe": "premium-newsletter",
-      "renderer": "canvas"
-    },
-    "data-newsroom": {
-      "style": "data-newsroom",
-      "effects_recipe": "data-story",
-      "renderer": "canvas"
-    },
-    "cinematic-premium-v2": {
-      "style": "cinematic-premium-v2",
-      "effects_recipe": "premium-v2",
-      "renderer": "scene-render"
-    }
-  },
+  "line_version": "3.3.0",
   "stages": {
+    "profile.resolve": {
+      "command": "profile-resolve", "collector": "resolved-media-profile",
+      "skill_implementations": [{"factory_skill": "profile.resolve", "atom_skill": "profile-resolve", "collector": "resolved-media-profile"}]
+    },
     "content.extract": {
       "command": "scene-compose", "collector": "content-brief",
       "skill_implementations": [{"factory_skill": "text.extract", "atom_skill": "scene-compose", "collector": "content-brief"}]
@@ -54,13 +41,36 @@
         {"factory_skill": "video.compose", "atom_skill": "scene-effects", "collector": "timeline"}
       ]
     },
+    "motion.design": {
+      "commands": [
+        "motion-scene", "motion-composition", "motion-typography", "motion-camera", "motion-transition",
+        "motion-graphics", "motion-effects", "motion-synchronization", "motion-choreography"
+      ],
+      "collector": "motion-plan",
+      "skill_implementations": [
+        {"factory_skill": "motion.scene", "atom_skill": "motion-scene"},
+        {"factory_skill": "motion.composition", "atom_skill": "motion-composition"},
+        {"factory_skill": "motion.typography", "atom_skill": "motion-typography"},
+        {"factory_skill": "motion.camera", "atom_skill": "motion-camera"},
+        {"factory_skill": "motion.transition", "atom_skill": "motion-transition"},
+        {"factory_skill": "motion.graphics", "atom_skill": "motion-graphics"},
+        {"factory_skill": "motion.effects", "atom_skill": "motion-effects"},
+        {"factory_skill": "motion.synchronization", "atom_skill": "motion-synchronization"},
+        {"factory_skill": "motion.choreography", "atom_skill": "motion-choreography", "collector": "motion-plan"}
+      ]
+    },
     "quality.evaluate": {
       "command": "scene-review", "collector": "quality-report",
       "skill_implementations": [{"factory_skill": "quality.evaluate", "atom_skill": "scene-review", "collector": "quality-report"}]
     },
     "video.render": {
       "command": "scene-render", "collector": "rendered-video",
+      "arguments": ["--provider=remote.cpu"],
       "skill_implementations": [{"factory_skill": "video.render", "atom_skill": "scene-render", "collector": "rendered-video"}]
+    },
+    "motion.evaluate": {
+      "command": "motion-evaluate", "collector": "motion-report",
+      "skill_implementations": [{"factory_skill": "motion.evaluate", "atom_skill": "motion-evaluate", "collector": "motion-report"}]
     },
     "audio.mix": {
       "command": "audio-mix", "collector": "video",
@@ -88,6 +98,10 @@
     "video.validate": {
       "command": "video-validate", "collector": "quality-report",
       "skill_implementations": [{"factory_skill": "video.validate", "atom_skill": "video-validate", "collector": "quality-report"}]
+    },
+    "video.review": {
+      "command": "scene-review", "collector": "quality-report",
+      "skill_implementations": [{"factory_skill": "quality.evaluate", "atom_skill": "scene-review", "collector": "quality-report"}]
     },
     "deliverables.package": {
       "command": "video-package", "collector": "video-package",

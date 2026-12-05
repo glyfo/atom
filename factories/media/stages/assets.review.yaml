@@ -3,6 +3,7 @@ version: 1.0.0
 objective: Record operator approval of the assets selected for video composition.
 inputs:
   - asset-set
+  - resolved-media-profile
 outputs:
   - approved-asset-set
 execution:

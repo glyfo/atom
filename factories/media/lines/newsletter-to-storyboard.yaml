@@ -1,0 +1,15 @@
+id: newsletter-to-storyboard
+version: 1.0.0
+inputs:
+  - newsletter
+  - brand-profile
+  - composition-profile
+  - format-profile
+  - quality-profile
+outputs:
+  - narrative
+  - video-blueprint
+stages:
+  - profile.resolve
+  - content.extract
+  - video.blueprint.design

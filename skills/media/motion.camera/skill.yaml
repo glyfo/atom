@@ -1,0 +1,6 @@
+id: motion.camera
+version: 1.0.0
+description: Add bounded frame-based camera paths and parallax motion to image and graphic scenes.
+implementation:
+  type: executable
+  entrypoint: atom skill motion-camera

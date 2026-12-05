@@ -1,0 +1,6 @@
+id: motion.synchronization
+version: 1.0.0
+description: Align scene motion and caption anchors to narration cue timing on the shared frame clock.
+implementation:
+  type: executable
+  entrypoint: atom skill motion-synchronization

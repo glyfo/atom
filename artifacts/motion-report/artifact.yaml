@@ -1,0 +1,13 @@
+id: motion-report
+version: 1.0.0
+description: Render inspection report with sampled frames, motion skill provenance, checks, and human review items.
+format: json
+contract:
+  required_fields:
+    - schema
+    - result
+    - video
+    - motion_plan
+    - checks
+    - sampled_frames
+    - human_review_required

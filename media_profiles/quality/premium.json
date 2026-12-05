@@ -1,0 +1,14 @@
+{
+  "id": "premium",
+  "version": "1.0.0",
+  "description": "Premium editorial acceptance gates, independent of brand and composition.",
+  "policy": {
+    "minimum_approved_image_scenes": 3,
+    "maximum_typography_scenes": 2,
+    "minimum_distinct_layouts": 4,
+    "maximum_layout_repetitions": 2,
+    "maximum_quote_cards": 1,
+    "required_hook_layout": "hero-image",
+    "required_closing_layout": "closing-frame"
+  }
+}

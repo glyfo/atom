@@ -19,13 +19,14 @@ MIN_SCENES = 3
 MAX_SCENES = 5
 PREMIUM_V2_STYLE = "cinematic-premium-v2"
 PREMIUM_LAYOUTS = frozenset(("hero-image", "split-editorial", "process-flow", "evidence-card", "closing-frame"))
+DEFAULT_SCREEN_TEXT_POLICY = {"max_characters": 56, "max_words": 9, "max_lines": 4}
 
 
 class StoryboardError(ValueError):
     pass
 
 
-def build_prompt(source: str, duration_seconds: int, audience: str, tone: str, source_url: Optional[str], style_id: Optional[str] = None) -> str:
+def build_prompt(source: str, duration_seconds: int, audience: str, tone: str, source_url: Optional[str], style_id: Optional[str] = None, screen_text_policy: Optional[dict[str, Any]] = None) -> str:
     if not source.strip():
         raise StoryboardError("Newsletter text is empty")
     if not MIN_DURATION_SECONDS <= duration_seconds <= MAX_DURATION_SECONDS:
@@ -33,6 +34,9 @@ def build_prompt(source: str, duration_seconds: int, audience: str, tone: str, s
     if not audience.strip() or not tone.strip():
         raise StoryboardError("Audience and tone must be nonempty")
     premium_instruction = ""
+    text_policy = screen_text_policy or DEFAULT_SCREEN_TEXT_POLICY
+    max_chars = int(text_policy.get("max_characters", DEFAULT_SCREEN_TEXT_POLICY["max_characters"]))
+    max_words = int(text_policy.get("max_words", DEFAULT_SCREEN_TEXT_POLICY["max_words"]))
     if style_id == PREMIUM_V2_STYLE:
         premium_instruction = (
             ' For every scene, add "layout" with one of hero-image, split-editorial, process-flow, evidence-card, or closing-frame, '
@@ -52,7 +56,9 @@ def build_prompt(source: str, duration_seconds: int, audience: str, tone: str, s
         '"source_quotes":["exact excerpt from newsletter"]}]}. '
         f"Use {MIN_SCENES} to {MAX_SCENES} scenes. Every scene with factual content must include one or more exact "
         "source_quotes copied verbatim from the newsletter in EVERY scene, including hooks and opening context. "
-        "Keep every scene's factual narration and on_screen_text supported by its source_quotes. Do not upgrade or round a result. "
+        f"Keep every scene's factual narration and on_screen_text supported by its source_quotes. Do not upgrade or round a result. "
+        f"On-screen text is a short visual headline, not narration: at most {max_chars} characters and {max_words} words per scene. "
+        "Put details and supporting clauses in narration, never shrink type or copy a paragraph onto the frame. "
         "Use a clear hook, one main idea, a concise progression, and a relevant closing call to action. "
         "Choose a visual_mode for every scene: generated_image only when a specific editorial photo improves understanding; supplied_image only when the source provides an image; data_graphic for sourced figures; diagram for a sourced process; typography for a quote or concise idea. "
         "Write a text-free image_prompt only for generated_image scenes, specifying one subject, framing, lighting, and negative space. Keep all text, data, and logos out of image prompts. Include concise visual_direction for every scene. For data_graphic, include one metric with value copied exactly from a source excerpt. For diagram, provide 2–5 concise diagram_steps copied verbatim from the newsletter. "
@@ -61,7 +67,7 @@ def build_prompt(source: str, duration_seconds: int, audience: str, tone: str, s
     )
 
 
-def build_repair_prompt(source: str, duration_seconds: int, audience: str, tone: str, source_url: Optional[str], raw_response: str, validation_error: str, style_id: Optional[str] = None) -> str:
+def build_repair_prompt(source: str, duration_seconds: int, audience: str, tone: str, source_url: Optional[str], raw_response: str, validation_error: str, style_id: Optional[str] = None, screen_text_policy: Optional[dict[str, Any]] = None) -> str:
     premium_instruction = ""
     if style_id == PREMIUM_V2_STYLE:
         premium_instruction = (
@@ -75,6 +81,7 @@ def build_repair_prompt(source: str, duration_seconds: int, audience: str, tone:
         "diagram_steps, and source_quotes. Every scene must include at least one exact source_quotes excerpt copied verbatim, "
         "including the opening scene. Do not add a number, result, cause, time, person, or claim absent from that excerpt. "
         "If 2 to 5 diagram steps cannot be copied exactly from the source, use typography instead of a diagram. "
+        f"Keep each on_screen_text to at most {int((screen_text_policy or DEFAULT_SCREEN_TEXT_POLICY).get('max_characters', 56))} characters and {int((screen_text_policy or DEFAULT_SCREEN_TEXT_POLICY).get('max_words', 9))} words. It is a short visual headline, not narration. "
         "Use data_graphic only when its metric value and source_quote are exact. Keep image prompts text-free; use an empty image_prompt "
         "for every other visual_mode. If a scene has no useful image prompt, use typography for that scene. "
         f"Do not duplicate JSON keys. Keep hooks and titles faithful; do not exaggerate results.{premium_instruction} "
@@ -97,15 +104,55 @@ def _json_object(raw: str) -> dict[str, Any]:
     return parsed
 
 
+def _remove_trailing_commas(value: str) -> str:
+    """Repair the common model JSON typo without changing string contents."""
+    output: list[str] = []
+    in_string = False
+    escaped = False
+    index = 0
+    while index < len(value):
+        char = value[index]
+        if in_string:
+            output.append(char)
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == '"':
+                in_string = False
+            index += 1
+            continue
+        if char == '"':
+            in_string = True
+            output.append(char)
+            index += 1
+            continue
+        if char == ",":
+            lookahead = index + 1
+            while lookahead < len(value) and value[lookahead].isspace():
+                lookahead += 1
+            if lookahead < len(value) and value[lookahead] in "}]":
+                index += 1
+                continue
+        output.append(char)
+        index += 1
+    return "".join(output)
+
+
 def parse_response(raw: str) -> dict[str, Any]:
     try:
         return _json_object(raw)
     except StoryboardError as original_error:
+        cleaned = _remove_trailing_commas(raw)
+        try:
+            return _json_object(cleaned)
+        except StoryboardError:
+            pass
         decoder = json.JSONDecoder()
         candidates = []
-        for match in re.finditer(r"\{", raw):
+        for match in re.finditer(r"\{", cleaned):
             try:
-                parsed, _ = decoder.raw_decode(raw, match.start())
+                parsed, _ = decoder.raw_decode(cleaned, match.start())
             except json.JSONDecodeError:
                 continue
             if isinstance(parsed, dict) and all(key in parsed for key in ("title", "hook", "narration", "closing_cta", "scenes")):
@@ -137,6 +184,9 @@ def _canonical_source_text(value: str) -> tuple[str, list[int], list[int]]:
 
 
 def _exact_source_excerpt(candidate: str, source: str) -> Optional[str]:
+    candidate = candidate.strip()
+    if len(candidate) >= 2 and candidate[0] in {'"', "“", "‘"} and candidate[-1] in {'"', "”", "’"}:
+        candidate = candidate[1:-1].strip()
     if candidate in source:
         return candidate
     normalized_source, starts, ends = _canonical_source_text(source)
@@ -149,7 +199,7 @@ def _exact_source_excerpt(candidate: str, source: str) -> Optional[str]:
     return source[starts[position]:ends[position + len(normalized_candidate) - 1]]
 
 
-def validate_storyboard(value: dict[str, Any], source: str, duration_seconds: int, source_url: Optional[str] = None, style_id: Optional[str] = None) -> dict[str, Any]:
+def validate_storyboard(value: dict[str, Any], source: str, duration_seconds: int, source_url: Optional[str] = None, style_id: Optional[str] = None, screen_text_policy: Optional[dict[str, Any]] = None) -> dict[str, Any]:
     def required_text(key: str) -> str:
         item = value.get(key)
         if not isinstance(item, str) or not item.strip():
@@ -186,12 +236,16 @@ def validate_storyboard(value: dict[str, Any], source: str, duration_seconds: in
             raise StoryboardError(f"Scene {index} has an unsupported visual_mode")
         if visual_mode == "supplied_image" and not image_path:
             raise StoryboardError(f"Scene {index} supplied_image requires image_path")
+        visual_direction = str(scene.get("visual_direction", "")).strip()
         image_prompt = scene.get("image_prompt", "")
         if not isinstance(image_prompt, str):
             raise StoryboardError(f"Scene {index} image_prompt must be text")
         image_prompt = image_prompt.strip()
         if visual_mode == "generated_image" and not image_prompt:
-            raise StoryboardError(f"Scene {index} generated_image requires an image_prompt")
+            if visual_direction:
+                image_prompt = f"{visual_direction}. Photorealistic editorial still. No text, lettering, logos, or watermarks."
+            else:
+                raise StoryboardError(f"Scene {index} generated_image requires an image_prompt or visual_direction")
         if visual_mode != "generated_image" and image_prompt:
             raise StoryboardError(f"Scene {index} image_prompt is only allowed for generated_image")
         layout = scene.get("layout")
@@ -206,24 +260,33 @@ def validate_storyboard(value: dict[str, Any], source: str, duration_seconds: in
         else:
             layout = None
             asset_required = False
-        visual_direction = str(scene.get("visual_direction", "")).strip()
         if not visual_direction:
             visual_direction = {"generated_image": "Editorial still image selected to support this scene.", "supplied_image": "Use the supplied source image.", "data_graphic": "Show the source data with direct labels.", "diagram": "Explain the source process with a simple diagram.", "typography": "Use restrained typography to foreground the source idea."}[visual_mode]
         diagram_steps = scene.get("diagram_steps", [])
         if not isinstance(diagram_steps, list):
             raise StoryboardError(f"Scene {index} diagram_steps must be an array")
-        if visual_mode == "diagram":
+        has_process_layout = style_id == PREMIUM_V2_STYLE and layout == "process-flow"
+        if visual_mode == "diagram" or has_process_layout:
             if not 2 <= len(diagram_steps) <= 5 or not all(isinstance(step, str) and step.strip() for step in diagram_steps):
-                raise StoryboardError(f"Scene {index} diagram requires 2 to 5 nonempty diagram_steps")
+                raise StoryboardError(f"Scene {index} process-flow requires 2 to 5 nonempty diagram_steps")
             diagram_steps = [step.strip() for step in diagram_steps]
             if any(step not in source for step in diagram_steps):
                 raise StoryboardError(f"Scene {index} diagram_steps must be exact phrases from the newsletter")
-        elif diagram_steps:
-            raise StoryboardError(f"Scene {index} diagram_steps are only allowed for diagram scenes")
+        else:
+            # Models sometimes emit this optional field even when the selected
+            # visual mode does not use it. It has no effect outside diagrams.
+            diagram_steps = []
+        on_screen_text = str(scene.get("on_screen_text", "")).strip()
+        max_chars = int((screen_text_policy or DEFAULT_SCREEN_TEXT_POLICY).get("max_characters", 56))
+        max_words = int((screen_text_policy or DEFAULT_SCREEN_TEXT_POLICY).get("max_words", 9))
+        if len(on_screen_text) > max_chars:
+            raise StoryboardError(f"Scene {index} on_screen_text exceeds the portrait format limit of {max_chars} characters")
+        if len(on_screen_text.split()) > max_words:
+            raise StoryboardError(f"Scene {index} on_screen_text exceeds the portrait format limit of {max_words} words")
         normalized_scene = {
             "id": f"scene-{index}",
             "narration": narration.strip(),
-            "on_screen_text": str(scene.get("on_screen_text", "")).strip()[:180],
+            "on_screen_text": on_screen_text,
             "visual_mode": visual_mode,
             "visual_direction": visual_direction,
             "image_prompt": image_prompt,
@@ -235,6 +298,15 @@ def validate_storyboard(value: dict[str, Any], source: str, duration_seconds: in
             normalized_scene["layout"] = layout
             normalized_scene["asset_required"] = asset_required
         metric = scene.get("metric")
+        if visual_mode == "data_graphic" and metric is None:
+            numeric_values = list(dict.fromkeys(re.findall(r"(?<![\w.])\d+(?:\.\d+)?%?", " ".join(quotes))))
+            if len(numeric_values) == 1:
+                source_quote = next(quote for quote in quotes if numeric_values[0] in quote)
+                metric = {
+                    "value": numeric_values[0],
+                    "label": str(scene.get("on_screen_text", "")).strip() or narration.strip(),
+                    "source_quote": source_quote,
+                }
         if visual_mode == "data_graphic" and metric is None:
             raise StoryboardError(f"Scene {index} data_graphic requires a source-backed metric")
         if metric is not None and visual_mode != "data_graphic":

@@ -15,6 +15,8 @@ The Windows node owns model downloads, runtimes, and CUDA dependencies. Macs con
 | Decisions | Liquid d1-3B | `atom decide` |
 | Extraction | NuExtract 2.0 | `atom extract` |
 | Prompt to image | Z-Image-Turbo | `atom skill prompt-to-image --prompt "..."` |
+| GPU image motion | Windows RTX via Chromium WebGL2/ANGLE; returns a reusable PNG frame sequence | `atom skill motion-image --input image.png --output-dir motion-frames` |
+| Motion timeline Skills | Windows CPU; validated and run by Atom Server | `atom skill motion-typography --input-dir linkedin-project` |
 | Newsletter to scene project | Atom text + local composition | `atom skill scene-compose --newsletter newsletter.md --output-dir linkedin-project` |
 | Visual style previews | Local CPU; bundled fonts | `atom skill style-preview --output-dir style-preview` |
 | Per-scene still images | Optional Windows GPU image endpoint | `atom skill scene-assets --input-dir linkedin-project --generate-missing` |
@@ -34,8 +36,8 @@ The Windows node owns model downloads, runtimes, and CUDA dependencies. Macs con
 | Image treatment | Local CPU composition | `atom skill image-treatment --input-dir linkedin-project --scene scene-1 --style cinematic` |
 | Scene transition | Local CPU composition | `atom skill scene-transition --input-dir linkedin-project --scene scene-1 --mode fade` |
 | Scene effects and recipes | Local CPU composition | `atom skill scene-effects --input-dir linkedin-project --recipe newsletter-editorial` |
-| Scene project to LinkedIn MP4 | Remotion + FFmpeg for premium; Chromium Canvas for legacy | `atom skill scene-render --input-dir linkedin-project --output linkedin-video.mp4` |
-| Scene review and source checks | Remotion stills for premium; local Canvas for legacy | `atom skill scene-review --input-dir linkedin-project --video linkedin-video.mp4` |
+| Scene project to LinkedIn MP4 | HyperFrames + FFmpeg for premium; Chromium Canvas for legacy | `atom skill scene-render --input-dir linkedin-project --output linkedin-video.mp4` |
+| Scene review and source checks | HyperFrames stills for premium; local Canvas for legacy | `atom skill scene-review --input-dir linkedin-project --video linkedin-video.mp4` |
 | Poster and optional aspect variants | Local FFmpeg CPU | `atom skill video-package --input final.mp4 --review-dir linkedin-project/review --human-reviewed` |
 | Image pan and zoom | Local FFmpeg | `atom skill image-to-motion --input image.png` |
 | Script to captions | Local Python | `atom skill script-to-captions --input cues.json --output captions.srt` |
@@ -46,29 +48,64 @@ The Windows node owns model downloads, runtimes, and CUDA dependencies. Macs con
 | Video validate | Local FFmpeg | `atom skill video-validate --input scene.mp4` |
 | LinkedIn render plan | Local Python | `atom skill linkedin-render-plan --input scenes.json --output render-plan.json` |
 
-A Skill receives an input and returns an output. A Skill can run on the Windows GPU node or the Mac. `prompt-to-image` creates a PNG on the Windows GPU node. GPU video generation is deferred because this node cannot currently support it reliably; it is excluded from `atom test all` and the connected Skill list. Local CPU video composition remains available through `scene-render` and `image-to-motion`. Use `atom skill list` to see available Skills.
+A Skill receives an input and returns an output. Server Skills run on the Windows node; local Skills run on the Mac. `prompt-to-image` uses CUDA through stable-diffusion.cpp. `motion-image` renders a deterministic frame sequence with Chromium WebGL2/ANGLE on the Windows GPU and reports the renderer in its manifest. It does not generate or encode video. GPU video generation remains deferred. Use `atom skill list` to see each Skill's execution location.
 
-`scene-compose` turns newsletter text into an editable source-linked storyboard. First run `style-preview` and choose a versioned profile. `cinematic-editorial` and `data-newsroom` suit standard projects. `cinematic-premium-v2` requires portrait editorial assets, varied layouts, and a passing premium quality report. Fonts, palette, safe areas, type scale, and motion limits are bundled with each project. `scene-assets` generates still images only for scenes explicitly marked `generated_image`. It uses the Windows image endpoint and never requests GPU video. Review `asset-review.html`, mark the images approved, then recompose. The legacy styles use the local Canvas renderer. `cinematic-premium-v2` uses React components rendered by Remotion, so its final video and review stills do not depend on Python Playwright. `scene-render` creates a silent 1080 × 1920, 30 fps MP4 and rejects a premium project when the quality report fails. `audio-mix` adds a supplied voice recording and optional user-owned music. `scene-review` checks source strings, numeric tokens, profile hashes, assets, timing, and premium policy. Inspect the images, story, narration, and sound before distribution. See [Create a LinkedIn video from a newsletter](docs/newsletter-video-workflow.md) for the workflow.
+`scene-compose` turns newsletter text into an editable, source-linked storyboard. In a Factory Run, the selected Brand Profile, composition, format, and quality inputs are resolved before composition starts. The brand controls palette, typography, voice, and image direction; composition selects scene order, graphics, effects, and motion; format sets canvas and safe areas; quality sets measurable acceptance checks. A profile is reusable across compatible Lines. The current renderer supports 1080 × 1920 at 30 fps. Premium runs use the pinned HyperFrames renderer and must pass the selected quality checks. Still images are generated only for scenes marked `generated_image`; they use the connected Windows image endpoint and never request GPU video. The Media Factory pauses for image review and final release approval. See [Create a LinkedIn video from a newsletter](docs/newsletter-video-workflow.md) for the workflow and [HyperFrames in Atom](docs/hyperframes.md) for runtime and compatibility details.
 
 `script-to-captions`, `linkedin-render-plan`, `audio-inspect`, and `video-validate` run on the Mac. `script-to-captions` reads a JSON object with a `cues` array. Each cue has `start_seconds`, `end_seconds`, and `text`. `linkedin-render-plan` reads a `scenes` array. Each scene has `video` and `duration_seconds`. It writes a 1080 × 1920 plan at 30 fps with safe areas. `image-to-motion`, `audio-inspect`, `video-validate`, and `scene-render` require FFmpeg. Install it with `brew install ffmpeg`.
 
 ## Factory runs
 
-Use `atom factory` for the normal newsletter-to-video workflow. It reads the Media Factory definition bundled with Atom, creates a local Run, records Artifacts and evidence, invokes the required Atom Skills in process, and pauses for asset and release approval. `atom skill` remains the interface for running or diagnosing one Skill at a time.
+The Brand Factory turns supplied identity materials into a versioned candidate. Review it and approve it once. The approved Brand Profile can then be reused by any Media Factory Line.
 
-Check the local definitions and environment:
+`brand-brief.json` declares the brand name, typefaces, voice, and image direction. Palette roles may be provided directly or sampled deterministically from SVG/CSS artwork (and raster artwork when Pillow is installed). Put logos, font files, and other approved brand assets in the source directory. Include a `.license` sidecar for each font file, or declare its license in the brief. Review the candidate’s extracted colors and contrast report before approval.
 
-```bash
-atom factory doctor --profile cinematic-premium-v2
+```json
+{
+  "brand": {"id": "acme", "name": "Acme", "version": "1.0.0"},
+  "palette": {"background": "#10131E", "foreground": "#F7F0E4", "accent": "#FF7757"},
+  "typography": {"sans": {"family": "Acme Sans", "file": "fonts/acme-sans.ttf", "license": "OFL-1.1"}},
+  "voice": {"tone": "clear and confident", "pace_wpm": 145},
+  "imagery": {"style": "editorial", "constraints": ["no invented logos"]}
+}
 ```
 
-Run the Line with a newsletter, a brand profile, and one production profile. `cinematic-premium-v2` selects the premium visual rules; it is not a separate Line.
+```bash
+atom factory run brand identity-to-profile \
+  --brand-source brand-source \
+  --brand-brief brand-source/brand-brief.json
+```
+
+Review the candidate JSON and its copied assets. Then approve the candidate path printed by the command:
 
 ```bash
-atom factory run media/newsletter-to-video \
+atom factory approve-brand-profile PATH_TO_CANDIDATE
+```
+
+The Media Factory selects brand identity, composition, output format, and quality as independent inputs. `premium` sets acceptance checks. It does not choose a color palette, font, or scene layout.
+
+Use `newsletter-to-storyboard` to create only the source-grounded narrative and editable storyboard from the same inputs. This Line can be used to review the creative plan before choosing a rendering workflow.
+
+List the installed shared options with `atom factory profiles`. Each selector accepts a catalog ID or a JSON profile path, so a team can add its own composition, format, or quality contract without editing the Factory Line or Atom binding. Composition profiles must choose a scene pattern and effects recipe supported by the installed renderer. The `newsletter-to-video` Line targets 35 seconds by default; this is separate from the selected profiles.
+
+To keep one execution isolated from the definition repository and other Runs, create a dedicated output root. Atom creates a unique Run-ID folder inside it. The default remains Atom's application support directory.
+
+```bash
+OUTPUT_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/atom-media-factory.XXXXXX")"
+
+atom factory doctor \
+  --brand-profile PATH_TO_APPROVED_BRAND_PROFILE \
+  --composition editorial \
+  --format linkedin-vertical \
+  --quality premium
+
+atom factory run media newsletter-to-video \
   --newsletter newsletter.md \
-  --brand-profile brand.json \
-  --profile cinematic-premium-v2
+  --brand-profile PATH_TO_APPROVED_BRAND_PROFILE \
+  --composition editorial \
+  --format linkedin-vertical \
+  --quality premium \
+  --output-dir "$OUTPUT_ROOT"
 ```
 
 The Factory generates narration from the approved script by default. Pass `--voice narration.wav` to use a reviewed recording; pass `--music music.wav` to add licensed music below the narration. Atom mixes the audio, transcribes the final voice track, and validates the video, audio, and captions. The Run pauses for release approval. After approval, Atom creates the delivery package.
@@ -76,16 +113,16 @@ The Factory generates narration from the approved script by default. Pass `--voi
 The command prints a Run ID. Review the generated assets before you approve them. After you resume the Run, review the final video, audio, captions, and thumbnail. Approve the release only after that review. Atom creates the delivery package after approval.
 
 ```bash
-atom factory status RUN_ID
-atom factory approve-assets RUN_ID
-atom factory resume RUN_ID
-atom factory approve-release RUN_ID
-atom factory resume RUN_ID
+atom factory status RUN_ID --output-dir "$OUTPUT_ROOT"
+atom factory approve-assets RUN_ID --output-dir "$OUTPUT_ROOT"
+atom factory resume RUN_ID --output-dir "$OUTPUT_ROOT"
+atom factory approve-release RUN_ID --output-dir "$OUTPUT_ROOT"
+atom factory resume RUN_ID --output-dir "$OUTPUT_ROOT"
 ```
 
-Each Run is stored locally with its `run.json`, Stage attempts, Artifact instances, quality evidence, project workspace, and, after release approval, the delivery package. Use `atom factory list` to inspect the available Factory Lines. Run `atom factory doctor --profile PROFILE` before production to check the definition, required Skills, selected renderer, and connected text and image services.
+Each Run stores the selected profile versions and hashes in `resolved-media-profile.json`, along with Stage attempts, Artifact instances, quality evidence, the project workspace, and, after release approval, the delivery package. Composition, format, and quality catalogs are shared inputs, not settings embedded in the newsletter Line. The old `--profile` names remain as deprecated aliases for one CLI migration cycle.
 
-The Factory model has five levels. `factories/media/factory.yaml` defines the Media Factory. `factories/media/lines/newsletter-to-video.yaml` defines its Line and lists the active Stages. Each Stage in `factories/media/stages/` declares inputs, outputs, dependencies, Factory Skills, and optional approval gates. The shared Artifact contracts live in `artifacts/`, and the shared Factory Skill contracts live in `skills/`. `factory_bindings/atom-local/newsletter-to-video.json` maps every Factory Skill to its Atom Skill implementation. `factory_runtime/` resolves the Stage graph and records the Run. It does not define a second workflow or launch a second CLI process.
+`factories/brand/` defines the Brand Factory and its profile-generation Line. `factories/media/` defines the Media Factory and production Lines. Each Stage declares its Artifact inputs and outputs, dependencies, Skills, and approval gates. `factory_bindings/atom-local/newsletter-to-video.json` maps Skills to local implementations; it does not select a brand or style. `factory_runtime/` resolves profile inputs and records each Run.
 
 ## Create a LinkedIn video with individual Skills
 
@@ -100,7 +137,13 @@ python3 -m venv "$HOME/.atom-media"
 "$HOME/.atom-media/bin/python" -m playwright install chromium
 ```
 
-Premium v2 installs its renderer under `remotion/` with `npm ci`. Put the virtual environment first in `PATH` only when you use the legacy renderer. Create and review the style boards before choosing a profile:
+The Atom CLI uses HyperFrames 0.10.15 for premium video rendering. Homebrew installs the Node 22 dependency and pinned HyperFrames packages with Atom. For a source checkout, install the same dependencies once:
+
+```bash
+cd hyperframes && npm ci && npx hyperframes browser ensure && HYPERFRAMES_NO_TELEMETRY=1 npx hyperframes doctor
+```
+
+The local renderer uses software browser rendering and software video encoding by default. Atom Server rendering is not enabled in this release. Put the Python virtual environment first in `PATH` only when you use the legacy Canvas renderer or local review tools. Create and review the style boards before choosing a profile:
 
 ```bash
 PATH="$HOME/.atom-media/bin:$PATH" atom skill style-preview --output-dir style-preview
@@ -144,7 +187,7 @@ Premium v2 generates assets at 1024 × 1536 pixels or larger. Do not approve an 
 Install the premium renderer once before the first premium render:
 
 ```bash
-cd remotion
+cd hyperframes
 npm ci
 ```
 
@@ -166,7 +209,7 @@ irm https://raw.githubusercontent.com/glyfo/atom/main/install.ps1 -OutFile "$env
 
 Run the same command once to install, update, or repair Atom. It preserves the node identity, network settings, and downloaded models in `%LOCALAPPDATA%\Atom`.
 
-The installer replaces the server with the current release and preserves the node identity and downloaded files. When it finishes, run the `atom start` command it prints. Atom downloads or verifies the configured models, runtime, and required CUDA files. GPU video is outside the node’s validated capacity. Do not copy DLLs manually. `atom start` prints the Windows IP and a pairing code.
+The installer replaces the server with the current release and preserves the node identity and downloaded files. It installs an isolated, pinned Playwright and Chromium runtime for GPU graphics. When it finishes, run the `atom start` command it prints. Atom downloads or verifies the configured models, runtime, and required CUDA files. GPU video generation remains outside the node’s validated capacity. Do not copy DLLs manually. `atom start` prints the Windows IP and a pairing code.
 
 ## Update an existing node once
 
@@ -193,7 +236,7 @@ For a new client, replace `brew upgrade` with `brew install glyfo/atom/atom`.
 
 Enter the Windows IP and pairing code from `atom start`. `atom connect` verifies the network connection and authorization.
 
-The current release tags are `cli-v0.5.36` and `server-v0.4.24`. The Mac client and Windows server have separate version numbers and release tags. Run `atom --version` on each machine to see the installed package version. Updating the Homebrew client does not update the Windows server.
+Release tags: `cli-v0.5.38` and `server-v0.4.26`. The Mac client and Windows server have separate version numbers and release tags. Run `atom --version` on each machine to see the installed package version. Updating the Homebrew client does not update the Windows server.
 
 ## Test Skills
 

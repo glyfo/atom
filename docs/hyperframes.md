@@ -1,0 +1,61 @@
+# HyperFrames in Atom
+
+Atom uses HyperFrames as its audiovisual renderer. The existing `newsletter-to-video` Factory line, stage order, and `rendered-video` artifact remain unchanged. At the `scene-render` boundary, Atom creates a portable HyperFrames HTML composition and renders it either on the CLI host or through the paired Atom Server. The server uses HyperFrames Producer, the official upstream render service, behind Atom's authenticated API. Audio mixing and final media checks continue to use Atom's existing media stages.
+
+## Runtime
+
+- HyperFrames CLI: `0.10.15` (pinned in `hyperframes/package-lock.json`)
+- Node.js: `22.20.0` on the Windows server; `22.19` or later for local CLI use
+- GSAP: `3.15.0` (pinned)
+- Chromium and FFmpeg: required by HyperFrames
+- CLI rendering defaults to local CPU/software browser and software encoding
+- Factory `video.render` sends its composition to `remote.cpu` on the paired Atom Server
+- `remote.gpu` selects hardware WebGL in Chromium; NVENC is detected and selected separately when present
+
+Homebrew installs Node 22 and the pinned HyperFrames packages with Atom. The Windows server installer pins Node 22.20.0, HyperFrames Producer 0.10.15, Chromium, and an LGPL FFmpeg build. For a source checkout, run:
+
+```sh
+cd hyperframes
+npm ci
+npx hyperframes browser ensure
+HYPERFRAMES_NO_TELEMETRY=1 npx hyperframes doctor
+```
+
+Atom sets `HYPERFRAMES_NO_TELEMETRY=1` for its HyperFrames subprocesses. Rendering does not call HyperFrames Cloud, paid services, or external generative APIs.
+
+## Official authoring skills
+
+The compatible official skill files shipped with the pinned upstream source are preserved under [`skills/upstream/hyperframes/skills`](../skills/upstream/hyperframes/skills/). They are authoring references for agents and operators; Atom does not execute their scripts or instructions automatically during deterministic rendering. The Remotion migration skill is excluded because Atom no longer uses Remotion.
+
+Use Atom's pinned HyperFrames CLI to search its upstream component catalog and install approved components into the current project when needed:
+
+```sh
+atom hyperframes catalog --json
+atom hyperframes catalog --query "editorial title transition"
+atom hyperframes add <component-id>
+```
+
+Atom does not copy the entire catalog into its own registry. Review component source, dependencies, network behavior, assets, and license before importing or executing one. The current Atom adapter does not yet expose arbitrary catalog installation as an Atom skill.
+
+## Remote rendering and temporary data
+
+The CLI sends a bounded ZIP containing the project HTML, scripts, fonts, images, and other local assets, then receives the rendered MP4. Bundle the assets needed by the composition for predictable rendering. HyperFrames' network policy blocks private and loopback destinations but permits public addresses; do not put untrusted executable compositions or secrets in a render project. `remote.cpu` uses software browser rendering. `remote.gpu` is offered only after the HyperFrames Producer's own pinned Puppeteer/Chromium WebGL probe identifies hardware. Browser GPU rendering does not imply hardware encoding; Atom reports NVENC independently and uses software encoding when NVENC is absent.
+
+The server stores project files, frame workdirs, and the MP4 only in its operating-system temporary directory while a render runs. It returns the MP4 to the CLI, then removes the project and render files. Startup and `atom stop` also sweep leftovers from an interrupted run. The server retains the installed runtime and operational logs, but not submitted media assets, prompts, or finished videos. Temporary disk space is still needed during a render and transfer.
+
+Run `atom status --details` or `atom skill list` to see provider readiness. `atom logs` includes `hyperframes-cpu.log`, `hyperframes-gpu.log`, and the installer log. Example direct render:
+
+```sh
+atom skill scene-render --input-dir project --provider remote.cpu --output video.mp4
+atom hyperframes remote-render --project-dir native-project --provider remote.gpu --output video.mp4
+```
+
+## Compatibility and limits
+
+The current adapter maps Atom's approved scene project, images, bundled fonts, theme, timings, titles, diagrams, and selected image motion into a root-relative HyperFrames composition. Atom still owns the Factory artifacts and stage contracts. The adapter does not yet translate every Atom effect or import registry components automatically; unsupported effects must not be treated as implemented.
+
+Browser GPU rendering and hardware video encoding are separate controls. Atom checks hardware WebGL before enabling `remote.gpu`; a detected NVIDIA encoder is required before selecting NVENC. Unsupported GPU execution returns a structured error instead of silently changing providers. `remote.cpu` remains available as the fallback. HyperFrames Producer is kept on loopback and is reached only through Atom's authenticated API.
+
+## Licensing
+
+HyperFrames is distributed under Apache-2.0; its upstream license, credits, and pinned commit are included under `skills/upstream/hyperframes/`. Other packages and media assets keep their own terms. GSAP has separate licensing terms, so review the current [GSAP terms](https://webflow.com/legal/product-terms) for the intended commercial deployment. Atom does not automatically import registry assets or enable paid services.

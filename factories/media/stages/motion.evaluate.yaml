@@ -1,0 +1,19 @@
+id: motion.evaluate
+version: 1.0.0
+objective: Inspect sampled frames and technical render evidence from the composed motion timeline.
+inputs:
+  - rendered-video
+  - motion-plan
+outputs:
+  - motion-report
+execution:
+  mode: deterministic
+skills:
+  - motion.evaluate
+depends_on:
+  - video.render
+acceptance:
+  - all-scene-midpoints-sampled
+  - all-required-skills-present
+  - frame-count-matches-plan
+  - report-includes-human-review-items

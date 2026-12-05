@@ -3,6 +3,7 @@ version: 1.0.0
 objective: Produce the final video by preserving the render or mixing supplied narration and music.
 inputs:
   - rendered-video
+  - resolved-media-profile
 outputs:
   - video
 execution:
@@ -11,6 +12,7 @@ skills:
   - audio.mix
 depends_on:
   - video.render
+  - motion.evaluate
   - voice.generate
 acceptance:
   - media-integrity

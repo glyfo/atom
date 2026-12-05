@@ -74,6 +74,26 @@ class SceneAssetsTest(unittest.TestCase):
             asset = result["assets"][0]
             self.assertEqual((asset["width"], asset["height"]), (1024, 1536))
 
+    def test_brand_style_with_premium_quality_uses_premium_asset_dimensions(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            project = Path(temporary) / "project"
+            story = self.make_project(project)
+            story["scenes"][0]["asset_required"] = True
+            (project / "storyboard.json").write_text(json.dumps(story))
+            (project / "scene.json").write_text(json.dumps({"style_profile": {
+                "style_id": "fieldnote-editorial-linkedin-premium",
+                "quality_profile": {"id": "premium"},
+            }}))
+            calls = []
+            def fake_image(prompt, output, width, height, steps):
+                calls.append((width, height))
+                output.write_bytes(png_fixture(width, height))
+                return {"profile": "test-image-model"}
+            result = build_scene_assets(project, generate_missing=True, scene_ids=None, force=False,
+                                        generate=fake_image, style_id="fieldnote-editorial-linkedin-premium")
+            self.assertEqual(result["generated"], 1)
+            self.assertEqual(calls, [(1024, 1536)])
+
     def test_premium_approval_rejects_landscape_or_missing_required_assets(self):
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary) / "project"

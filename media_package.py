@@ -54,7 +54,7 @@ def generate_thumbnail(video_path: Path, output: Path, *, timestamp_seconds: flo
     return {"status": "succeeded", "skill": "thumbnail-generate", "output": str(output), "timestamp_seconds": timestamp_seconds, "bytes": output.stat().st_size, "sha256": _sha256(output)}
 
 
-def package_video(video_path: Path, review_dir: Path, output_dir: Path, *, human_reviewed: bool, timestamp_seconds: float = 1.0, variants: list[str] | None = None) -> dict[str, Any]:
+def package_video(video_path: Path, review_dir: Path, output_dir: Path, *, human_reviewed: bool, timestamp_seconds: float = 1.0, variants: list[str] | None = None, subtitles_path: Path | None = None) -> dict[str, Any]:
     video = video_path.expanduser().resolve()
     review = review_dir.expanduser().resolve()
     output = output_dir.expanduser().resolve()
@@ -62,6 +62,11 @@ def package_video(video_path: Path, review_dir: Path, output_dir: Path, *, human
         raise MediaPackageError("Packaging requires --human-reviewed after reviewing the report and full video")
     if not video.is_file() or video.stat().st_size == 0:
         raise MediaPackageError(f"Video is missing or empty: {video}")
+    if subtitles_path is None:
+        raise MediaPackageError("A subtitles SRT file is required; pass --subtitles")
+    subtitles = subtitles_path.expanduser().resolve()
+    if not subtitles.is_file() or subtitles.stat().st_size == 0:
+        raise MediaPackageError(f"Subtitles are missing or empty: {subtitles}")
     if timestamp_seconds < 0:
         raise MediaPackageError("thumbnail timestamp cannot be negative")
     report_path = review / "report.json"
@@ -89,9 +94,21 @@ def package_video(video_path: Path, review_dir: Path, output_dir: Path, *, human
     if not shutil.which("ffmpeg"):
         raise MediaPackageError("ffmpeg is required. Install it with: brew install ffmpeg")
     output.mkdir(parents=True, exist_ok=True)
+    # A retry may be replacing a partial package written by an earlier build.
+    (output / "package.json").unlink(missing_ok=True)
+    packaged_video = output / "video.mp4"
+    shutil.copy2(video, packaged_video)
+    poster = output / "poster.png"
     thumb = output / "thumbnail.png"
-    _run([shutil.which("ffmpeg") or "ffmpeg", "-hide_banner", "-loglevel", "error", "-ss", f"{timestamp_seconds:.3f}", "-i", str(video), "-frames:v", "1", "-vf", "scale=1080:1920:force_original_aspect_ratio=decrease:flags=lanczos,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:black", "-y", str(thumb)], timeout=180)
-    files: list[dict[str, Any]] = [{"role": "thumbnail", "path": thumb.name, "width": 1080, "height": 1920, "timestamp_seconds": timestamp_seconds, "bytes": thumb.stat().st_size, "sha256": _sha256(thumb)}]
+    _run([shutil.which("ffmpeg") or "ffmpeg", "-hide_banner", "-loglevel", "error", "-ss", f"{timestamp_seconds:.3f}", "-i", str(video), "-frames:v", "1", "-vf", "scale=1080:1920:force_original_aspect_ratio=decrease:flags=lanczos,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:black", "-y", str(poster)], timeout=180)
+    shutil.copy2(poster, thumb)
+    packaged_subtitles = output / "subtitles.srt"
+    shutil.copy2(subtitles, packaged_subtitles)
+    files: list[dict[str, Any]] = [
+        {"role": "video", "path": packaged_video.name, "width": validation["width"], "height": validation["height"], "duration_seconds": duration, "bytes": packaged_video.stat().st_size, "sha256": _sha256(packaged_video)},
+        {"role": "poster", "path": poster.name, "width": 1080, "height": 1920, "timestamp_seconds": timestamp_seconds, "bytes": poster.stat().st_size, "sha256": _sha256(poster)},
+        {"role": "subtitles", "path": packaged_subtitles.name, "bytes": packaged_subtitles.stat().st_size, "sha256": _sha256(packaged_subtitles)},
+    ]
     for name in selected:
         width, height = VARIANTS[name]
         target = output / f"video-{name}.mp4"
@@ -102,6 +119,6 @@ def package_video(video_path: Path, review_dir: Path, output_dir: Path, *, human
             raise MediaPackageError(f"Generated {name} variant failed dimension or duration validation")
         files.append({"role": f"video-{name}", "path": target.name, "width": width, "height": height, "duration_seconds": checked["duration_seconds"], "bytes": target.stat().st_size, "sha256": _sha256(target), "framing": "center-cropped; review visual safe areas"})
     manifest = {"schema": "atom.media-package/v1", "source_video": {"path": str(video), "sha256": _sha256(video)}, "review_report": str(report_path), "human_reviewed": True, "files": files, "created_unix_seconds": int(time.time())}
-    manifest_path = output / "package.json"
+    manifest_path = output / "manifest.json"
     manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return {"status": "succeeded", "skill": "video-package", "output_dir": str(output), "manifest": str(manifest_path), "files": files}

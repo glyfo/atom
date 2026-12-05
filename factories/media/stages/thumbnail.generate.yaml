@@ -4,6 +4,7 @@ objective: Produce a promotional still image for a rendered video.
 inputs:
   - video
   - brand-profile
+  - resolved-media-profile
 outputs:
   - thumbnail
 execution:

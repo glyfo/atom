@@ -1,0 +1,14 @@
+{
+  "factory": "brand",
+  "line": "identity-to-profile",
+  "line_version": "1.0.0",
+  "stages": {
+    "brand.profile.extract": {
+      "command": "brand-profile-generate",
+      "collector": "brand-profile",
+      "skill_implementations": [
+        {"factory_skill": "brand.profile.extract", "atom_skill": "brand-profile-generate", "collector": "brand-profile"}
+      ]
+    }
+  }
+}
