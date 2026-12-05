@@ -13,6 +13,7 @@ import hmac
 import json
 import os
 import platform
+import re
 import secrets
 import shutil
 import signal
@@ -34,12 +35,13 @@ from typing import Any
 from server_hyperframes import HyperFramesServiceError, HyperFramesServiceManager, stop_hyperframes_processes
 
 SERVER_PACKAGE = "atom-server"
-SERVER_VERSION = "0.4.30"
+SERVER_VERSION = "0.4.31"
 MAX_BODY = 32 * 1024 * 1024
 MAX_SKILL_BODY = 96 * 1024 * 1024
 MAX_MEDIA_RESPONSE = 96 * 1024 * 1024
 MAX_INIT_IMAGE_BYTES = 12 * 1024 * 1024
 RUNTIME_TIMEOUT = 30
+GPU_SAMPLE_INTERVAL_SECONDS = 0.25
 PAIRING_TTL_SECONDS = 600
 PAIRING_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 DEFAULT_CONFIG = {
@@ -465,7 +467,51 @@ def discover_system(config: dict, workspace: Path) -> dict:
         "windows_version": platform.version() if os.name == "nt" else None,
         "python_version": platform.python_version(), "cpu": platform.processor() or platform.machine(),
         "ram_mb": _ram_mb(), "disk_free_mb": usage.free // 1024 // 1024, "gpu": gpu,
-        "software": {"python": {"available": sys.version_info >= (3, 10)}, "llama-server": {"available": bool(llama), "path": llama}, "runtime": {"connected": runtime_connected(config)}},
+        "software": {"python": {"available": sys.version_info >= (3, 10)}, "llama-server": {"available": bool(llama), "path": llama, "acceleration": llama_acceleration_status(config, workspace)}, "runtime": {"connected": runtime_connected(config)}},
+    }
+
+
+def llama_acceleration_status(config: dict, workspace: Path) -> dict[str, Any]:
+    """Report CUDA only when the current llama-server log proves layer offload."""
+    requested = bool(config.get("gpu", {}).get("enabled"))
+    state = load_state(workspace)
+    process = state.get("runtime_process") if isinstance(state.get("runtime_process"), dict) else {}
+    log_path = workspace / "logs" / "llama-server.log"
+    log_text = ""
+    try:
+        with log_path.open("rb") as source:
+            offset = process.get("log_offset")
+            if isinstance(offset, int) and offset >= 0:
+                source.seek(offset)
+                log_text = source.read(8 * 1024 * 1024).decode("utf-8", errors="replace")
+            else:
+                # Legacy process records have no byte offset. Use only the latest
+                # startup block instead of mistaking an older run for evidence.
+                log_text = source.read()[-8 * 1024 * 1024:].decode("utf-8", errors="replace")
+                starts = [match.start() for match in re.finditer(r"llama[_ ]server: initializing", log_text, re.IGNORECASE)]
+                if starts:
+                    log_text = log_text[starts[-1]:]
+    except OSError:
+        pass
+    offload = re.findall(r"offloaded\s+(\d+)\s*/\s*(\d+)\s+layers?\s+to\s+GPU", log_text, re.IGNORECASE)
+    cuda_seen = bool(re.search(r"ggml_cuda_init|CUDA\d*\s+model buffer|CUDA\s+devices?", log_text, re.IGNORECASE))
+    device_match = re.search(r"Device\s+\d+\s*:\s*(NVIDIA[^,\r\n]+)", log_text, re.IGNORECASE)
+    if not requested:
+        status, reason = "cpu", "GPU inference is disabled in the server configuration."
+    elif offload and int(offload[-1][0]) > 0 and cuda_seen:
+        status, reason = "gpu", None
+    elif offload and int(offload[-1][0]) == 0:
+        status, reason = "cpu", "llama.cpp reports no layers offloaded to CUDA."
+    elif offload:
+        status, reason = "unknown", "llama.cpp reported layer placement, but its CUDA initialization was not visible in the active log."
+    else:
+        status, reason = "unknown", "The active llama-server log has no layer-offload result yet."
+    return {
+        "status": status,
+        "requested": requested,
+        "device": (device_match.group(1).strip() if device_match else "NVIDIA CUDA") if status == "gpu" else None,
+        "offloaded_layers": f"{offload[-1][0]}/{offload[-1][1]}" if offload else None,
+        "reason": reason,
     }
 
 
@@ -519,8 +565,6 @@ class DeploymentManager:
             raise AtomError("type must be runtime or model")
         group = "runtimes" if kind == "runtime" else "models"
         definition = self.config.get("deployments", {}).get(group, {}).get(target)
-        if kind == "runtime" and target == "llama.cpp" and find_llama_server(self.config, self.workspace):
-            definition = {}
         if not isinstance(definition, dict):
             raise AtomError("Deployment target is not approved", 400, "unknown_deployment")
         with self.lock:
@@ -543,6 +587,7 @@ class DeploymentManager:
             if kind == "runtime":
                 found = find_llama_server(self.config, self.workspace)
                 if found:
+                    self._install_runtime_companions(definition, Path(found))
                     state = load_state(self.workspace); state["runtime"] = {"executable": found, "managed": bool(definition.get("version")), "version": definition.get("version")}; save_state(self.workspace, state)
                 else:
                     self._download_runtime(definition)
@@ -598,6 +643,32 @@ class DeploymentManager:
         executable = next(runtime_dir.rglob("llama-server.exe"), None)
         if executable is None:
             raise AtomError("Runtime archive contains no llama-server.exe", 502, "artifact_invalid")
+        self._install_runtime_companions(definition, executable)
+    def _install_runtime_companions(self, definition: dict, executable: Path) -> None:
+        runtime_root = (self.workspace / "runtimes" / str(definition.get("version", "runtime"))).resolve()
+        executable = executable.resolve()
+        if runtime_root not in executable.parents:
+            # User-managed llama.cpp installations own their adjacent DLLs.
+            return
+        for companion in definition.get("companions", []):
+            required = [executable.parent / name for name in companion.get("required_files", [])]
+            if not all(path.is_file() and path.stat().st_size > 0 for path in required):
+                size = int(companion.get("size", 0))
+                expanded_size = int(companion.get("expanded_size", 0))
+                if size and shutil.disk_usage(executable.parent).free < size + expanded_size + 128 * 1024 * 1024:
+                    raise AtomError("Not enough free storage for the llama.cpp CUDA runtime", 507, "insufficient_storage")
+                archive_path = self.workspace / companion["destination"]
+                if archive_path.is_file() and verify_checksum(archive_path, companion["sha256"]):
+                    archive = archive_path
+                else:
+                    log_event("installing runtime companion", target="llama.cpp", size_mb=size // (1024 * 1024))
+                    archive = self._download(companion, archive_path)
+                if not safe_extract_zip(archive, executable.parent):
+                    raise AtomError("llama.cpp CUDA archive contains an unsafe path", 502, "unsafe_archive")
+            missing = [path.name for path in required if not path.is_file() or path.stat().st_size <= 0]
+            if missing:
+                raise AtomError(f"llama.cpp CUDA runtime is missing: {', '.join(missing)}", 502, "artifact_invalid")
+            log_event("runtime companion ready", target="llama.cpp", files=len(required))
         state = load_state(self.workspace); state["runtime"] = {"executable": str(executable), "managed": True, "version": definition.get("version")}; save_state(self.workspace, state)
 
     def deploy_image_stack(self) -> dict[str, Path]:
@@ -948,18 +1019,25 @@ def start_managed_runtime(workspace: Path, config: dict, model: str) -> dict:
         command.extend(["--n-gpu-layers", "99"])
     logs = workspace / "logs"; logs.mkdir(exist_ok=True)
     log = (logs / "llama-server.log").open("ab")
+    log_offset = log.tell()
     creation = subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0
     log_event("starting llama-server", model=model, endpoint=config["runtime"]["endpoint"])
     try:
         process = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT, creationflags=creation, cwd=str(workspace))
     finally:
         log.close()
-    state["runtime_process"] = {"pid": process.pid, "marker": Path(executable).name, "executable": str(Path(executable).resolve()), "managed": True, "model": model, "started_at": int(time.time())}; save_state(workspace, state)
+    state["runtime_process"] = {"pid": process.pid, "marker": Path(executable).name, "executable": str(Path(executable).resolve()), "managed": True, "model": model, "started_at": int(time.time()), "log_offset": log_offset}; save_state(workspace, state)
     deadline = time.monotonic() + 90
     while time.monotonic() < deadline:
         probe = runtime_probe(config)
         if runtime_ready_for_model(probe, model):
+            acceleration = llama_acceleration_status(config, workspace)
+            state = load_state(workspace)
+            if isinstance(state.get("runtime_process"), dict):
+                state["runtime_process"]["acceleration"] = acceleration
+                save_state(workspace, state)
             log_event("llama-server ready", model=model, action="started")
+            log_event("llama-server acceleration", model=model, status=acceleration["status"], device=acceleration.get("device"), offloaded_layers=acceleration.get("offloaded_layers"))
             return {**state["runtime_process"], "probe": probe}
         if process.poll() is not None: break
         time.sleep(.25)
@@ -1145,7 +1223,7 @@ class AtomHandler(BaseHTTPRequestHandler):
                     sample = nvidia_info()
                     if sample.get("available"):
                         samples.append(sample)
-                    finished.wait(0.75)
+                    finished.wait(GPU_SAMPLE_INTERVAL_SECONDS)
 
             sampler = threading.Thread(target=sample_gpu, daemon=True)
             try:
@@ -1198,7 +1276,7 @@ class AtomHandler(BaseHTTPRequestHandler):
                     sample = nvidia_info()
                     if sample.get("available"):
                         samples.append(sample)
-                    finished.wait(0.75)
+                    finished.wait(GPU_SAMPLE_INTERVAL_SECONDS)
 
             sampler = threading.Thread(target=sample_gpu, daemon=True)
             try:
@@ -1796,6 +1874,7 @@ def node_status(workspace: Path, config: dict) -> dict[str, Any]:
     report = {
         "server": {"status": "running" if server_running(config) else "stopped", "version": SERVER_VERSION, "address": addresses[0] if addresses else None},
         "capabilities": {name: capability["status"] for name, capability in capabilities.items()},
+        "inference": {"text_acceleration": llama_acceleration_status(config, workspace)},
     }
     return report
 

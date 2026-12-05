@@ -94,7 +94,10 @@ class AtomTestCase(unittest.TestCase):
         self.assertNotIn("Glyfo", message)
 
     def test_remote_skill_catalog_reports_server_execution_locations(self):
-        status, body = self.request("GET", "/skills")
+        self.start_server()
+        rendering = {"providers": {"remote.cpu": {"status": "ready"}, "remote.gpu": {"status": "ready"}}}
+        with patch.object(atom, "image_probe", return_value={}), patch.object(self.server, "graphics_status", return_value={"status": "ready", "gpu_accelerated": True}), patch.object(self.server.hyperframes, "status", return_value=rendering):
+            status, body = self.request("GET", "/skills")
         self.assertEqual(status, 200)
         catalog = {item["id"]: item for item in body["skills"]}
         self.assertEqual(catalog["image.generate"]["location"], "windows-gpu")
@@ -738,6 +741,51 @@ class AtomTestCase(unittest.TestCase):
         for name in definition["companions"][0]["required_files"]:
             self.assertTrue((runtime_dir / name).is_file())
 
+    def test_existing_llama_runtime_installs_missing_cuda_companion_dlls(self):
+        runtime_dir = self.workspace / "runtimes" / "b12835"
+        runtime_dir.mkdir(parents=True)
+        executable = runtime_dir / "llama-server.exe"
+        executable.write_bytes(b"server")
+        definition = atom.load_config(self.workspace)["deployments"]["runtimes"]["llama.cpp"]
+        definition["companions"][0]["size"] = 0
+        definition["companions"][0]["expanded_size"] = 0
+        manager = atom.DeploymentManager(self.workspace, atom.load_config(self.workspace))
+
+        def download(companion, destination):
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            with zipfile.ZipFile(destination, "w") as archive:
+                for name in companion["required_files"]:
+                    archive.writestr(name, b"dll")
+            return destination
+
+        with patch.object(manager, "_download", side_effect=download) as fetch:
+            manager._install_runtime_companions(definition, executable)
+        fetch.assert_called_once()
+        self.assertTrue(all((runtime_dir / name).is_file() for name in definition["companions"][0]["required_files"]))
+
+    def test_text_acceleration_requires_current_cuda_layer_offload_evidence(self):
+        log_path = self.workspace / "logs" / "llama-server.log"
+        log_path.write_text("old run: offloaded 33/33 layers to GPU\n", encoding="utf-8")
+        offset = log_path.stat().st_size
+        with log_path.open("ab") as log:
+            log.write(b"ggml_cuda_init: found 1 CUDA devices\n  Device 0: NVIDIA GeForce RTX 5060 Laptop GPU, compute capability 12.0\noffloaded 33/33 layers to GPU\n")
+        state = atom.load_state(self.workspace)
+        state["runtime_process"] = {"pid": 12, "model": "lfm3-1.7b", "log_offset": offset}
+        atom.save_state(self.workspace, state)
+        result = atom.llama_acceleration_status(atom.load_config(self.workspace), self.workspace)
+        self.assertEqual(result["status"], "gpu")
+        self.assertEqual(result["offloaded_layers"], "33/33")
+
+    def test_text_acceleration_does_not_trust_old_gpu_log_entries(self):
+        log_path = self.workspace / "logs" / "llama-server.log"
+        log_path.write_text("ggml_cuda_init: found 1 CUDA devices\noffloaded 33/33 layers to GPU\n", encoding="utf-8")
+        state = atom.load_state(self.workspace)
+        state["runtime_process"] = {"pid": 12, "model": "lfm3-1.7b", "log_offset": log_path.stat().st_size}
+        atom.save_state(self.workspace, state)
+        with patch.object(atom, "nvidia_info", return_value={"available": True, "name": "NVIDIA GeForce RTX 5060 Laptop GPU"}):
+            result = atom.llama_acceleration_status(atom.load_config(self.workspace), self.workspace)
+        self.assertEqual(result["status"], "unknown")
+
     def test_process_ownership_requires_matching_command(self):
         record = {"pid": 77, "marker": "atom.py serve"}
         with patch.object(atom, "pid_alive", return_value=True), patch.object(atom, "command_line", return_value="python atom.py serve"):
@@ -859,7 +907,7 @@ class AtomTestCase(unittest.TestCase):
 
         unavailable = {"endpoint": "127.0.0.1:8080", "port_open": False, "health": False, "models": False, "model_ids": [], "error": "connection refused"}
         ready = {"endpoint": "127.0.0.1:8080", "port_open": True, "health": True, "models": True, "model_ids": ["lfm3-1.7b"], "error": None}
-        with patch.object(atom, "pid_alive", return_value=True), patch.object(atom, "runtime_probe", side_effect=[unavailable, ready]), patch.object(atom, "find_llama_server", return_value=r"C:\\Atom\\llama-server.exe"), patch.object(atom, "stop_managed_runtime") as stop, patch.object(atom.subprocess, "Popen", return_value=Process()) as popen:
+        with patch.object(atom, "pid_alive", return_value=True), patch.object(atom, "runtime_probe", side_effect=[unavailable, ready]), patch.object(atom, "find_llama_server", return_value=r"C:\\Atom\\llama-server.exe"), patch.object(atom, "stop_managed_runtime") as stop, patch.object(atom, "nvidia_info", return_value={"available": False}), patch.object(atom.subprocess, "Popen", return_value=Process()) as popen:
             runtime = atom.start_managed_runtime(self.workspace, atom.load_config(self.workspace), "lfm3-1.7b")
         stop.assert_not_called()
         popen.assert_called_once()
@@ -877,7 +925,9 @@ class AtomTestCase(unittest.TestCase):
         with patch.object(atom, "server_running", return_value=True), patch.object(atom, "runtime_probe", return_value=probe), patch.object(atom, "image_probe", return_value=image), patch.object(atom, "image_model_catalog_paths", return_value={"diffusion_models/model.gguf"}), patch.object(atom, "video_profile_catalogued", return_value=True), patch.object(atom, "mac_connection_urls", return_value=["http://192.168.1.50:9077"]), redirect_stdout(output):
             self.assertEqual(atom.cli_status(self.workspace), 0)
         status = json.loads(output.getvalue())
-        self.assertEqual(status, {"server": {"status": "running", "version": atom.SERVER_VERSION, "address": "http://192.168.1.50:9077"}, "capabilities": {"text": "ready", "code": "ready", "decision": "ready", "extraction": "ready", "image": "ready", "video": "ready", "text_to_video": "ready", "image_to_video": "ready"}})
+        self.assertEqual(status["server"], {"status": "running", "version": atom.SERVER_VERSION, "address": "http://192.168.1.50:9077"})
+        self.assertEqual(status["capabilities"], {"text": "ready", "code": "ready", "decision": "ready", "extraction": "ready", "image": "ready", "video": "ready", "text_to_video": "ready", "image_to_video": "ready"})
+        self.assertEqual(status["inference"]["text_acceleration"]["status"], "unknown")
 
     def test_status_blocks_capabilities_after_bootstrap_failure(self):
         state = atom.load_state(self.workspace)
@@ -891,6 +941,7 @@ class AtomTestCase(unittest.TestCase):
         status = json.loads(output.getvalue())
         self.assertEqual(status["server"], {"status": "running", "version": atom.SERVER_VERSION, "address": None})
         self.assertEqual(status["capabilities"], {"text": "blocked", "code": "blocked", "decision": "blocked", "extraction": "blocked", "image": "blocked", "video": "blocked", "text_to_video": "blocked", "image_to_video": "blocked"})
+        self.assertEqual(status["inference"]["text_acceleration"]["status"], "unknown")
 
     def test_load_config_falls_back_when_a_saved_profile_is_not_registered(self):
         config = atom.load_config(self.workspace)
