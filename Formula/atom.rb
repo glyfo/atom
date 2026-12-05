@@ -23,7 +23,10 @@ class Atom < Formula
                        media_package.py voice_runtime.py]
     libexec.install %w[artifacts factory_bindings factory_runtime factories hyperframes schemas skills style_profiles voice]
     resource("node").stage do
-      libexec.install Dir["node-v*/"] => "node"
+      node_archive_dir = Dir["node-v*/"].first
+      raise "Could not find the extracted Node.js archive." unless node_archive_dir
+
+      libexec.install node_archive_dir => "node"
     end
     node_bin = libexec/"node/bin"
     ENV.prepend_path "PATH", node_bin
