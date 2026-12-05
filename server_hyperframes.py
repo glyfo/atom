@@ -86,6 +86,7 @@ def _ffmpeg_features() -> dict[str, Any]:
         encoders = result.stdout + result.stderr
     except (OSError, subprocess.TimeoutExpired):
         encoders = ""
+        result = None
     version = None
     try:
         version_result = subprocess.run([ffmpeg, "-version"], capture_output=True, text=True, timeout=10, check=False)
@@ -98,7 +99,38 @@ def _ffmpeg_features() -> dict[str, Any]:
         ffprobe_ok = probe_result.returncode == 0
     except (OSError, subprocess.TimeoutExpired):
         pass
-    return {"available": bool(encoders) and result.returncode == 0 and ffprobe_ok, "ffmpeg": result.returncode == 0, "ffprobe": ffprobe_ok, "nvenc": "h264_nvenc" in encoders, "version": version}
+    encoder_lines = encoders.splitlines()
+    software_h264 = any(re.search(r"\blibx264\b", line) for line in encoder_lines)
+    nvenc = any(re.search(r"\bh264_nvenc\b", line) for line in encoder_lines)
+    ffmpeg_ok = bool(result and result.returncode == 0)
+    return {"available": bool(encoders) and ffmpeg_ok and ffprobe_ok, "ffmpeg": ffmpeg_ok, "ffprobe": ffprobe_ok, "h264_software": software_h264, "nvenc": nvenc, "version": version}
+
+
+def _select_video_encoder(provider: str, ffmpeg: dict[str, Any], gpu_encode: bool | None = None) -> dict[str, Any]:
+    """Choose H.264 encoding independently from the browser rendering mode."""
+    if gpu_encode is not None and not isinstance(gpu_encode, bool):
+        raise HyperFramesServiceError("gpu_encode must be a boolean", "render_input_invalid")
+    if gpu_encode is True:
+        use_gpu = True
+    elif gpu_encode is False:
+        use_gpu = False
+    else:
+        # Prefer software encoding for CPU jobs. The pinned LGPL FFmpeg build
+        # omits libx264, so use NVENC when it is the only supported H.264 path.
+        use_gpu = provider == "gpu" or not ffmpeg.get("h264_software")
+    if use_gpu and ffmpeg.get("nvenc"):
+        return {"encoder": "h264_nvenc", "gpu_encoding": True}
+    if not use_gpu and ffmpeg.get("h264_software"):
+        return {"encoder": "libx264", "gpu_encoding": False}
+    if use_gpu and gpu_encode is True:
+        raise HyperFramesServiceError("GPU H.264 encoding was requested, but FFmpeg does not provide h264_nvenc", "video_encoder_unavailable", 503)
+    if gpu_encode is False:
+        raise HyperFramesServiceError("Software H.264 encoding was requested, but FFmpeg does not provide libx264", "video_encoder_unavailable", 503)
+    if ffmpeg.get("h264_software"):
+        return {"encoder": "libx264", "gpu_encoding": False}
+    if ffmpeg.get("nvenc"):
+        return {"encoder": "h264_nvenc", "gpu_encoding": True}
+    raise HyperFramesServiceError("FFmpeg has no supported H.264 encoder. Install an FFmpeg build with libx264 or NVIDIA NVENC.", "video_encoder_unavailable", 503)
 
 
 def _extract_project(encoded: Any, projects_root: Path) -> tuple[Path, str]:
@@ -408,9 +440,12 @@ class HyperFramesServiceManager:
             try:
                 self._start(provider)
                 gpu_probe = self._gpu_probe() if provider == "gpu" else None
-                result["providers"][f"remote.{provider}"] = {"status": "ready", "service": "running", "browser_gpu": "hardware" if provider == "gpu" else "software", "browser_renderer": gpu_probe.get("renderer") if gpu_probe else None, "encoder": "nvenc" if provider == "gpu" and result["ffmpeg"].get("nvenc") else "software"}
+                encoder = _select_video_encoder(provider, result["ffmpeg"])
+                result["providers"][f"remote.{provider}"] = {"status": "ready", "service": "running", "browser_gpu": "hardware" if provider == "gpu" else "software", "browser_renderer": gpu_probe.get("renderer") if gpu_probe else None, "video_encoder": encoder["encoder"], "gpu_encoding": encoder["gpu_encoding"]}
             except HyperFramesServiceError as error:
-                result["providers"][f"remote.{provider}"] = {"status": "blocked", "service": "stopped", "reason": str(error)}
+                current = self.services.get(provider)
+                is_running = bool(current and current["process"].poll() is None)
+                result["providers"][f"remote.{provider}"] = {"status": "blocked", "service": "running" if is_running else "stopped", "reason": str(error)}
         result["status"] = "ready" if result["providers"].get("remote.cpu", {}).get("status") == "ready" else "blocked"
         return result
 
@@ -424,6 +459,7 @@ class HyperFramesServiceManager:
         ffmpeg = _ffmpeg_features()
         if not ffmpeg["available"]:
             raise HyperFramesServiceError("The remote HyperFrames service requires FFmpeg and FFprobe on the server.", "ffmpeg_unavailable", 503)
+        encoder = _select_video_encoder(mode, ffmpeg, request.get("gpu_encode"))
         handle = self._start(mode)
         projects_root, renders_root = self.roots[mode]
         project, project_hash = _extract_project(request.get("project_zip_b64"), projects_root)
@@ -442,7 +478,7 @@ class HyperFramesServiceManager:
             render_ms = request.get("max_render_ms", 15 * 60 * 1000)
             if not isinstance(render_ms, int) or isinstance(render_ms, bool) or not 1000 <= render_ms <= MAX_RENDER_MS:
                 raise HyperFramesServiceError("max_render_ms must be between 1 second and 4 hours", "render_input_invalid")
-            use_gpu_encoder = bool(mode == "gpu" and ffmpeg.get("nvenc") and request.get("gpu_encode", True))
+            use_gpu_encoder = encoder["gpu_encoding"]
             request_id = str(uuid.uuid4())
             render_status, rendered = _http_json(self._base(mode) + "/render", token=handle["token"], timeout=(render_ms / 1000) + 60, request_id=request_id, body={
                 "projectDir": str(project), "entryFile": entry_file, "fps": fps,
@@ -469,7 +505,7 @@ class HyperFramesServiceManager:
                 "provider": provider, "host": "atom-server", "platform": "windows",
                 "browser_gpu": "hardware" if mode == "gpu" else "software",
                 "browser_renderer": gpu_probe.get("renderer") if gpu_probe else "SwiftShader/software",
-                "video_encoder": "h264_nvenc" if use_gpu_encoder else "software",
+                "video_encoder": encoder["encoder"],
                 "gpu_encoding": use_gpu_encoder,
                 "render_elapsed_ms": round((time.monotonic() - started) * 1000),
                 "hyperframes_version": "0.10.15",

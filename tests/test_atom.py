@@ -186,7 +186,7 @@ class AtomTestCase(unittest.TestCase):
 
         def require(method, path, payload=None):
             if path == "/status":
-                return {"server": {"version": "0.4.25"}, "capabilities": {name: "ready" for name in ("text", "code", "decision", "extraction", "image")}}
+                return {"server": {"version": "0.4.26"}, "capabilities": {name: "ready" for name in ("text", "code", "decision", "extraction", "image")}}
             if path == "/v1/chat/completions":
                 prompt = payload["messages"][0]["content"]
                 content = ("- Checkout was unavailable for 12 minutes.\n- 8% of payments were declined; retries recovered most orders.\n- No customer data was lost." if prompt.startswith("Summarize this incident") else 'from typing import Union\n\ndef square(number: Union[int, float]) -> int:\n    """Return the square of number."""\n    return number ** 2')
@@ -418,7 +418,7 @@ class AtomTestCase(unittest.TestCase):
         client = self.client_for_test()
         client.require.side_effect = lambda method, path, payload=None: {"server": {"version": "0.4.21"}, "capabilities": {}} if path == "/status" else self.fail(f"Unexpected inference request: {path}")
         output_dir = self.workspace / "old-server"
-        with self.assertRaisesRegex(atom_client.AtomClientError, "Install server 0.4.25"):
+        with self.assertRaisesRegex(atom_client.AtomClientError, "Install server 0.4.26"):
             atom_client.run_skill_test(client, output_dir, runs=1)
         self.assertFalse(any(call.args[1] in ("/image", "/video", "/decide", "/extract") for call in client.require.call_args_list))
         manifest = json.loads((output_dir / "manifest.json").read_text())
@@ -465,7 +465,7 @@ class AtomTestCase(unittest.TestCase):
         client = self.client_for_test()
         def fail_inference(method, path, payload=None):
             if path == "/status":
-                return {"server": {"version": "0.4.25"}, "capabilities": {name: "ready" for name in ("text", "code", "decision", "extraction", "image")}}
+                return {"server": {"version": "0.4.26"}, "capabilities": {name: "ready" for name in ("text", "code", "decision", "extraction", "image")}}
             raise atom_client.AtomClientError("text runtime unavailable")
         client.require.side_effect = fail_inference
         with self.assertRaisesRegex(atom_client.AtomClientError, "text runtime unavailable"):
@@ -484,7 +484,7 @@ class AtomTestCase(unittest.TestCase):
         client = self.client_for_test()
         def require(method, path, payload=None):
             if path == "/status":
-                return {"server": {"version": "0.4.25"}, "capabilities": {name: "ready" for name in ("text", "code", "decision", "extraction", "image")}}
+                return {"server": {"version": "0.4.26"}, "capabilities": {name: "ready" for name in ("text", "code", "decision", "extraction", "image")}}
             if path == "/v1/chat/completions":
                 prompt = payload["messages"][0]["content"]
                 content = ("- Checkout was unavailable for 12 minutes.\n- 8% of payments were declined; retries recovered most orders.\n- No customer data was lost." if prompt.startswith("Summarize this incident") else 'def square(number: int | float) -> int | float:\n    """Return the square of a number."""\n    return number * number')
@@ -744,6 +744,28 @@ class AtomTestCase(unittest.TestCase):
             self.assertTrue(atom.is_owned_process(record, 77))
         with patch.object(atom, "pid_alive", return_value=True), patch.object(atom, "command_line", return_value="unrelated.exe"):
             self.assertFalse(atom.is_owned_process(record, 77))
+
+    def test_windows_pid_check_distinguishes_exited_and_live_handles(self):
+        class ApiFunction:
+            def __init__(self, result):
+                self.result = result
+            def __call__(self, *args):
+                return self.result
+
+        class Kernel32:
+            def __init__(self, wait_result):
+                self.OpenProcess = ApiFunction(123)
+                self.WaitForSingleObject = ApiFunction(wait_result)
+                self.CloseHandle = ApiFunction(True)
+
+        self.assertFalse(atom._windows_pid_alive(77, Kernel32(0), lambda: 0))
+        self.assertTrue(atom._windows_pid_alive(77, Kernel32(258), lambda: 0))
+
+        class MissingKernel32:
+            OpenProcess = ApiFunction(0)
+
+        self.assertFalse(atom._windows_pid_alive(77, MissingKernel32(), lambda: 87))
+        self.assertTrue(atom._windows_pid_alive(77, MissingKernel32(), lambda: 5))
 
     def test_process_ownership_uses_executable_identity(self):
         record = {"pid": 77, "marker": "llama-server.exe", "executable": r"C:\\Atom\\llama-server.exe"}

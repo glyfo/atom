@@ -7,6 +7,7 @@ from __future__ import annotations
 import argparse
 import base64
 import ctypes
+from ctypes import wintypes
 import hashlib
 import hmac
 import json
@@ -33,7 +34,7 @@ from typing import Any
 from server_hyperframes import HyperFramesServiceError, HyperFramesServiceManager, stop_hyperframes_processes
 
 SERVER_PACKAGE = "atom-server"
-SERVER_VERSION = "0.4.26"
+SERVER_VERSION = "0.4.27"
 MAX_BODY = 32 * 1024 * 1024
 MAX_SKILL_BODY = 96 * 1024 * 1024
 MAX_MEDIA_RESPONSE = 96 * 1024 * 1024
@@ -770,7 +771,45 @@ def prepare_services(workspace: Path) -> None:
     log_event("service preparation completed")
 
 
+def _windows_pid_alive(pid: int, kernel32: Any | None = None, last_error: Any | None = None) -> bool:
+    """Check process state without treating a stale Windows PID as alive."""
+    if pid <= 0:
+        return False
+    if kernel32 is None:
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    if last_error is None:
+        last_error = ctypes.get_last_error
+    open_process = kernel32.OpenProcess
+    open_process.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    open_process.restype = wintypes.HANDLE
+    handle = open_process(0x00100000 | 0x1000, False, pid)  # SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION
+    if not handle:
+        error = last_error()
+        if error in {87, 1168}:  # ERROR_INVALID_PARAMETER, ERROR_NOT_FOUND
+            return False
+        # Access denied and unknown errors are inconclusive. Keep the record so
+        # callers will still require ownership verification before stopping it.
+        return True
+    try:
+        wait = kernel32.WaitForSingleObject
+        wait.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+        wait.restype = wintypes.DWORD
+        result = wait(handle, 0)
+        if result == 0:  # WAIT_OBJECT_0: process has exited
+            return False
+        if result == 258:  # WAIT_TIMEOUT: process is still running
+            return True
+        return True
+    finally:
+        close = kernel32.CloseHandle
+        close.argtypes = [wintypes.HANDLE]
+        close.restype = wintypes.BOOL
+        close(handle)
+
+
 def pid_alive(pid: int) -> bool:
+    if os.name == "nt":
+        return _windows_pid_alive(pid)
     try:
         os.kill(pid, 0)
         return True

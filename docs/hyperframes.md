@@ -39,7 +39,7 @@ Atom does not copy the entire catalog into its own registry. Review component so
 
 ## Remote rendering and temporary data
 
-The CLI sends a bounded ZIP containing the project HTML, scripts, fonts, images, and other local assets, then receives the rendered MP4. Bundle the assets needed by the composition for predictable rendering. HyperFrames' network policy blocks private and loopback destinations but permits public addresses; do not put untrusted executable compositions or secrets in a render project. `remote.cpu` uses software browser rendering. `remote.gpu` is offered only after the HyperFrames Producer's own pinned Puppeteer/Chromium WebGL probe identifies hardware. Browser GPU rendering does not imply hardware encoding; Atom reports NVENC independently and uses software encoding when NVENC is absent.
+The CLI sends a bounded ZIP containing the project HTML, scripts, fonts, images, and other local assets, then receives the rendered MP4. Bundle the assets needed by the composition for predictable rendering. HyperFrames' network policy blocks private and loopback destinations but permits public addresses; do not put untrusted executable compositions or secrets in a render project. `remote.cpu` uses software browser rendering. `remote.gpu` is offered only after the HyperFrames Producer's own pinned Puppeteer/Chromium WebGL probe identifies hardware. Browser rendering and MP4 encoding are independent: Atom prefers `libx264` when available, uses NVENC for GPU renders, and falls back to NVENC for CPU-browser renders when the installed FFmpeg lacks `libx264`. The status and render manifest report the actual browser renderer and encoder separately.
 
 The server stores project files, frame workdirs, and the MP4 only in its operating-system temporary directory while a render runs. It returns the MP4 to the CLI, then removes the project and render files. Startup and `atom stop` also sweep leftovers from an interrupted run. The server retains the installed runtime and operational logs, but not submitted media assets, prompts, or finished videos. Temporary disk space is still needed during a render and transfer.
 
@@ -54,7 +54,7 @@ atom hyperframes remote-render --project-dir native-project --provider remote.gp
 
 The current adapter maps Atom's approved scene project, images, bundled fonts, theme, timings, titles, diagrams, and selected image motion into a root-relative HyperFrames composition. Atom still owns the Factory artifacts and stage contracts. The adapter does not yet translate every Atom effect or import registry components automatically; unsupported effects must not be treated as implemented.
 
-Browser GPU rendering and hardware video encoding are separate controls. Atom checks hardware WebGL before enabling `remote.gpu`; a detected NVIDIA encoder is required before selecting NVENC. Unsupported GPU execution returns a structured error instead of silently changing providers. `remote.cpu` remains available as the fallback. HyperFrames Producer is kept on loopback and is reached only through Atom's authenticated API.
+Browser GPU rendering and hardware video encoding are separate controls. Atom checks hardware WebGL before enabling `remote.gpu`; it also detects whether FFmpeg supports `libx264` and whether it can use NVIDIA NVENC. The encoder fallback does not change the selected browser renderer. Unsupported execution returns a structured error instead of silently changing providers. HyperFrames Producer is kept on loopback and is reached only through Atom's authenticated API.
 
 ## Licensing
 
