@@ -6,22 +6,25 @@ class Atom < Formula
   license all_of: ["Apache-2.0", "MIT"]
 
   resource "node" do
-    on_intel do
-      url "https://nodejs.org/dist/v22.23.5/node-v22.23.5-darwin-x64.tar.gz"
-      sha256 "c53383238206b9ae4db23c5d8a63645e2e753bec8ab51a49cc81939aa64e9422"
-    end
     on_arm do
       url "https://nodejs.org/dist/v22.23.5/node-v22.23.5-darwin-arm64.tar.gz"
       sha256 "e7131995759b61a0170b646010d2ad35a5d37b4cb0d471f3e8317eac6f742f3d"
     end
+    on_intel do
+      url "https://nodejs.org/dist/v22.23.5/node-v22.23.5-darwin-x64.tar.gz"
+      sha256 "c53383238206b9ae4db23c5d8a63645e2e753bec8ab51a49cc81939aa64e9422"
+    end
   end
+
   def install
-    libexec.install %w[atom_client.py atom_skill_registry.py brand_factory.py local_skills.py media_profiles.py motion_image.py
+    libexec.install %w[atom_client.py atom_skill_registry.py brand_factory.py local_skills.py
+                       media_profiles.py motion_image.py
                        newsletter_storyboard.py media_motion.py media_scene.py media_render.py media_effects.py
                        media_style.py media_style_preview.py scene_assets.py media_audio.py
                        media_tts.py media_quality.py media_hyperframes.py media_review.py
                        media_package.py voice_runtime.py]
-    libexec.install %w[artifacts factory_bindings factory_runtime factories hyperframes schemas skills style_profiles voice]
+    libexec.install %w[artifacts factory_bindings factory_runtime factories hyperframes schemas skills
+                       style_profiles voice]
     resource("node").stage do
       node_dir = libexec/"node"
       node_dir.mkpath
