@@ -742,11 +742,12 @@ class AtomTestCase(unittest.TestCase):
             self.assertTrue((runtime_dir / name).is_file())
 
     def test_existing_llama_runtime_installs_missing_cuda_companion_dlls(self):
-        runtime_dir = self.workspace / "runtimes" / "b12835"
+        config = atom.load_config(self.workspace)
+        runtime_dir = self.workspace / "runtimes" / config["deployments"]["runtimes"]["llama.cpp"]["version"]
         runtime_dir.mkdir(parents=True)
         executable = runtime_dir / "llama-server.exe"
         executable.write_bytes(b"server")
-        definition = atom.load_config(self.workspace)["deployments"]["runtimes"]["llama.cpp"]
+        definition = config["deployments"]["runtimes"]["llama.cpp"]
         definition["companions"][0]["size"] = 0
         definition["companions"][0]["expanded_size"] = 0
         manager = atom.DeploymentManager(self.workspace, atom.load_config(self.workspace))
@@ -762,6 +763,16 @@ class AtomTestCase(unittest.TestCase):
             manager._install_runtime_companions(definition, executable)
         fetch.assert_called_once()
         self.assertTrue(all((runtime_dir / name).is_file() for name in definition["companions"][0]["required_files"]))
+
+    def test_cuda_runtime_pin_does_not_reuse_legacy_llama_directory(self):
+        config = atom.load_config(self.workspace)
+        legacy = self.workspace / "runtimes" / "b12835" / "llama-server.exe"
+        pinned = self.workspace / "runtimes" / config["deployments"]["runtimes"]["llama.cpp"]["version"] / "llama-server.exe"
+        legacy.parent.mkdir(parents=True)
+        pinned.parent.mkdir(parents=True)
+        legacy.write_bytes(b"legacy")
+        pinned.write_bytes(b"cuda")
+        self.assertEqual(atom.find_llama_server(config, self.workspace), str(pinned))
 
     def test_text_acceleration_requires_current_cuda_layer_offload_evidence(self):
         log_path = self.workspace / "logs" / "llama-server.log"

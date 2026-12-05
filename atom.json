@@ -68,7 +68,7 @@
       },
       "llama.cpp": {
         "artifact_type": "runtime",
-        "version": "b12835",
+        "version": "b12835-cuda-12.4-x64",
         "url": "https://github.com/ggml-org/llama.cpp/releases/download/b12835/llama-b12835-bin-win-cuda-12.4-x64.zip",
         "sha256": "8876727d558ac10bf73c46a0da08d2051d358de9aa273560dde6df72d89ed65e",
         "destination": "runtimes/llama-b12835.zip",

@@ -35,7 +35,7 @@ from typing import Any
 from server_hyperframes import HyperFramesServiceError, HyperFramesServiceManager, stop_hyperframes_processes
 
 SERVER_PACKAGE = "atom-server"
-SERVER_VERSION = "0.4.31"
+SERVER_VERSION = "0.4.32"
 MAX_BODY = 32 * 1024 * 1024
 MAX_SKILL_BODY = 96 * 1024 * 1024
 MAX_MEDIA_RESPONSE = 96 * 1024 * 1024
@@ -636,7 +636,7 @@ class DeploymentManager:
 
     def _download_runtime(self, definition: dict) -> None:
         destination = self.workspace / definition.get("destination", "runtimes/runtime.zip")
-        archive = self._download(definition, destination)
+        archive = destination if destination.is_file() and verify_checksum(destination, definition["sha256"]) else self._download(definition, destination)
         runtime_dir = self.workspace / "runtimes" / definition.get("version", "runtime")
         if not safe_extract_zip(archive, runtime_dir):
             raise AtomError("Runtime archive contains an unsafe path", 502, "unsafe_archive")
