@@ -33,23 +33,35 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 from server_hyperframes import HyperFramesServiceError, HyperFramesServiceManager, stop_hyperframes_processes
+from server_gpu import GpuAdmissionGate, GpuSampler
 
 SERVER_PACKAGE = "atom-server"
-SERVER_VERSION = "0.4.32"
+SERVER_VERSION = "0.4.33"
 MAX_BODY = 32 * 1024 * 1024
 MAX_SKILL_BODY = 96 * 1024 * 1024
 MAX_MEDIA_RESPONSE = 96 * 1024 * 1024
 MAX_INIT_IMAGE_BYTES = 12 * 1024 * 1024
 RUNTIME_TIMEOUT = 30
-GPU_SAMPLE_INTERVAL_SECONDS = 0.25
+GPU_SAMPLE_INTERVAL_SECONDS = 0.5
 PAIRING_TTL_SECONDS = 600
 PAIRING_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+_NVIDIA_INFO_LOCK = threading.Lock()
+_NVIDIA_INFO_CACHE: dict[str, Any] = {"checked_at": 0.0, "value": None}
+_RUNTIME_HELP_LOCK = threading.Lock()
+_RUNTIME_HELP_CACHE: dict[str, str] = {}
 DEFAULT_CONFIG = {
     "id": "atom-01", "host": "0.0.0.0", "port": 9077, "default_model": "lfm3-1.7b",
-    "runtime": {"type": "llama.cpp", "executable": "auto", "endpoint": "http://127.0.0.1:8080", "managed": False},
+    "runtime": {
+        "type": "llama.cpp", "executable": "auto", "endpoint": "http://127.0.0.1:8080", "managed": False,
+        "model_profiles": {
+            "lfm3-1.7b": {"context_size": 8192, "parallel": 1, "flash_attention": "on", "cache_type_k": "q8_0", "cache_type_v": "q8_0", "mmproj_offload": False},
+            "d1-3b": {"context_size": 8192, "parallel": 1, "flash_attention": "on", "cache_type_k": "q8_0", "cache_type_v": "q8_0", "mmproj_offload": True},
+            "nuextract-2.0-2b": {"context_size": 8192, "parallel": 1, "flash_attention": "on", "cache_type_k": "q8_0", "cache_type_v": "q8_0", "mmproj_offload": True},
+        },
+    },
     "image": {"default_profile": "z-image-turbo-q4", "endpoint": "http://127.0.0.1:7861", "profiles": {}},
     "video": {"default_profile": "wan21-t2v-1.3b-q4", "image_to_video_profile": "wan21-vace-1.3b-q4km", "profiles": {}},
-    "gpu": {"enabled": True, "max_active_runtimes": 1, "minimum_free_memory_mb": 1024, "max_graphics_jobs": 1},
+    "gpu": {"enabled": True, "max_active_runtimes": 1, "minimum_free_memory_mb": 1280, "image_reserve_memory_mb": 2304, "max_graphics_jobs": 1},
     "graphics": {"runtime": "playwright-1.56.0", "renderer": "WebGL2/ANGLE-D3D11", "max_frames": 48},
     "hyperframes": {"node_executable": "", "version": "0.10.15", "max_archive_bytes": 67108864, "max_output_bytes": 67108864},
     "models": {"agent": "lfm3-1.7b", "code": "lfm3-1.7b", "decision": ["d1-3b"], "extraction": "nuextract-2.0-2b"},
@@ -233,20 +245,154 @@ def run_command(command: list[str], timeout: int = 5) -> tuple[int, str]:
         return 1, ""
 
 
+def runtime_help_text(executable: str) -> str:
+    key = str(Path(executable).resolve()).casefold()
+    with _RUNTIME_HELP_LOCK:
+        if key in _RUNTIME_HELP_CACHE:
+            return _RUNTIME_HELP_CACHE[key]
+        _, output = run_command([executable, "--help"], timeout=15)
+        _RUNTIME_HELP_CACHE[key] = output.casefold()
+        return _RUNTIME_HELP_CACHE[key]
+
+
+def supports_runtime_option(help_text: str, option: str) -> bool:
+    return bool(re.search(re.escape(option.casefold()) + r"(?=$|[\s,=])", help_text))
+
+
+def llama_tuning_args(model_profile: dict[str, Any], help_text: str, gpu_enabled: bool, fit_target_mb: int) -> tuple[list[str], dict[str, Any]]:
+    args: list[str] = []
+    tuning: dict[str, Any] = {"requested": dict(model_profile), "applied": {}, "unsupported": []}
+    for option, key in (
+        ("--ctx-size", "context_size"), ("--parallel", "parallel"),
+        ("--flash-attn", "flash_attention"), ("--cache-type-k", "cache_type_k"),
+        ("--cache-type-v", "cache_type_v"),
+    ):
+        value = model_profile.get(key)
+        if value is None:
+            continue
+        if supports_runtime_option(help_text, option):
+            args.extend([option, str(value)])
+            tuning["applied"][key] = value
+        else:
+            tuning["unsupported"].append(key)
+    if model_profile.get("mmproj_offload") is False:
+        if supports_runtime_option(help_text, "--no-mmproj-offload"):
+            args.append("--no-mmproj-offload")
+            tuning["applied"]["mmproj_offload"] = False
+        else:
+            tuning["unsupported"].append("mmproj_offload")
+    if gpu_enabled:
+        fit_available = supports_runtime_option(help_text, "--fit")
+        fit_target_available = supports_runtime_option(help_text, "--fit-target")
+        if fit_available and fit_target_available:
+            args.extend(["--fit", "on"])
+            args.extend(["--fit-target", str(fit_target_mb)])
+            tuning["applied"]["fit_target_mb"] = fit_target_mb
+        elif supports_runtime_option(help_text, "--n-gpu-layers"):
+            # Prefer CPU inference to taking unbudgeted memory from image work.
+            args.extend(["--n-gpu-layers", "0"])
+            tuning["applied"]["gpu_layers"] = 0
+            if fit_available and not fit_target_available:
+                tuning["unsupported"].append("fit_target_mb")
+        else:
+            raise AtomError("Pinned llama.cpp binary exposes no verified GPU placement control", 503, "runtime_gpu_config_unsupported")
+    else:
+        if supports_runtime_option(help_text, "--n-gpu-layers"):
+            args.extend(["--n-gpu-layers", "0"])
+        if supports_runtime_option(help_text, "--fit"):
+            args.extend(["--fit", "off"])
+    if supports_runtime_option(help_text, "-lv"):
+        args.extend(["-lv", "4"])
+        tuning["applied"]["log_verbosity"] = 4
+    elif supports_runtime_option(help_text, "--verbosity"):
+        args.extend(["--verbosity", "4"])
+        tuning["applied"]["log_verbosity"] = 4
+    else:
+        tuning["unsupported"].append("log_verbosity")
+    return args, tuning
+
+
 def nvidia_info() -> dict:
-    code, output = run_command(["nvidia-smi", "--query-gpu=name,memory.total,memory.free,driver_version,utilization.gpu,memory.used", "--format=csv,noheader,nounits"])
-    if code or not output:
-        return {"available": False, "name": None, "memory_total_mb": None, "memory_free_mb": None, "driver_version": None, "utilization_gpu_percent": None, "memory_used_mb": None}
-    fields = [item.strip() for item in output.splitlines()[0].split(",")]
+    now = time.monotonic()
+    with _NVIDIA_INFO_LOCK:
+        cached = _NVIDIA_INFO_CACHE.get("value")
+        if isinstance(cached, dict) and now - float(_NVIDIA_INFO_CACHE.get("checked_at", 0.0)) < GPU_SAMPLE_INTERVAL_SECONDS:
+            return {**cached, "processes": [dict(item) for item in cached.get("processes", [])]}
+        code, output = run_command(["nvidia-smi", "--query-gpu=name,memory.total,memory.free,driver_version,utilization.gpu,memory.used", "--format=csv,noheader,nounits"])
+        if code or not output:
+            result = {"available": False, "name": None, "memory_total_mb": None, "memory_free_mb": None, "driver_version": None, "utilization_gpu_percent": None, "memory_used_mb": None, "process_query_supported": False, "processes": []}
+        else:
+            fields = [item.strip() for item in output.splitlines()[0].split(",")]
+            try:
+                result = {"available": True, "name": fields[0], "memory_total_mb": int(fields[1]), "memory_free_mb": int(fields[2]), "driver_version": fields[3], "utilization_gpu_percent": int(fields[4]) if len(fields) > 4 and fields[4].isdigit() else None, "memory_used_mb": int(fields[5]) if len(fields) > 5 and fields[5].isdigit() else None, "process_query_supported": False, "processes": []}
+                process_code, process_output = run_command(["nvidia-smi", "--query-compute-apps=pid,process_name,used_memory", "--format=csv,noheader,nounits"], timeout=2)
+                if not process_code:
+                    result["process_query_supported"] = True
+                    for line in process_output.splitlines():
+                        pieces = [item.strip() for item in line.split(",", 2)]
+                        if len(pieces) != 3:
+                            continue
+                        try:
+                            pid = int(pieces[0])
+                        except ValueError:
+                            continue
+                        try:
+                            memory_mb = int(pieces[2])
+                        except ValueError:
+                            memory_mb = None
+                        result["processes"].append({"pid": pid, "name": pieces[1], "memory_used_mb": memory_mb})
+            except (IndexError, ValueError):
+                result = {"available": False, "name": None, "memory_total_mb": None, "memory_free_mb": None, "driver_version": None, "utilization_gpu_percent": None, "memory_used_mb": None, "process_query_supported": False, "processes": []}
+        _NVIDIA_INFO_CACHE["checked_at"] = now
+        _NVIDIA_INFO_CACHE["value"] = result
+        return {**result, "processes": [dict(item) for item in result.get("processes", [])]}
+
+
+def attribute_gpu_processes(workspace: Path, gpu: dict[str, Any]) -> dict[str, Any]:
+    """Attach Atom ownership to GPU PIDs without guessing about unrelated use."""
+    if not gpu.get("process_query_supported"):
+        return {**gpu, "processes": [], "process_attribution": "unavailable"}
+    state = load_state(workspace)
+    owners: dict[int, dict[str, Any]] = {}
+    for key, owner in (("runtime_process", "llama.cpp"), ("image_process", "stable-diffusion.cpp")):
+        record = state.get(key)
+        if isinstance(record, dict) and isinstance(record.get("pid"), int):
+            owners[record["pid"]] = {"atom_service": owner, "model": record.get("model") or record.get("profile")}
     try:
-        return {"available": True, "name": fields[0], "memory_total_mb": int(fields[1]), "memory_free_mb": int(fields[2]), "driver_version": fields[3], "utilization_gpu_percent": int(fields[4]) if len(fields) > 4 and fields[4].isdigit() else None, "memory_used_mb": int(fields[5]) if len(fields) > 5 and fields[5].isdigit() else None}
-    except (IndexError, ValueError):
-        return {"available": False, "name": None, "memory_total_mb": None, "memory_free_mb": None, "driver_version": None, "utilization_gpu_percent": None, "memory_used_mb": None}
+        records = json.loads((workspace / "hyperframes-processes.json").read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        records = {}
+    if isinstance(records, dict):
+        for provider, record in records.items():
+            if isinstance(record, dict) and isinstance(record.get("pid"), int):
+                owners[record["pid"]] = {"atom_service": "hyperframes", "provider": provider}
+    processes = []
+    for item in gpu.get("processes", []):
+        process = dict(item)
+        owner = owners.get(process.get("pid"))
+        process["atom"] = owner if owner else None
+        processes.append(process)
+    attribution = "pid_match" if processes else "no_compute_processes_reported"
+    return {**gpu, "processes": processes, "process_attribution": attribution}
 
 
 def summarize_gpu_samples(samples: list[dict[str, Any]]) -> dict[str, Any]:
     if not samples:
         return {"available": False, "samples": 0}
+    process_peaks: dict[int, dict[str, Any]] = {}
+    for sample in samples:
+        for process in sample.get("processes", []):
+            pid = process.get("pid")
+            used_mb = process.get("memory_used_mb")
+            if not isinstance(pid, int) or not isinstance(used_mb, int):
+                continue
+            record = process_peaks.setdefault(pid, {
+                "pid": pid, "name": process.get("name"), "atom": process.get("atom"),
+                "peak_memory_used_mb": used_mb,
+            })
+            record["peak_memory_used_mb"] = max(record["peak_memory_used_mb"], used_mb)
+            if process.get("atom") is not None:
+                record["atom"] = process["atom"]
     return {
         "available": True,
         "name": samples[-1].get("name"),
@@ -255,7 +401,13 @@ def summarize_gpu_samples(samples: list[dict[str, Any]]) -> dict[str, Any]:
         "peak_memory_used_mb": max((item.get("memory_used_mb") or 0) for item in samples),
         "min_memory_free_mb": min((item.get("memory_free_mb") or 0) for item in samples),
         "driver_version": samples[-1].get("driver_version"),
+        "process_attribution": samples[-1].get("process_attribution", "not_sampled"),
+        "processes": sorted(process_peaks.values(), key=lambda item: item["pid"]),
     }
+
+
+def capture_gpu_sample(workspace: Path) -> dict[str, Any]:
+    return attribute_gpu_processes(workspace, nvidia_info())
 
 
 def find_llama_server(config: dict, workspace: Path) -> str | None:
@@ -438,20 +590,33 @@ def start_image_runtime(workspace: Path, config: dict, components: dict[str, Pat
     if not executable or not Path(executable).is_file():
         raise AtomError("sd-server.exe is not installed", 503, "image_runtime_unavailable")
     endpoint = urllib.parse.urlparse(config["image"]["endpoint"])
+    help_text = runtime_help_text(executable)
     command = [executable, "--diffusion-model", str(components["diffusion_model"]), "--vae", str(components["vae"]), "--listen-ip", "127.0.0.1", "--listen-port", str(endpoint.port or 7861), "--cfg-scale", "1.0", "--steps", "4", "--clip-on-cpu", "--flash-attn", "off,diffusion=on"]
     command.append("--offload-to-cpu")
+    live_vram_supported = supports_runtime_option(help_text, "--max-vram")
+    vae_tiling_supported = supports_runtime_option(help_text, "--vae-tiling")
+    if live_vram_supported:
+        command.extend(["--max-vram", "0"])
+    if vae_tiling_supported:
+        command.append("--vae-tiling")
     if "clip_l" in components: command.extend(["--clip_l", str(components["clip_l"])])
     if "t5xxl" in components: command.extend(["--t5xxl", str(components["t5xxl"])])
     if "llm" in components: command.extend(["--llm", str(components["llm"])])
+    log_event("starting stable-diffusion.cpp", profile=desired_profile, memory_policy="live-VRAM, VAE tiling, and CPU weight offload" if live_vram_supported and vae_tiling_supported else "CPU weight offload with supported memory controls", live_vram_option=live_vram_supported, vae_tiling_available=vae_tiling_supported, vae_tiling_enabled=vae_tiling_supported, image_reserve_mb=int(config.get("gpu", {}).get("image_reserve_memory_mb", 2304)))
     log_path = workspace / "logs" / "stable-diffusion.log"; log_path.parent.mkdir(exist_ok=True)
     with log_path.open("ab") as log:
         flags = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0) | getattr(subprocess, "DETACHED_PROCESS", 0) if os.name == "nt" else 0
         process = subprocess.Popen(command, cwd=str(workspace), stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, creationflags=flags)
-    state["image_process"] = {"pid": process.pid, "marker": Path(executable).name, "executable": str(Path(executable).resolve()), "profile": desired_profile, "log": "logs/stable-diffusion.log", "started_at": int(time.time())}; save_state(workspace, state)
+    service_started = time.monotonic()
+    state["image_process"] = {"pid": process.pid, "marker": Path(executable).name, "executable": str(Path(executable).resolve()), "profile": desired_profile, "log": "logs/stable-diffusion.log", "started_at": int(time.time()), "live_vram_option": live_vram_supported, "vae_tiling_available": vae_tiling_supported}; save_state(workspace, state)
     deadline = time.monotonic() + 180
     while time.monotonic() < deadline:
         probe = image_probe(config)
         if probe["model_api"] and probe["models"]:
+            state = load_state(workspace)
+            state["image_process"]["startup_elapsed_ms"] = round((time.monotonic() - service_started) * 1000)
+            save_state(workspace, state)
+            log_event("stable-diffusion.cpp ready", profile=desired_profile, pid=process.pid, startup_elapsed_ms=state["image_process"]["startup_elapsed_ms"], live_vram_option=live_vram_supported)
             return {**state["image_process"], "probe": probe}
         if process.poll() is not None: break
         time.sleep(1)
@@ -460,7 +625,7 @@ def start_image_runtime(workspace: Path, config: dict, components: dict[str, Pat
 
 def discover_system(config: dict, workspace: Path) -> dict:
     usage = shutil.disk_usage(workspace)
-    gpu = nvidia_info()
+    gpu = attribute_gpu_processes(workspace, nvidia_info())
     llama = find_llama_server(config, workspace)
     return {
         "id": config["id"], "package": SERVER_PACKAGE, "version": SERVER_VERSION, "platform": "windows" if os.name == "nt" else sys.platform,
@@ -493,9 +658,9 @@ def llama_acceleration_status(config: dict, workspace: Path) -> dict[str, Any]:
                     log_text = log_text[starts[-1]:]
     except OSError:
         pass
-    offload = re.findall(r"offloaded\s+(\d+)\s*/\s*(\d+)\s+layers?\s+to\s+GPU", log_text, re.IGNORECASE)
-    cuda_seen = bool(re.search(r"ggml_cuda_init|CUDA\d*\s+model buffer|CUDA\s+devices?", log_text, re.IGNORECASE))
+    offload = re.findall(r"offloaded\s+(\d+)\s*/\s*(\d+)\s+layers?\s+to\s+(?:GPU|CUDA\d*)", log_text, re.IGNORECASE)
     device_match = re.search(r"Device\s+\d+\s*:\s*(NVIDIA[^,\r\n]+)", log_text, re.IGNORECASE)
+    cuda_seen = bool(re.search(r"ggml_cuda_init|CUDA\d*\s+model buffer|CUDA\s+devices?", log_text, re.IGNORECASE)) or bool(device_match)
     if not requested:
         status, reason = "cpu", "GPU inference is disabled in the server configuration."
     elif offload and int(offload[-1][0]) > 0 and cuda_seen:
@@ -511,6 +676,9 @@ def llama_acceleration_status(config: dict, workspace: Path) -> dict[str, Any]:
         "requested": requested,
         "device": (device_match.group(1).strip() if device_match else "NVIDIA CUDA") if status == "gpu" else None,
         "offloaded_layers": f"{offload[-1][0]}/{offload[-1][1]}" if offload else None,
+        "fit_target_mb": process.get("fit_target_mb"),
+        "startup_elapsed_ms": process.get("startup_elapsed_ms"),
+        "tuning": process.get("tuning"),
         "reason": reason,
     }
 
@@ -789,12 +957,14 @@ def wait_for_deployment(workspace: Path, job_id: str) -> dict:
         time.sleep(.25)
 
 
-def prepare_default_runtime(workspace: Path, config: dict) -> dict:
+def prepare_default_runtime(workspace: Path, config: dict, start: bool = True) -> dict | None:
     manager = DeploymentManager(workspace, config)
     for kind, target in (("runtime", "llama.cpp"), ("model", str(config["default_model"]))):
         job = manager.start(kind, target)
         wait_for_deployment(workspace, str(job["id"]))
-    return start_managed_runtime(workspace, config, str(config["default_model"]))
+    if start:
+        return start_managed_runtime(workspace, config, str(config["default_model"]))
+    return None
 
 
 def prepare_catalog_models(workspace: Path, config: dict) -> None:
@@ -819,27 +989,31 @@ def prepare_services(workspace: Path) -> None:
     config = load_config(workspace)
     state = load_state(workspace)
     bootstrap = state.get("bootstrap") if isinstance(state.get("bootstrap"), dict) else {}
+    bootstrap_started = time.monotonic()
     state["bootstrap"] = {**bootstrap, "status": "running", "started_at": int(time.time()), "log": "logs/bootstrap.log"}
     save_state(workspace, state)
     try:
         log_event("preparing text runtime and model")
-        prepare_default_runtime(workspace, config)
+        prepare_default_runtime(workspace, config, start=False)
         log_event("preparing all decision and extraction models")
         prepare_catalog_models(workspace, config)
         profile = DeploymentManager(workspace, config).deploy_image_stack()
         start_image_runtime(workspace, config, profile)
+        # Fit llama.cpp after stable-diffusion.cpp has established its actual
+        # device allocation, so fit-target remains free for upcoming images.
+        start_managed_runtime(workspace, config, str(config["default_model"]))
         DeploymentManager(workspace, config).deploy_video_stack()
         refresh_image_model_catalog(config)
     except Exception as error:
         state = load_state(workspace)
-        state["bootstrap"] = {"status": "failed", "completed_at": int(time.time()), "detail": str(error), "log": "logs/bootstrap.log"}
+        state["bootstrap"] = {"status": "failed", "completed_at": int(time.time()), "elapsed_ms": round((time.monotonic() - bootstrap_started) * 1000), "detail": str(error), "log": "logs/bootstrap.log"}
         save_state(workspace, state)
-        log_event("service preparation failed", reason=str(error))
+        log_event("service preparation failed", elapsed_ms=state["bootstrap"]["elapsed_ms"], reason=str(error))
         return
     state = load_state(workspace)
-    state["bootstrap"] = {"status": "ready", "completed_at": int(time.time())}
+    state["bootstrap"] = {"status": "ready", "completed_at": int(time.time()), "elapsed_ms": round((time.monotonic() - bootstrap_started) * 1000)}
     save_state(workspace, state)
-    log_event("service preparation completed")
+    log_event("service preparation completed", elapsed_ms=state["bootstrap"]["elapsed_ms"])
 
 
 def _windows_pid_alive(pid: int, kernel32: Any | None = None, last_error: Any | None = None) -> bool:
@@ -1015,18 +1189,25 @@ def start_managed_runtime(workspace: Path, config: dict, model: str) -> dict:
         command.extend(["--mmproj", str(mmproj["path"])])
     if model == "d1-omni-600m":
         command.extend(["--batch-size", "4096", "--ubatch-size", "4096"])
-    if config.get("gpu", {}).get("enabled"):
-        command.extend(["--n-gpu-layers", "99"])
+    fit_target = int(config.get("gpu", {}).get("image_reserve_memory_mb", 2304))
+    help_text = runtime_help_text(executable)
+    model_profile = config.get("runtime", {}).get("model_profiles", {}).get(model, {})
+    if not isinstance(model_profile, dict):
+        model_profile = {}
+    tuning_args, tuning = llama_tuning_args(model_profile, help_text, bool(config.get("gpu", {}).get("enabled")), fit_target)
+    command.extend(tuning_args)
     logs = workspace / "logs"; logs.mkdir(exist_ok=True)
     log = (logs / "llama-server.log").open("ab")
     log_offset = log.tell()
     creation = subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0
     log_event("starting llama-server", model=model, endpoint=config["runtime"]["endpoint"])
+    log_event("llama-server GPU policy", model=model, live_free_memory_mb=nvidia_info().get("memory_free_mb"), image_reserve_mb=fit_target, applied=tuning["applied"], unsupported=tuning["unsupported"])
+    service_started = time.monotonic()
     try:
         process = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT, creationflags=creation, cwd=str(workspace))
     finally:
         log.close()
-    state["runtime_process"] = {"pid": process.pid, "marker": Path(executable).name, "executable": str(Path(executable).resolve()), "managed": True, "model": model, "started_at": int(time.time()), "log_offset": log_offset}; save_state(workspace, state)
+    state["runtime_process"] = {"pid": process.pid, "marker": Path(executable).name, "executable": str(Path(executable).resolve()), "managed": True, "model": model, "started_at": int(time.time()), "log_offset": log_offset, "fit_target_mb": tuning["applied"].get("fit_target_mb", 0), "tuning": tuning}; save_state(workspace, state)
     deadline = time.monotonic() + 90
     while time.monotonic() < deadline:
         probe = runtime_probe(config)
@@ -1035,8 +1216,10 @@ def start_managed_runtime(workspace: Path, config: dict, model: str) -> dict:
             state = load_state(workspace)
             if isinstance(state.get("runtime_process"), dict):
                 state["runtime_process"]["acceleration"] = acceleration
+                state["runtime_process"]["startup_elapsed_ms"] = round((time.monotonic() - service_started) * 1000)
+                state["runtime_process"]["gpu_free_memory_on_ready_mb"] = nvidia_info().get("memory_free_mb")
                 save_state(workspace, state)
-            log_event("llama-server ready", model=model, action="started")
+            log_event("llama-server ready", model=model, action="started", pid=process.pid, startup_elapsed_ms=state["runtime_process"].get("startup_elapsed_ms"), gpu_free_memory_mb=state["runtime_process"].get("gpu_free_memory_on_ready_mb"))
             log_event("llama-server acceleration", model=model, status=acceleration["status"], device=acceleration.get("device"), offloaded_layers=acceleration.get("offloaded_layers"))
             return {**state["runtime_process"], "probe": probe}
         if process.poll() is not None: break
@@ -1047,6 +1230,35 @@ def start_managed_runtime(workspace: Path, config: dict, model: str) -> dict:
         log_event("runtime cleanup skipped", reason=str(error))
     log_event("llama-server API did not become ready", model=model, log=str(workspace / "logs" / "llama-server.log"))
     raise AtomError("Managed llama-server did not become ready", 503, "runtime_unavailable")
+
+
+def release_managed_text_runtime_for_image(workspace: Path, wait_seconds: float = 10.0) -> dict[str, Any]:
+    """Release only Atom-owned llama.cpp VRAM before a prioritized image job."""
+    state = load_state(workspace)
+    record = state.get("runtime_process")
+    if not isinstance(record, dict):
+        return {"stopped": False, "reason": "no_managed_runtime"}
+    if not record.get("managed"):
+        return {"stopped": False, "reason": "runtime_not_managed"}
+    pid = record.get("pid")
+    model = record.get("model")
+    started = time.monotonic()
+    if not isinstance(pid, int) or not pid_alive(pid):
+        state["runtime_process"] = None
+        save_state(workspace, state)
+        log_event("stale text runtime record cleared for image", model=model, pid=pid)
+        return {"stopped": False, "reason": "stale_runtime_record"}
+    stop_managed_runtime(workspace)
+    deadline = time.monotonic() + max(0.0, wait_seconds)
+    while isinstance(pid, int) and pid_alive(pid) and time.monotonic() < deadline:
+        time.sleep(0.1)
+    still_alive = isinstance(pid, int) and pid_alive(pid)
+    free_mb = nvidia_info().get("memory_free_mb")
+    log_event("text runtime released for image", model=model, pid=pid, stopped=not still_alive,
+              elapsed_ms=round((time.monotonic() - started) * 1000), gpu_free_memory_mb=free_mb)
+    if still_alive:
+        raise AtomError("Atom stopped llama-server but it still holds resources; image generation was not started. Check logs/bootstrap.log.", 503, "runtime_shutdown_timeout")
+    return {"stopped": True, "model": model, "elapsed_ms": round((time.monotonic() - started) * 1000), "gpu_free_memory_mb": free_mb}
 
 
 def stop_managed_runtime(workspace: Path) -> bool:
@@ -1069,7 +1281,7 @@ class AtomHTTPServer(ThreadingHTTPServer):
     daemon_threads = True
     def __init__(self, address: tuple[str, int], workspace: Path):
         self.workspace = workspace; self.config = load_config(workspace); self.credentials = load_credentials(workspace)
-        self.pairing_lock = threading.Lock(); self.inference_lock = threading.Lock(); self.graphics_lock = threading.Lock(); self.graphics_status_lock = threading.Lock(); self.media_render_lock = threading.Lock()
+        self.pairing_lock = threading.Lock(); self.inference_lock = threading.Lock(); self.graphics_lock = threading.Lock(); self.image_lock = threading.Lock(); self.gpu_admission = GpuAdmissionGate(); self.graphics_status_lock = threading.Lock(); self.media_render_lock = threading.Lock()
         self.graphics_status_cache: dict[str, Any] | None = None; self.graphics_status_checked_at = 0.0
         self.deployments = DeploymentManager(workspace, self.config)
         self.hyperframes = HyperFramesServiceManager(workspace, self.config)
@@ -1130,6 +1342,7 @@ class AtomHandler(BaseHTTPRequestHandler):
             elif self.path == "/logs": self._logs()
             elif self.path == "/system":
                 system = discover_system(self.server.config, self.server.workspace)
+                system["gpu_admission"] = self.server.gpu_admission.status()
                 state = load_state(self.server.workspace)
                 system["bootstrap"] = state.get("bootstrap", {"status": "not_started"})
                 video = state.get("video_profile", {})
@@ -1220,7 +1433,7 @@ class AtomHandler(BaseHTTPRequestHandler):
 
             def sample_gpu() -> None:
                 while not finished.is_set():
-                    sample = nvidia_info()
+                    sample = capture_gpu_sample(self.server.workspace)
                     if sample.get("available"):
                         samples.append(sample)
                     finished.wait(GPU_SAMPLE_INTERVAL_SECONDS)
@@ -1228,17 +1441,20 @@ class AtomHandler(BaseHTTPRequestHandler):
             sampler = threading.Thread(target=sample_gpu, daemon=True)
             try:
                 if provider == "remote.gpu":
-                    current = nvidia_info()
-                    minimum_free = int(self.server.config.get("gpu", {}).get("minimum_free_memory_mb", 1024))
-                    if current.get("available") and (current.get("memory_free_mb") or 0) < minimum_free:
-                        raise AtomError(f"GPU memory is busy: need at least {minimum_free} MB free before rendering", 429, "gpu_busy")
-                    if current.get("available"):
-                        samples.append(current)
-                    sampler.start()
+                    minimum_free = max(
+                        int(self.server.config.get("gpu", {}).get("minimum_free_memory_mb", 1024)),
+                        int(self.server.config.get("gpu", {}).get("image_reserve_memory_mb", 2304)),
+                    )
                 # One media render at a time; GPU renders also exclude image/video inference.
                 with self.server.media_render_lock:
                     if provider == "remote.gpu":
-                        with self.server.graphics_lock, self.server.inference_lock:
+                        with self.server.gpu_admission.background():
+                            current = capture_gpu_sample(self.server.workspace)
+                            if current.get("available") and (current.get("memory_free_mb") or 0) < minimum_free:
+                                raise AtomError(f"GPU memory is busy: HyperFrames needs {minimum_free} MB free to preserve capacity for image generation; {current.get('memory_free_mb')} MB is free", 429, "gpu_busy")
+                            if current.get("available"):
+                                samples.append(current)
+                            sampler.start()
                             result = self.server.hyperframes.render(value, provider)
                     else:
                         result = self.server.hyperframes.render(value, provider)
@@ -1256,10 +1472,11 @@ class AtomHandler(BaseHTTPRequestHandler):
             return
         if skill in {"image.generate", "prompt-to-image"}:
             started = time.monotonic()
-            with self.server.graphics_lock, self.server.inference_lock:
+            with self.server.gpu_admission.image(), self.server.image_lock:
+                log_event("image generation admitted", queued_images=self.server.gpu_admission.status()["queued_images"])
                 result = self._generate_image(value)
             result["skill"] = "image.generate"
-            result["execution"] = {"host": "atom-server", "platform": "windows", "location": "windows-gpu", "backend": "stable-diffusion.cpp/cuda", "elapsed_ms": round((time.monotonic() - started) * 1000), "gpu": result.pop("gpu_metrics", {})}
+            result["execution"] = {"host": "atom-server", "platform": "windows", "location": "windows-gpu", "backend": "stable-diffusion.cpp/cuda", "elapsed_ms": round((time.monotonic() - started) * 1000), "gpu": result.pop("gpu_metrics", {}), "resource_policy": result.pop("resource_policy", {})}
             self._json(200, result)
             return
         if skill in {"motion.image", "graphics.webgl-motion"}:
@@ -1273,19 +1490,22 @@ class AtomHandler(BaseHTTPRequestHandler):
 
             def sample_gpu() -> None:
                 while not finished.is_set():
-                    sample = nvidia_info()
+                    sample = capture_gpu_sample(self.server.workspace)
                     if sample.get("available"):
                         samples.append(sample)
                     finished.wait(GPU_SAMPLE_INTERVAL_SECONDS)
 
             sampler = threading.Thread(target=sample_gpu, daemon=True)
             try:
-                with self.server.graphics_lock, self.server.inference_lock:
-                    initial_sample = nvidia_info()
+                with self.server.gpu_admission.background(), self.server.graphics_lock:
+                    initial_sample = capture_gpu_sample(self.server.workspace)
+                    minimum_free = max(
+                        int(self.server.config.get("gpu", {}).get("minimum_free_memory_mb", 1024)),
+                        int(self.server.config.get("gpu", {}).get("image_reserve_memory_mb", 2304)),
+                    )
+                    if initial_sample.get("available") and (initial_sample.get("memory_free_mb") or 0) < minimum_free:
+                        raise AtomError(f"GPU memory is busy: motion rendering needs {minimum_free} MB free to preserve capacity for image generation; {initial_sample.get('memory_free_mb')} MB is free", 429, "gpu_busy")
                     if initial_sample.get("available"):
-                        minimum_free = int(self.server.config.get("gpu", {}).get("minimum_free_memory_mb", 1024))
-                        if (initial_sample.get("memory_free_mb") or 0) < minimum_free:
-                            raise AtomError(f"GPU memory is busy: need at least {minimum_free} MB free before motion rendering", 429, "gpu_busy")
                         samples.append(initial_sample)
                     sampler.start()
                     result = render_image_motion(value)
@@ -1353,7 +1573,7 @@ class AtomHandler(BaseHTTPRequestHandler):
             elif self.path == "/image": self._image(body)
             elif self.path == "/skills/run": self._skill_run(body)
             elif self.path == "/video":
-                with self.server.graphics_lock, self.server.inference_lock:
+                with self.server.gpu_admission.background():
                     self._video(body)
             else: raise AtomError("Endpoint not found", 404, "not_found")
         except AtomError as error: self._error(error)
@@ -1374,25 +1594,26 @@ class AtomHandler(BaseHTTPRequestHandler):
         model, input_value = body.get("model", self.server.config.get("models", {}).get("code", self.server.config["default_model"])), body.get("input")
         if not isinstance(model, str) or not isinstance(input_value, dict) or not isinstance(input_value.get("prompt"), str): raise AtomError("input.prompt is required")
         if model in self.server.config.get("deployments", {}).get("models", {}):
-            with self.server.inference_lock:
+            with self.server.gpu_admission.background(), self.server.inference_lock:
                 self._load_registered_model(model)
                 self._run_loaded(model, input_value)
             return
-        if not runtime_connected(self.server.config): raise AtomError("llama-server is unavailable", 503, "runtime_unavailable")
-        installed = load_state(self.server.workspace).get("models", {})
-        status, models = runtime_request(self.server.config, "GET", "/v1/models")
-        external_ids = {item.get("id") for item in models.get("data", []) if isinstance(item, dict)} if status < 400 else set()
-        if model not in installed and model not in external_ids:
-            raise AtomError("Model is not installed or available from llama-server", 404, "model_not_found")
-        payload = {"model": model, "messages": [{"role": "user", "content": input_value["prompt"]}], "stream": False}
-        if isinstance(input_value.get("max_tokens"), int) and 1 <= input_value["max_tokens"] <= 8192: payload["max_tokens"] = input_value["max_tokens"]
-        log_event("llama-server inference requested", model=model)
-        status, response = runtime_request(self.server.config, "POST", "/v1/chat/completions", payload)
-        if status >= 400: self._json(status, response); return
-        try: text = response["choices"][0]["message"]["content"]
-        except (KeyError, IndexError, TypeError): raise AtomError("Runtime returned an invalid completion", 502, "runtime_response_invalid")
-        log_event("llama-server inference completed", model=model)
-        self._json(200, {"model": model, "output": {"text": text}, "status": "completed", "metadata": {"runtime": response}})
+        with self.server.gpu_admission.background():
+            if not runtime_connected(self.server.config): raise AtomError("llama-server is unavailable", 503, "runtime_unavailable")
+            installed = load_state(self.server.workspace).get("models", {})
+            status, models = runtime_request(self.server.config, "GET", "/v1/models")
+            external_ids = {item.get("id") for item in models.get("data", []) if isinstance(item, dict)} if status < 400 else set()
+            if model not in installed and model not in external_ids:
+                raise AtomError("Model is not installed or available from llama-server", 404, "model_not_found")
+            payload = {"model": model, "messages": [{"role": "user", "content": input_value["prompt"]}], "stream": False}
+            if isinstance(input_value.get("max_tokens"), int) and 1 <= input_value["max_tokens"] <= 8192: payload["max_tokens"] = input_value["max_tokens"]
+            log_event("llama-server inference requested", model=model)
+            status, response = runtime_request(self.server.config, "POST", "/v1/chat/completions", payload)
+            if status >= 400: self._json(status, response); return
+            try: text = response["choices"][0]["message"]["content"]
+            except (KeyError, IndexError, TypeError): raise AtomError("Runtime returned an invalid completion", 502, "runtime_response_invalid")
+            log_event("llama-server inference completed", model=model)
+            self._json(200, {"model": model, "output": {"text": text}, "status": "completed", "metadata": {"runtime": response}})
     def _openai_chat(self, body: dict) -> None:
         model = body.get("model", self.server.config.get("models", {}).get("code", self.server.config["default_model"]))
         messages = body.get("messages")
@@ -1403,7 +1624,7 @@ class AtomHandler(BaseHTTPRequestHandler):
                 raise AtomError("messages must contain text content")
         if not any(message["content"].strip() for message in messages):
             raise AtomError("messages must contain nonempty text content")
-        with self.server.inference_lock:
+        with self.server.gpu_admission.background(), self.server.inference_lock:
             self._load_registered_model(model)
             inference = {"messages": messages, "max_tokens": body.get("max_tokens", 1024)}
             if isinstance(body.get("chat_template_kwargs"), dict):
@@ -1458,7 +1679,9 @@ class AtomHandler(BaseHTTPRequestHandler):
             payload["chat_template_kwargs"] = input_value["chat_template_kwargs"]
         if isinstance(input_value.get("reasoning_effort"), str):
             payload["reasoning_effort"] = input_value["reasoning_effort"]
-        status, response = runtime_request(self.server.config, "POST", "/v1/chat/completions", payload)
+        inference_started = time.monotonic()
+        with GpuSampler(lambda: capture_gpu_sample(self.server.workspace), GPU_SAMPLE_INTERVAL_SECONDS) as gpu_sampler:
+            status, response = runtime_request(self.server.config, "POST", "/v1/chat/completions", payload)
         if status >= 400:
             raise AtomError(f"Model inference failed: {response}", 502, "runtime_inference_failed")
         try:
@@ -1473,6 +1696,17 @@ class AtomHandler(BaseHTTPRequestHandler):
             prompt_tokens, output_tokens = timings.get("prompt_n"), timings.get("predicted_n")
             if isinstance(prompt_tokens, int) and isinstance(output_tokens, int):
                 usage = {"prompt_tokens": prompt_tokens, "completion_tokens": output_tokens, "total_tokens": prompt_tokens + output_tokens, "source": "runtime.timings"}
+        if usage is None:
+            usage = {"source": "atom.server_timing"}
+        if isinstance(response.get("timings"), dict):
+            usage["runtime_timings"] = {
+                key: value for key, value in response["timings"].items()
+                if isinstance(value, (int, float)) and not isinstance(value, bool)
+            }
+        usage["performance"] = {
+            "server_elapsed_ms": round((time.monotonic() - inference_started) * 1000),
+            "gpu": summarize_gpu_samples(gpu_sampler.samples),
+        }
         return text, usage
     def _decide(self, body: dict) -> None:
         model = body.get("model", self.server.config.get("models", {}).get("decision", ["d1-3b"])[0])
@@ -1483,16 +1717,24 @@ class AtomHandler(BaseHTTPRequestHandler):
         payload = {key: value for key, value in body.items() if key in ("state", "questions", "images", "files")}
         if "state" not in payload:
             payload["state"] = None
-        with self.server.inference_lock:
+        inference_started = time.monotonic()
+        with self.server.gpu_admission.background(), self.server.inference_lock:
             self._load_registered_model(model)
-            status, response = runtime_request(self.server.config, "POST", "/v1/systemone", payload)
+            with GpuSampler(lambda: capture_gpu_sample(self.server.workspace), GPU_SAMPLE_INTERVAL_SECONDS) as gpu_sampler:
+                status, response = runtime_request(self.server.config, "POST", "/v1/systemone", payload)
         if status >= 400:
             self._json(status, response); return
         usage = response.get("usage") if isinstance(response, dict) else None
         if isinstance(usage, dict):
             usage = dict(usage)
             usage.setdefault("source", "llama.cpp.systemone")
-            response["usage"] = usage
+        else:
+            usage = {}
+        usage["performance"] = {
+            "server_elapsed_ms": round((time.monotonic() - inference_started) * 1000),
+            "gpu": summarize_gpu_samples(gpu_sampler.samples),
+        }
+        response["usage"] = usage
         self._json(200, {"model": model, "status": "completed", "decisions": response})
     def _extract(self, body: dict) -> None:
         document, template = body.get("document"), body.get("template")
@@ -1504,7 +1746,7 @@ class AtomHandler(BaseHTTPRequestHandler):
         if model != self.server.config.get("models", {}).get("extraction"):
             raise AtomError("model must be the configured NuExtract profile", 400, "invalid_model")
         prompt = "# Template:\n" + json.dumps(template, ensure_ascii=False, indent=2) + "\n" + document.strip()
-        with self.server.inference_lock:
+        with self.server.gpu_admission.background(), self.server.inference_lock:
             self._load_registered_model(model)
             text, usage = self._infer_loaded(model, {"prompt": prompt, "max_tokens": 2048, "temperature": 0.0})
         try:
@@ -1518,15 +1760,17 @@ class AtomHandler(BaseHTTPRequestHandler):
         self._json(200, response)
     def _image(self, body: dict) -> None:
         started = time.monotonic()
-        with self.server.graphics_lock, self.server.inference_lock:
+        with self.server.gpu_admission.image(), self.server.image_lock:
+            log_event("image generation admitted", queued_images=self.server.gpu_admission.status()["queued_images"])
             response = self._generate_image(body)
-        response["execution"] = {"host": "atom-server", "platform": "windows", "location": "windows-gpu", "backend": "stable-diffusion.cpp/cuda", "elapsed_ms": round((time.monotonic() - started) * 1000), "gpu": response.pop("gpu_metrics", {})}
+        response["execution"] = {"host": "atom-server", "platform": "windows", "location": "windows-gpu", "backend": "stable-diffusion.cpp/cuda", "elapsed_ms": round((time.monotonic() - started) * 1000), "gpu": response.pop("gpu_metrics", {}), "resource_policy": response.pop("resource_policy", {})}
         self._json(200, response)
 
     def _generate_image(self, body: dict) -> dict:
         prompt = body.get("prompt")
         negative_prompt = body.get("negative_prompt", "static shot, still image, frozen frame, no motion, camera locked, blurry, low quality, text, watermark")
         width, height, steps = body.get("width", 1024), body.get("height", 1024), body.get("steps", 8)
+        seed = body.get("seed", -1)
         if not isinstance(prompt, str) or not prompt.strip() or len(prompt) > 2000:
             raise AtomError("prompt must contain 1 to 2000 characters")
         if not isinstance(negative_prompt, str) or len(negative_prompt) > 2000:
@@ -1535,20 +1779,28 @@ class AtomHandler(BaseHTTPRequestHandler):
             raise AtomError("width and height must be multiples of 64 between 256 and 2048")
         if not isinstance(steps, int) or not 1 <= steps <= 30:
             raise AtomError("steps must be between 1 and 30")
-        gpu = nvidia_info()
-        minimum_free_mb = int(self.server.config.get("gpu", {}).get("minimum_free_memory_mb", 1024))
-        if gpu.get("available") and (gpu.get("memory_free_mb") or 0) < minimum_free_mb:
-            raise AtomError(f"GPU memory is busy: need at least {minimum_free_mb} MB free before image generation", 429, "gpu_busy")
+        if not isinstance(seed, int) or isinstance(seed, bool) or not -1 <= seed <= 4294967295:
+            raise AtomError("seed must be -1 for random or an integer from 0 to 4294967295")
         components = self._profile_model_files("image")
         profile = self.server.config["image"]["default_profile"]
-        payload = {"prompt": prompt.strip(), "negative_prompt": negative_prompt.strip(), "width": width, "height": height, "batch_count": 1,
+        runtime_release = release_managed_text_runtime_for_image(self.server.workspace)
+        gpu = nvidia_info()
+        minimum_free_mb = int(self.server.config.get("gpu", {}).get("minimum_free_memory_mb", 1280))
+        if gpu.get("available") and (gpu.get("memory_free_mb") or 0) < minimum_free_mb:
+            raise AtomError(f"GPU memory is busy: image generation needs {minimum_free_mb} MB free; {gpu.get('memory_free_mb')} MB is free", 429, "gpu_busy")
+        payload = {"prompt": prompt.strip(), "negative_prompt": negative_prompt.strip(), "width": width, "height": height, "seed": seed, "batch_count": 1,
                    "sample_params": {"sample_steps": steps, "guidance": {"txt_cfg": 1.0}},
                    "model": {"recipe": "z-image-turbo", "models": components}}
         result = self._native_generation("img_gen", payload, collect_gpu=True)
         images = result.get("result", {}).get("images")
         if not isinstance(images, list) or not images or not isinstance(images[0], dict) or not isinstance(images[0].get("b64_json"), str):
             raise AtomError("stable-diffusion.cpp returned no image", 502, "image_response_invalid")
-        return {"status": "completed", "profile": profile, "data": [{"b64_json": images[0]["b64_json"]}], "gpu_metrics": result.get("_atom_gpu_metrics", {})}
+        source = images[0].get("source") if isinstance(images[0].get("source"), dict) else {}
+        resolved_seed = source.get("seed")
+        response = {"status": "completed", "profile": profile, "seed": seed, "data": [{"b64_json": images[0]["b64_json"]}], "gpu_metrics": result.get("_atom_gpu_metrics", {}), "resource_policy": {"text_runtime_release": runtime_release, "minimum_free_memory_mb": minimum_free_mb, "free_memory_before_generation_mb": gpu.get("memory_free_mb")}}
+        if isinstance(resolved_seed, int):
+            response["resolved_seed"] = resolved_seed
+        return response
 
     def _profile_model_files(self, kind: str, profile_id: str | None = None) -> dict[str, str]:
         config = self.server.config[kind]
@@ -1576,7 +1828,7 @@ class AtomHandler(BaseHTTPRequestHandler):
         log_event("generation job accepted", mode=mode, job=job_id)
         gpu_samples: list[dict[str, Any]] = []
         if collect_gpu:
-            sample = nvidia_info()
+            sample = capture_gpu_sample(self.server.workspace)
             if sample.get("available"):
                 gpu_samples.append(sample)
         deadline = time.monotonic() + 7200
@@ -1588,7 +1840,7 @@ class AtomHandler(BaseHTTPRequestHandler):
             if result.get("status") == "completed":
                 log_event("generation job completed", mode=mode, job=job_id)
                 if collect_gpu:
-                    sample = nvidia_info()
+                    sample = capture_gpu_sample(self.server.workspace)
                     if sample.get("available"):
                         gpu_samples.append(sample)
                     result["_atom_gpu_metrics"] = summarize_gpu_samples(gpu_samples)
@@ -1601,10 +1853,10 @@ class AtomHandler(BaseHTTPRequestHandler):
                 log_event("generation job progress", mode=mode, job=job_id, status=result.get("status", "running"), progress=result.get("progress", "unknown"))
                 next_progress = time.monotonic() + 30
             if collect_gpu:
-                sample = nvidia_info()
+                sample = capture_gpu_sample(self.server.workspace)
                 if sample.get("available"):
                     gpu_samples.append(sample)
-            time.sleep(2)
+            time.sleep(GPU_SAMPLE_INTERVAL_SECONDS if collect_gpu else 2)
         raise AtomError(f"{mode} generation timed out after two hours", 504, f"{mode}_timeout")
 
     def _video(self, body: dict) -> None:

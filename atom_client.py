@@ -66,7 +66,7 @@ DEFAULT_PORT = 9077
 DEFAULT_RUNTIME = "llama.cpp"
 DEFAULT_MODEL = "lfm3-1.7b"
 CLIENT_PACKAGE = "atom-cli"
-CLIENT_VERSION = "0.5.38"
+CLIENT_VERSION = "0.5.39"
 MIN_SERVER_VERSION = "0.4.26"
 READY_TIMEOUT_SECONDS = 7200
 MEDIA_RESPONSE_LIMIT = 96 * 1024 * 1024
@@ -543,12 +543,15 @@ def check_image(client: AtomClient) -> dict[str, Any]:
     return {"result": "passed", "profile": response.get("profile"), "image_bytes": len(image), "latency_ms": round((time.monotonic() - started) * 1000)}
 
 
-def generate_image(client: AtomClient, prompt: str, output: Path, width: int = 1024, height: int = 1024, steps: int = 8) -> dict[str, Any]:
+def generate_image(client: AtomClient, prompt: str, output: Path, width: int = 1024, height: int = 1024, steps: int = 8, seed: Optional[int] = None) -> dict[str, Any]:
     if not prompt.strip():
         raise AtomClientError("An image prompt is required")
-    status, response = client.request("POST", "/skills/run", {"skill": "image.generate", "input": {"prompt": prompt, "width": width, "height": height, "steps": steps}})
+    image_input = {"prompt": prompt, "width": width, "height": height, "steps": steps}
+    if seed is not None:
+        image_input["seed"] = seed
+    status, response = client.request("POST", "/skills/run", {"skill": "image.generate", "input": image_input})
     if status == 404:
-        response = client.require("POST", "/image", {"prompt": prompt, "width": width, "height": height, "steps": steps})
+        response = client.require("POST", "/image", image_input)
     elif not 200 <= status < 300:
         message = response.get("error", {}).get("message", f"HTTP {status}")
         raise AtomClientError(str(message))
@@ -560,7 +563,10 @@ def generate_image(client: AtomClient, prompt: str, output: Path, width: int = 1
         raise AtomClientError("Atom returned an invalid PNG")
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_bytes(image_data)
-    return {"result": "saved", "profile": response.get("profile"), "file": str(output), "bytes": len(image_data)}
+    result = {"result": "saved", "profile": response.get("profile"), "file": str(output), "bytes": len(image_data), "execution": response.get("execution", {})}
+    if isinstance(response.get("seed"), int): result["seed"] = response["seed"]
+    if isinstance(response.get("resolved_seed"), int): result["resolved_seed"] = response["resolved_seed"]
+    return result
 
 
 def generate_remote_gpu_motion(args: argparse.Namespace) -> dict[str, Any]:
@@ -1479,10 +1485,30 @@ def artifact_trace_attributes(result: dict[str, Any]) -> dict[str, Any]:
         attributes["atom.usage.status"] = "reported" if supplied == 3 and positive == 3 else "partial" if positive else "zero_reported"
         if isinstance(usage.get("source"), str):
             attributes["atom.usage.source"] = usage["source"]
+        performance = usage.get("performance") if isinstance(usage.get("performance"), dict) else {}
+        if isinstance(performance.get("server_elapsed_ms"), int):
+            attributes["atom.server.elapsed_ms"] = performance["server_elapsed_ms"]
+        if isinstance(performance.get("gpu"), dict):
+            attributes["atom.gpu.metrics"] = json.dumps(performance["gpu"], ensure_ascii=False, sort_keys=True)
+        timings = usage.get("runtime_timings") if isinstance(usage.get("runtime_timings"), dict) else {}
+        for source, target in (("prompt_per_second", "atom.performance.prompt_tokens_per_second"), ("predicted_per_second", "atom.performance.output_tokens_per_second")):
+            if isinstance(timings.get(source), (int, float)):
+                attributes[target] = timings[source]
+        if timings:
+            attributes["atom.performance.runtime_timings"] = json.dumps(timings, sort_keys=True)
     elif not isinstance(result.get("decisions"), dict):
         attributes["atom.usage.status"] = "unavailable"
     if isinstance(result.get("model"), str): attributes["gen_ai.response.model"] = result["model"]
     if isinstance(result.get("profile"), str): attributes["gen_ai.response.model"] = result["profile"]
+    if isinstance(result.get("seed"), int): attributes["atom.image.seed"] = result["seed"]
+    if isinstance(result.get("resolved_seed"), int): attributes["atom.image.resolved_seed"] = result["resolved_seed"]
+    execution = result.get("execution") if isinstance(result.get("execution"), dict) else {}
+    if isinstance(execution.get("elapsed_ms"), int): attributes["atom.server.elapsed_ms"] = execution["elapsed_ms"]
+    if isinstance(execution.get("backend"), str): attributes["atom.execution.backend"] = execution["backend"]
+    if isinstance(execution.get("gpu"), dict):
+        attributes["atom.gpu.metrics"] = json.dumps(execution["gpu"], ensure_ascii=False, sort_keys=True)
+    if isinstance(execution.get("resource_policy"), dict):
+        attributes["atom.gpu.resource_policy"] = json.dumps(execution["resource_policy"], ensure_ascii=False, sort_keys=True)
     input_image = result.get("input_image") if isinstance(result.get("input_image"), dict) else None
     if input_image:
         attributes["atom.video.input_image.path"] = input_image.get("path", "")
@@ -1726,6 +1752,248 @@ def skill_test_summary(report: dict[str, Any]) -> str:
         output_text = f"Test outputs: {report['output_dir']}/run-1 through run-{report['runs']}"
     lines.extend(["", output_text, f"Manifest: {report['manifest_file']}", f"Trace: {report['trace_file']}"])
     lines.append("Workloads: " + "; ".join(f"{name} {workload}" for name, workload in report["workloads"].items()))
+    return "\n".join(lines)
+
+
+GPU_TEST_IMAGE_PROMPTS = (
+    "Editorial photograph of a small vineyard at dawn, a worker checking a soil sensor between green vine rows, warm side light, natural detail, documentary realism, no text.",
+    "Premium product photograph of a brushed steel soil sensor resting beside dark vineyard earth, grape leaves in soft background, controlled studio-like natural light, realistic texture, no text.",
+    "Wide documentary photograph of Chilean vineyard rows after light rain, mountains in distant haze, foreground leaves with water droplets, balanced natural color, no text.",
+    "Close editorial photograph of hands adjusting a compact irrigation valve beside a vine trunk, authentic field work, crisp subject and layered background, no text.",
+    "Landscape photograph of a vineyard at golden hour with irrigation lines visible between rows, quiet cinematic atmosphere, realistic foliage and soil, no text.",
+)
+
+
+def _outside_atom_checkout(output_dir: Path) -> Path:
+    destination = output_dir.expanduser().resolve()
+    repository = factory_root().resolve()
+    try:
+        destination.relative_to(repository)
+    except ValueError:
+        pass
+    else:
+        raise AtomClientError("GPU test outputs must be outside the Atom source checkout")
+    if destination.exists():
+        if not destination.is_dir():
+            raise AtomClientError(f"GPU test output path must be a directory: {destination}")
+        if any(destination.iterdir()):
+            raise AtomClientError(f"GPU test output directory must be empty: {destination}")
+    destination.mkdir(parents=True, exist_ok=True)
+    return destination
+
+
+def _snapshot_span(trace_id: str, parent_id: str, started_ns: int, ended_ns: int, name: str, system: dict[str, Any], error: Optional[Exception] = None) -> dict[str, Any]:
+    gpu = system.get("gpu") if isinstance(system.get("gpu"), dict) else {}
+    software = system.get("software") if isinstance(system.get("software"), dict) else {}
+    llama = software.get("llama-server") if isinstance(software.get("llama-server"), dict) else {}
+    acceleration = llama.get("acceleration") if isinstance(llama.get("acceleration"), dict) else {}
+    bootstrap = system.get("bootstrap") if isinstance(system.get("bootstrap"), dict) else {}
+    attributes = {
+        "atom.gpu.snapshot": json.dumps(gpu, ensure_ascii=False, sort_keys=True),
+        "atom.gpu.name": gpu.get("name") or "unavailable",
+        "atom.gpu.available": bool(gpu.get("available")),
+        "atom.gpu.process_attribution": gpu.get("process_attribution", "unavailable"),
+        "atom.inference.acceleration": json.dumps(acceleration, ensure_ascii=False, sort_keys=True),
+        "atom.bootstrap.status": bootstrap.get("status", "unknown"),
+    }
+    for key, value in (("atom.gpu.memory_total_mb", gpu.get("memory_total_mb")), ("atom.gpu.memory_free_mb", gpu.get("memory_free_mb")), ("atom.bootstrap.elapsed_ms", bootstrap.get("elapsed_ms"))):
+        if isinstance(value, int) and not isinstance(value, bool):
+            attributes[key] = value
+    return trace_span(trace_id, uuid.uuid4().hex[:16], parent_id, name, started_ns, ended_ns, attributes, error)
+
+
+def run_gpu_test(client: AtomClient, output_dir: Path, runs: int = 1, progress: Optional[Callable[[str], None]] = None) -> dict[str, Any]:
+    if not 1 <= runs <= 5:
+        raise AtomClientError("GPU diagnostic runs must be between 1 and 5")
+    output_dir = _outside_atom_checkout(output_dir)
+    started = time.monotonic()
+    started_ns = time.time_ns()
+    trace_id, root_span_id = uuid.uuid4().hex, uuid.uuid4().hex[:16]
+    spans: list[dict[str, Any]] = []
+    results: list[dict[str, Any]] = []
+    errors: list[dict[str, str]] = []
+    status = client.require("GET", "/status")
+    system_before = client.require("GET", "/system")
+    version = str((status.get("server") or {}).get("version", ""))
+    try:
+        if tuple(int(part) for part in version.split(".")) < (0, 4, 33):
+            raise AtomClientError(f"atom test gpu needs Atom Server 0.4.33 or later; this node reports {version or 'unknown'}")
+    except ValueError as error:
+        raise AtomClientError(f"Atom Server returned an invalid version: {version!r}") from error
+    try:
+        preflight_skill_test(client)
+    except Exception as error:
+        spans.append(_snapshot_span(trace_id, root_span_id, started_ns, time.time_ns(), "atom.gpu.snapshot.before", system_before, error))
+        ended_ns = time.time_ns()
+        write_test_trace(output_dir, trace_id, root_span_id, started_ns, ended_ns, "gpu", client, spans, error)
+        write_test_failure_manifest(output_dir, "gpu", trace_id, error)
+        raise
+
+    (output_dir / "system-before.json").write_text(json.dumps(system_before, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    spans.append(_snapshot_span(trace_id, root_span_id, started_ns, time.time_ns(), "atom.gpu.snapshot.before", system_before))
+
+    def measure(run_number: int, name: str, prompt: str, operation: Callable[[], dict[str, Any]], evaluator: Callable[[dict[str, Any]], dict[str, Any]], extra: Optional[dict[str, Any]] = None) -> dict[str, Any]:
+        operation_started = time.monotonic()
+        span_started = time.time_ns()
+        attributes = {
+            "atom.test.run": run_number, "atom.capability": name,
+            "gen_ai.input.messages": prompt, "gen_ai.operation.name": name,
+            **(extra or {}),
+        }
+        try:
+            result = operation()
+            evaluation = evaluator(result)
+            if not evaluation.get("passed"):
+                failed = [key for key, passed in evaluation.get("checks", {}).items() if not passed]
+                raise AtomClientError(f"{name} output failed deterministic validation: {', '.join(failed)}")
+            elapsed_ms = round((time.monotonic() - operation_started) * 1000)
+            spans.append(trace_span(trace_id, uuid.uuid4().hex[:16], root_span_id, f"atom.gpu.{name}", span_started, time.time_ns(), {
+                **attributes, "atom.elapsed_ms": elapsed_ms, "atom.validation.status": "passed",
+                "atom.validation.checks": json.dumps(evaluation.get("checks", {}), sort_keys=True),
+                **artifact_trace_attributes(result),
+            }))
+            return {"capability": name, "status": "passed", "elapsed_ms": elapsed_ms, "checks": evaluation.get("checks", {}), "result": result}
+        except Exception as error:
+            spans.append(trace_span(trace_id, uuid.uuid4().hex[:16], root_span_id, f"atom.gpu.{name}", span_started, time.time_ns(), {
+                **attributes, "atom.validation.status": "failed",
+            }, error))
+            errors.append({"capability": name, "type": type(error).__name__, "message": str(error)})
+            return {"capability": name, "status": "failed", "elapsed_ms": round((time.monotonic() - operation_started) * 1000), "error": str(error)}
+
+    def text_evaluator(result: dict[str, Any]) -> dict[str, Any]:
+        value = result.get("output", {}).get("text") if isinstance(result.get("output"), dict) else None
+        return {"passed": isinstance(value, str) and bool(value.strip()), "checks": {"nonempty_text": isinstance(value, str) and bool(value.strip())}}
+
+    def scene_evaluator(result: dict[str, Any]) -> dict[str, Any]:
+        text = result.get("output", {}).get("text") if isinstance(result.get("output"), dict) else ""
+        candidate = text.find("{") if isinstance(text, str) else -1
+        parsed: dict[str, Any] = {}
+        if candidate >= 0:
+            try:
+                parsed, _ = json.JSONDecoder().raw_decode(text[candidate:])
+            except json.JSONDecodeError:
+                pass
+        scenes = parsed.get("scenes") if isinstance(parsed, dict) else None
+        valid = isinstance(scenes, list) and len(scenes) == 3 and all(isinstance(item, dict) and all(isinstance(item.get(key), str) and item[key].strip() for key in ("beat", "visual", "narration")) for item in scenes)
+        return {"passed": valid, "checks": {"three_structured_scenes": valid}}
+
+    text_prompt = "Summarize this incident in three concise bullet points: the checkout service failed for 12 minutes, 8% of payments were declined, retries recovered most orders, and no customer data was lost. Include the duration, payment impact, recovery, and data status."
+    code_prompt = "Return only Python code. Define square(number) for integers and floats. It must return number * number, include a type hint and a short docstring, and handle negative values correctly."
+    scene_prompt = "Create exactly three concise video scenes using only these facts: vineyard soil sensors changed irrigation timing; water use fell 18% over six months; yield stayed the same. Return JSON only in this shape: {\"scenes\":[{\"beat\":\"...\",\"visual\":\"...\",\"narration\":\"...\"}]}. Do not invent facts."
+    decision_state = "A customer says: I was charged twice for this order. Please refund the duplicate charge."
+    decision_questions = {"refund": {"type": "noul", "instructions": "Is the customer asking for a refund?"}}
+    extraction_document = "Invoice 1042 from Acme, total $85.00."
+    extraction_template = {"invoice_number": "string", "vendor": "string", "total": "number"}
+    image_specs = [(prompt, 43001 + index) for index, prompt in enumerate(GPU_TEST_IMAGE_PROMPTS)]
+    image_metrics: list[int] = []
+    text_metrics: list[int] = []
+    token_rates: list[float] = []
+
+    for run_number in range(1, runs + 1):
+        if progress:
+            progress(f"Run {run_number}/{runs}")
+        run_dir = output_dir / f"run-{run_number}"
+        run_dir.mkdir(parents=True, exist_ok=True)
+        step_records: list[dict[str, Any]] = []
+
+        def add(record: dict[str, Any]) -> bool:
+            step_records.append({key: value for key, value in record.items() if key != "result"})
+            if record["status"] == "passed":
+                if record["capability"].startswith("image-"):
+                    image_metrics.append(record["elapsed_ms"])
+                else:
+                    text_metrics.append(record["elapsed_ms"])
+                result = record.get("result", {})
+                usage = result.get("usage") if isinstance(result, dict) and isinstance(result.get("usage"), dict) else {}
+                timings = usage.get("runtime_timings") if isinstance(usage.get("runtime_timings"), dict) else {}
+                rate = timings.get("predicted_per_second")
+                if isinstance(rate, (int, float)):
+                    token_rates.append(float(rate))
+                if progress:
+                    progress(f"  {record['capability']:<21} passed  {format_elapsed_ms(record['elapsed_ms'])}")
+                return True
+            if progress:
+                progress(f"  {record['capability']:<21} failed  {record.get('error', 'unknown error')}")
+            return False
+
+        text_record = measure(run_number, "text-generation", text_prompt, lambda: generate_text(client, text_prompt), lambda result: evaluate_test_output("text", result), {"gen_ai.request.model": DEFAULT_MODEL})
+        if not add(text_record):
+            results.append({"id": f"run-{run_number}", "status": "failed", "steps": step_records}); break
+        code_record = measure(run_number, "code-generation", code_prompt, lambda: generate_code(client, code_prompt), lambda result: evaluate_test_output("code", result), {"gen_ai.request.model": DEFAULT_MODEL})
+        if not add(code_record):
+            results.append({"id": f"run-{run_number}", "status": "failed", "steps": step_records}); break
+        scene_record = measure(run_number, "scene-composition", scene_prompt, lambda: generate_text(client, scene_prompt, max_tokens=1024, chat_template_kwargs={"enable_thinking": False}), scene_evaluator, {"gen_ai.request.model": DEFAULT_MODEL})
+        if not add(scene_record):
+            results.append({"id": f"run-{run_number}", "status": "failed", "steps": step_records}); break
+        decision_prompt = json.dumps({"state": decision_state, "questions": decision_questions}, ensure_ascii=False, sort_keys=True)
+        decision_record = measure(run_number, "decision", decision_prompt, lambda: decide(client, decision_state, decision_questions), lambda result: evaluate_test_output("decision", result), {"gen_ai.request.model": "d1-3b"})
+        if not add(decision_record):
+            results.append({"id": f"run-{run_number}", "status": "failed", "steps": step_records}); break
+        extraction_prompt = json.dumps({"document": extraction_document, "template": extraction_template}, ensure_ascii=False, sort_keys=True)
+        extraction_record = measure(run_number, "extraction", extraction_prompt, lambda: extract(client, extraction_document, extraction_template), lambda result: evaluate_test_output("extraction", result), {"gen_ai.request.model": "nuextract-2.0-2b"})
+        if not add(extraction_record):
+            results.append({"id": f"run-{run_number}", "status": "failed", "steps": step_records}); break
+
+        for image_index, (prompt, seed) in enumerate(image_specs, start=1):
+            image_path = run_dir / f"image-{image_index:02d}.png"
+            record = measure(run_number, f"image-{image_index:02d}", prompt, lambda prompt=prompt, image_path=image_path, seed=seed: generate_image(client, prompt, image_path, 512, 512, 8, seed), lambda result: evaluate_test_output("image", result), {
+                "gen_ai.output.type": "image", "atom.image.width": 512, "atom.image.height": 512, "atom.sample.steps": 8, "atom.image.seed": seed,
+            })
+            if not add(record):
+                results.append({"id": f"run-{run_number}", "status": "failed", "steps": step_records}); break
+        else:
+            results.append({"id": f"run-{run_number}", "status": "passed", "steps": step_records})
+            continue
+        break
+
+    system_after = client.require("GET", "/system")
+    (output_dir / "system-after.json").write_text(json.dumps(system_after, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    spans.append(_snapshot_span(trace_id, root_span_id, time.time_ns(), time.time_ns(), "atom.gpu.snapshot.after", system_after))
+    passed = bool(results) and not errors and all(item["status"] == "passed" for item in results) and len(results) == runs
+    summary = {
+        "text_generation": {"median_elapsed_ms": round(statistics.median(text_metrics)) if text_metrics else None, "samples": len(text_metrics)},
+        "image_generation": {"median_elapsed_ms": round(statistics.median(image_metrics)) if image_metrics else None, "samples": len(image_metrics)},
+        "output_tokens_per_second": {"median": round(statistics.median(token_rates), 2) if token_rates else None, "samples": len(token_rates)},
+    }
+    manifest = {
+        "schema": "atom.test.gpu-manifest/v1", "result": "passed" if passed else "failed", "profile": "gpu",
+        "server_version": version, "runs_requested": runs, "runs_completed": len(results),
+        "hardware_before": {key: system_before.get(key) for key in ("gpu", "ram_mb", "software")},
+        "hardware_after": {key: system_after.get(key) for key in ("gpu", "ram_mb", "software")},
+        "startup": (system_after.get("bootstrap") or {}).get("elapsed_ms"),
+        "summary": summary, "runs": results, "errors": errors,
+        "quality_scope": "deterministic text and image-file checks; image aesthetics require human review",
+        "workloads": {"text": text_prompt, "code": code_prompt, "scene_composition": scene_prompt, "decision": {"state": decision_state, "questions": decision_questions}, "extraction": {"document": extraction_document, "template": extraction_template}, "images": [{"prompt": prompt, "seed": seed, "width": 512, "height": 512, "steps": 8} for prompt, seed in image_specs]},
+        "total_elapsed_ms": round((time.monotonic() - started) * 1000),
+        "trace": {"format": "otlp-json", "path": "trace.json", "trace_id": trace_id},
+    }
+    ended_ns = time.time_ns()
+    test_error = AtomClientError(errors[0]["message"]) if errors else None
+    write_test_trace(output_dir, trace_id, root_span_id, started_ns, ended_ns, "gpu", client, spans, test_error)
+    _write_json(output_dir / "manifest.json", manifest)
+    (output_dir / "README.txt").write_text(
+        "Atom GPU diagnostic output\n\n"
+        "manifest.json is the summary and hardware comparison. trace.json is OTLP JSON with one span per request and before/after GPU snapshots.\n"
+        "system-before.json and system-after.json contain node diagnostics. run-N/image-NN.png are the fixed-seed image artifacts.\n"
+        "This test sends no video workload. A valid PNG is a technical check; review the images for visual quality.\n",
+        encoding="utf-8",
+    )
+    return {"result": manifest["result"], "output_dir": str(output_dir), "manifest_file": str(output_dir / "manifest.json"), "trace_file": str(output_dir / "trace.json"), "trace_id": trace_id, "total_elapsed_ms": manifest["total_elapsed_ms"], "summary": summary, "runs": results, "errors": errors}
+
+
+def gpu_test_summary(report: dict[str, Any]) -> str:
+    result = "GPU resource check passed" if report.get("result") == "passed" else "GPU resource check failed"
+    lines = [result, f"Elapsed: {format_elapsed_ms(report['total_elapsed_ms'])}"]
+    for name, value in report.get("summary", {}).items():
+        median = value.get("median_elapsed_ms")
+        rate = value.get("median")
+        if median is not None:
+            lines.append(f"  {name.replace('_', ' ').title()}: median {format_elapsed_ms(median)} ({value['samples']} samples)")
+        elif rate is not None:
+            lines.append(f"  Output generation: median {rate} tokens/s ({value['samples']} samples)")
+        else:
+            lines.append(f"  {name.replace('_', ' ').title()}: unavailable")
+    lines.extend([f"Output: {report['output_dir']}", f"Manifest: {report['manifest_file']}", f"OTLP trace: {report['trace_file']}", "No GPU video workload was sent."])
     return "\n".join(lines)
 
 
@@ -1978,7 +2246,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     release_record.add_argument("--package", required=True, type=Path)
     release_record.add_argument("--output", required=True, type=Path)
     test = sub.add_parser("test", help="Validate one Atom Skill or a Skill sequence")
-    test.add_argument("target", choices=("all", "prompt-to-motion", "cpu"))
+    test.add_argument("target", choices=("all", "prompt-to-motion", "cpu", "gpu"))
     test.add_argument("--name")
     test.add_argument("--output-dir", type=Path)
     test.add_argument("--runs", type=int, default=1)
@@ -2185,6 +2453,10 @@ def main(argv: Optional[list[str]] = None) -> int:
                     if args.runs != 1: raise AtomClientError("prompt-to-motion test uses exactly one run")
                     print("Testing prompt-to-image and image-to-motion.")
                     output = run_prompt_to_motion_test(client, args.output_dir or Path("atom-skills-test"))
+                elif args.target == "gpu":
+                    default_output = Path(f"atom-gpu-test-{time.strftime('%Y%m%d-%H%M%S')}")
+                    print(f"Measuring text and still-image performance with {args.runs} run(s); no video workload will be sent.")
+                    output = run_gpu_test(client, args.output_dir or default_output, args.runs, progress=print)
                 else:
                     noun = "run" if args.runs == 1 else "runs"
                     print(f"Testing text, code, decision, extraction, and image inference with {args.runs} {args.profile} {noun}.")
@@ -2208,6 +2480,10 @@ def main(argv: Optional[list[str]] = None) -> int:
         if args.command == "test":
             if args.target == "prompt-to-motion":
                 print(json.dumps(output, indent=2))
+            elif args.target == "gpu":
+                print(gpu_test_summary(output))
+                if output.get("result") != "passed":
+                    return 2
             elif args.target == "cpu":
                 print("CPU media skills passed.")
                 print("Components: " + ", ".join(output["components"]))

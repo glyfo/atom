@@ -236,7 +236,7 @@ For a new client, replace `brew upgrade` with `brew install glyfo/atom/atom`.
 
 Enter the Windows IP and pairing code from `atom start`. `atom connect` verifies the network connection and authorization.
 
-Release tags: `cli-v0.5.38` and `server-v0.4.32`. The Mac client and Windows server have separate version numbers and release tags. Run `atom --version` on each machine to see the installed package version. Updating the Homebrew client does not update the Windows server. To install a Server release, run the Windows PowerShell installer again on the Windows host, then run `atom start` there. `atom status` reports whether text inference actually offloads model layers to CUDA; a detected RTX alone does not count as proof.
+Release tags: `cli-v0.5.39` and `server-v0.4.33`. The Mac client and Windows server have separate version numbers and release tags. Run `atom --version` on each machine to see the installed package version. Updating the Homebrew client does not update the Windows server. To install a Server release, run the Windows PowerShell installer again on the Windows host, then run `atom start` there. `atom status` reports whether text inference actually offloads model layers to CUDA; a detected RTX alone does not count as proof.
 
 ## Test Skills
 
@@ -255,6 +255,8 @@ atom test all --runs 3
 ```
 
 `atom test all` tests five inference paths: text, code, decision, extraction, and image. It does not request GPU video generation. Each run saves `image.png` under `atom-skills-test/run-N/`; the command also writes `manifest.json` and an OTLP JSON trace for review. The default profile uses small workloads. Use `--runs 1` for a single pass.
+
+For a GPU resource profile, run `atom test gpu --runs 1`. It measures text, code, scene composition, decision, extraction, and five fixed-seed 512 × 512 image prompts in sequence. It captures before/after server snapshots, request latency, token rates when llama.cpp reports them, GPU/VRAM samples, process attribution when Windows provides it, image files, a manifest, and an OTLP trace. It sends no video workload. Run it from the agents workspace or pass `--output-dir` outside the Atom checkout.
 
 ```bash
 atom test all --profile benchmark --runs 3

@@ -43,6 +43,10 @@ The CLI sends a bounded ZIP containing the project HTML, scripts, fonts, images,
 
 The server stores project files, frame workdirs, and the MP4 only in its operating-system temporary directory while a render runs. It returns the MP4 to the CLI, then removes the project and render files. Startup and `atom stop` also sweep leftovers from an interrupted run. The server retains the installed runtime and operational logs, but not submitted media assets, prompts, or finished videos. Temporary disk space is still needed during a render and transfer.
 
+The Windows GPU node gives still-image generation priority over text inference, image motion, and HyperFrames GPU rendering. GPU jobs already in progress finish; once an image request is queued, new GPU work waits until the image completes. CPU-only HyperFrames rendering remains available. Before an image starts, Atom stops only its own managed llama.cpp process, waits for its VRAM to be released, and restarts it on the next text request. This trades a text cold start after image generation for more image headroom; image traces record the stop time and free memory before generation. An external or unmanaged runtime is never terminated.
+
+llama.cpp starts after stable-diffusion.cpp and auto-fits its CUDA layers with a 2304 MB reserve. The image request uses a separate 1280 MB minimum-free safety threshold; the reserve is not incorrectly applied as a precondition to the image itself. stable-diffusion.cpp always uses CPU weight offload, and enables `--max-vram 0` and `--vae-tiling` only when the pinned binary's own `--help` confirms support. A request below the minimum free memory returns `gpu_busy` with the measured free memory and threshold. This policy does not interrupt already-running GPU work.
+
 Run `atom status --details` or `atom skill list` to see provider readiness. `atom logs` includes `hyperframes-cpu.log`, `hyperframes-gpu.log`, and the installer log. Example direct render:
 
 ```sh

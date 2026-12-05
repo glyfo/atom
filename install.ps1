@@ -3,7 +3,7 @@
 # Copyright 2026 GLYFO LABS LLC
 [CmdletBinding()]
 param(
-    [string]$Version = "server-v0.4.32",
+    [string]$Version = "server-v0.4.33",
     [string]$Repository = "https://raw.githubusercontent.com/glyfo/atom"
 )
 
@@ -260,7 +260,7 @@ try {
 Set-AtomHighPerformanceGpuPreference -BrowserRoots @($graphicsBrowsers)
 
 $base = "$Repository/$Version"
-foreach ($file in @("atom.py", "media_motion.py", "server_graphics.py", "server_hyperframes.py")) {
+foreach ($file in @("atom.py", "media_motion.py", "server_graphics.py", "server_hyperframes.py", "server_gpu.py")) {
     $destination = Join-Path $workspace $file
     $temporary = "$destination.download"
     Invoke-WebRequest -UseBasicParsing -Uri "$base/$file" -OutFile $temporary
