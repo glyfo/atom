@@ -137,7 +137,7 @@ python3 -m venv "$HOME/.atom-media"
 "$HOME/.atom-media/bin/python" -m playwright install chromium
 ```
 
-The Atom CLI uses HyperFrames 0.10.15 for premium video rendering. Homebrew installs the Node 22 dependency and pinned HyperFrames packages with Atom. For a source checkout, install the same dependencies once:
+The Atom CLI uses HyperFrames 0.10.15 for premium video rendering. Node.js 22.19 or later must be on `PATH`; Homebrew installs the pinned HyperFrames packages and browser with Atom. The Windows server installer brings its own Node.js runtime. For a source checkout, install the same dependencies once:
 
 ```bash
 cd hyperframes && npm ci && npx hyperframes browser ensure && HYPERFRAMES_NO_TELEMETRY=1 npx hyperframes doctor

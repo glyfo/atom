@@ -5,14 +5,14 @@ Atom uses HyperFrames as its audiovisual renderer. The existing `newsletter-to-v
 ## Runtime
 
 - HyperFrames CLI: `0.10.15` (pinned in `hyperframes/package-lock.json`)
-- Node.js: `22.20.0` on the Windows server; `22.19` or later for local CLI use
+- Node.js: `22.20.0` on the Windows server; `22.19` or later on `PATH` for local CLI rendering and project packaging
 - GSAP: `3.15.0` (pinned)
 - Chromium and FFmpeg: required by HyperFrames
 - CLI rendering defaults to local CPU/software browser and software encoding
 - Factory `video.render` sends its composition to `remote.cpu` on the paired Atom Server
 - `remote.gpu` selects hardware WebGL in Chromium; NVENC is detected and selected separately when present
 
-Homebrew installs Node 22 and the pinned HyperFrames packages with Atom. The Windows server installer pins Node 22.20.0, HyperFrames Producer 0.10.15, Chromium, and an LGPL FFmpeg build. For a source checkout, run:
+The Homebrew formula uses the Node.js 22.19+ runtime already available on `PATH` and installs the pinned HyperFrames packages and browser. The Windows server installer pins Node 22.20.0, HyperFrames Producer 0.10.15, Chromium, and an LGPL FFmpeg build. For a source checkout, run:
 
 ```sh
 cd hyperframes
