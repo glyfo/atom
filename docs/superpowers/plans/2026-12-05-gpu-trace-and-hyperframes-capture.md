@@ -65,7 +65,7 @@
 
 - [x] Select CLI 0.5.40 and Server 0.4.34 from the current release tags.
 - [ ] Run all release checks, Homebrew audit, and formula test.
-- [ ] Publish tags/releases and update the tap from the repository formula.
+- [x] Publish tags/releases (`cli-v0.5.40`, `server-v0.4.34`). Update the tap from the repository formula after the root formula checksum commit.
 - [ ] Install the CLI update locally and verify both published package versions.
 - [ ] Run `atom test gpu --runs 1` to verify the new response archive; do not run video diffusion (node currently unreachable at 192.168.1.6:9077).
 - [ ] Run a short `remote.gpu` HyperFrames composition and verify actual browser renderer, encoder, capture mode, and decoded MP4 after server installation.
