@@ -3,7 +3,7 @@
 # Copyright 2026 GLYFO LABS LLC
 [CmdletBinding()]
 param(
-    [string]$Version = "server-v0.4.28",
+    [string]$Version = "server-v0.4.29",
     [string]$Repository = "https://raw.githubusercontent.com/glyfo/atom"
 )
 
@@ -180,6 +180,8 @@ if (-not (Test-Path $ffmpegExe)) {
 }
 
 $hyperframesRoot = Join-Path $workspace "hyperframes"
+$hyperframesCache = Join-Path $env:USERPROFILE ".cache\hyperframes"
+$env:HYPERFRAMES_CACHE_DIR = $hyperframesCache
 New-Item -ItemType Directory -Force -Path $hyperframesRoot | Out-Null
 $base = "$Repository/$Version"
 foreach ($file in @("package.json", "package-lock.json", "server.mjs")) {
@@ -202,6 +204,31 @@ if (-not (Test-Path $producerModule) -or $installedLockHash -ne $desiredLockHash
 & (Join-Path (Split-Path $nodeExe) "npx.cmd") --prefix $hyperframesRoot --no-install hyperframes browser ensure *> $npmLog
 if ($LASTEXITCODE -ne 0) { throw "HyperFrames Chromium setup failed. See logs/hyperframes-install.log." }
 
+# Ask Windows to route both Atom-managed Chromium installations to its high-performance
+# adapter (the RTX on hybrid-GPU systems). GPU selection is per executable, so configure
+# HyperFrames and Playwright browsers separately. Chromium still reports the actual GPU
+# it uses; atom status remains the source of truth after restarting the server.
+function Set-AtomHighPerformanceGpuPreference {
+    param([string[]]$BrowserRoots)
+
+    $preferenceKey = "HKCU:\Software\Microsoft\DirectX\UserGpuPreferences"
+    New-Item -Path $preferenceKey -Force | Out-Null
+    $browserNames = @("chrome-headless-shell.exe", "headless_shell.exe", "chrome.exe")
+    $configured = 0
+    foreach ($root in $BrowserRoots) {
+        if (-not (Test-Path $root)) { continue }
+        $executables = Get-ChildItem -Path $root -Recurse -File -ErrorAction SilentlyContinue |
+            Where-Object { $browserNames -contains $_.Name }
+        foreach ($executable in $executables) {
+            New-ItemProperty -Path $preferenceKey -Name $executable.FullName -Value "GpuPreference=2;" -PropertyType String -Force | Out-Null
+            $configured++
+        }
+    }
+    if ($configured -eq 0) { throw "Could not find Atom-managed Chromium executables to configure for the high-performance GPU." }
+}
+
+Set-AtomHighPerformanceGpuPreference -BrowserRoots @($hyperframesCache)
+
 # Also repairs a partial install where the isolated Python runtime exists but Chromium
 # was removed. Playwright resolves the exact Chromium revision pinned by its package.
 New-Item -ItemType Directory -Force -Path $graphicsBrowsers | Out-Null
@@ -213,6 +240,7 @@ try {
 } finally {
     $env:PLAYWRIGHT_BROWSERS_PATH = $previousBrowserPath
 }
+Set-AtomHighPerformanceGpuPreference -BrowserRoots @($graphicsBrowsers)
 
 $base = "$Repository/$Version"
 foreach ($file in @("atom.py", "media_motion.py", "server_graphics.py", "server_hyperframes.py")) {
@@ -243,7 +271,7 @@ if (-not (Test-Path $config)) {
 # Keep node identity and network settings. Atom refreshes its managed model registry.
 $launcher = Join-Path $workspace "atom.cmd"
 $pythonCommand = if ($python.Name -eq "py") { "py -3" } else { '"' + $python.Source + '"' }
-$launcherContent = "@echo off`r`nset `"PLAYWRIGHT_BROWSERS_PATH=$graphicsBrowsers`"`r`nset `"PYTHONPATH=$graphicsRuntime\Lib\site-packages;%PYTHONPATH%`"`r`nset `"PATH=$(Split-Path $nodeExe);$(Split-Path $ffmpegExe);%PATH%`"`r`nset `"ATOM_HYPERFRAMES_NODE=$nodeExe`"`r`n$pythonCommand `"$workspace\atom.py`" %*`r`n"
+$launcherContent = "@echo off`r`nset `"PLAYWRIGHT_BROWSERS_PATH=$graphicsBrowsers`"`r`nset `"HYPERFRAMES_CACHE_DIR=$hyperframesCache`"`r`nset `"PYTHONPATH=$graphicsRuntime\Lib\site-packages;%PYTHONPATH%`"`r`nset `"PATH=$(Split-Path $nodeExe);$(Split-Path $ffmpegExe);%PATH%`"`r`nset `"ATOM_HYPERFRAMES_NODE=$nodeExe`"`r`n$pythonCommand `"$workspace\atom.py`" %*`r`n"
 Set-Content -Path $launcher -Value $launcherContent -Encoding Ascii
 
 $userPath = [Environment]::GetEnvironmentVariable("Path", "User")

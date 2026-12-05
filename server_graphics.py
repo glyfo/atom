@@ -71,7 +71,7 @@ window.ready=(async()=>{{
 
 
 def _open_browser(playwright_api):
-    return playwright_api.chromium.launch(headless=True, args=["--use-gl=angle", "--use-angle=d3d11", "--enable-webgl", "--ignore-gpu-blocklist", "--disable-software-rasterizer"])
+    return playwright_api.chromium.launch(headless=True, args=["--use-gl=angle", "--use-angle=d3d11", "--force_high_performance_gpu", "--enable-webgl", "--ignore-gpu-blocklist", "--disable-software-rasterizer"])
 
 
 def probe_gpu() -> dict[str, Any]:
