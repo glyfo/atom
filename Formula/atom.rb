@@ -7,12 +7,12 @@ class Atom < Formula
 
   resource "node" do
     on_intel do
-      url "https://nodejs.org/dist/v22.20.0/node-v22.20.0-darwin-x64.tar.gz"
-      sha256 "00df9c5df3e4ec6848c26b70fb47bf96492f342f4bed6b17f12d99b3a45eeecc"
+      url "https://nodejs.org/dist/v22.23.5/node-v22.23.5-darwin-x64.tar.gz"
+      sha256 "c53383238206b9ae4db23c5d8a63645e2e753bec8ab51a49cc81939aa64e9422"
     end
     on_arm do
-      url "https://nodejs.org/dist/v22.20.0/node-v22.20.0-darwin-arm64.tar.gz"
-      sha256 "cc04a76a09f79290194c0646f48fec40354d88969bec467789a5d55dd097f949"
+      url "https://nodejs.org/dist/v22.23.5/node-v22.23.5-darwin-arm64.tar.gz"
+      sha256 "e7131995759b61a0170b646010d2ad35a5d37b4cb0d471f3e8317eac6f742f3d"
     end
   end
   def install
