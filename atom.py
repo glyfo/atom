@@ -36,7 +36,7 @@ from server_hyperframes import HyperFramesServiceError, HyperFramesServiceManage
 from server_gpu import GpuAdmissionGate, GpuSampler
 
 SERVER_PACKAGE = "atom-server"
-SERVER_VERSION = "0.4.33"
+SERVER_VERSION = "0.4.34"
 MAX_BODY = 32 * 1024 * 1024
 MAX_SKILL_BODY = 96 * 1024 * 1024
 MAX_MEDIA_RESPONSE = 96 * 1024 * 1024

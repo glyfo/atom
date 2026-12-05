@@ -6,10 +6,21 @@ from unittest.mock import patch
 
 import atom
 import server_hyperframes
-from server_hyperframes import HyperFramesServiceError, HyperFramesServiceManager, _select_video_encoder
+from server_hyperframes import HyperFramesServiceError, HyperFramesServiceManager, _producer_render_body, _select_video_encoder
 
 
 class HyperFramesEncoderSelectionTest(unittest.TestCase):
+    def test_gpu_render_forces_screenshot_capture_without_disabling_gpu_encoding(self):
+        body = _producer_render_body("gpu", Path("project"), Path("output.mp4"), entry_file="index.html", fps=30, quality="high", render_ms=5000, gpu_encoding=True)
+        self.assertTrue(body["forceScreenshot"])
+        self.assertTrue(body["gpu"])
+        self.assertEqual(body["format"], "mp4")
+
+    def test_cpu_render_keeps_producer_capture_selection_automatic(self):
+        body = _producer_render_body("cpu", Path("project"), Path("output.mp4"), entry_file="index.html", fps=30, quality="high", render_ms=5000, gpu_encoding=False)
+        self.assertNotIn("forceScreenshot", body)
+        self.assertFalse(body["gpu"])
+
     def test_cpu_prefers_software_h264_when_available(self):
         self.assertEqual(
             _select_video_encoder("cpu", {"h264_software": True, "nvenc": True}),

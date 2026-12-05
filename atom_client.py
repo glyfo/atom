@@ -66,8 +66,9 @@ DEFAULT_PORT = 9077
 DEFAULT_RUNTIME = "llama.cpp"
 DEFAULT_MODEL = "lfm3-1.7b"
 CLIENT_PACKAGE = "atom-cli"
-CLIENT_VERSION = "0.5.39"
+CLIENT_VERSION = "0.5.40"
 MIN_SERVER_VERSION = "0.4.26"
+HYPERFRAMES_GPU_MIN_SERVER_VERSION = "0.4.34"
 READY_TIMEOUT_SECONDS = 7200
 MEDIA_RESPONSE_LIMIT = 96 * 1024 * 1024
 TEST_PROFILES = {
@@ -1235,6 +1236,19 @@ def _zip_hyperframes_project(project_dir: Path) -> bytes:
     return payload
 
 
+def require_hyperframes_gpu_server(status: dict[str, Any]) -> None:
+    server_version = str((status.get("server") or {}).get("version", ""))
+    try:
+        installed = tuple(int(part) for part in server_version.split("."))
+        required = tuple(int(part) for part in HYPERFRAMES_GPU_MIN_SERVER_VERSION.split("."))
+    except ValueError as error:
+        raise AtomClientError(f"Atom Server returned an invalid version: {server_version!r}") from error
+    if installed < required:
+        raise AtomClientError(
+            f"Remote GPU rendering needs Atom Server {HYPERFRAMES_GPU_MIN_SERVER_VERSION} or later for the validated screenshot capture path; this node reports {server_version or 'unknown'}. Reinstall the server on Windows and run `atom start`."
+        )
+
+
 def remote_hyperframes_render(
     project_dir: Path, output: Path, provider: str, *, name: Optional[str] = None,
     fps: int = 30, quality: str = "high", max_render_ms: int = 4 * 60 * 60 * 1000,
@@ -1243,6 +1257,8 @@ def remote_hyperframes_render(
     project_zip = _zip_hyperframes_project(project_dir)
     client = client_for(name)
     try:
+        if provider == "remote.gpu":
+            require_hyperframes_gpu_server(client.require("GET", "/status"))
         response = client.require("POST", "/skills/run", {"skill": "hyperframes.render", "input": {
             "provider": provider, "project_zip_b64": base64.b64encode(project_zip).decode("ascii"),
             "entry_file": "index.html", "fps": fps, "quality": quality, "max_render_ms": max_render_ms,
@@ -1375,10 +1391,12 @@ def write_test_trace(output_dir: Path, trace_id: str, root_span_id: str, started
 
 
 def artifact_metadata(path: Path, output_dir: Path) -> dict[str, Any]:
+    resolved_path = path.resolve()
+    resolved_output_dir = output_dir.resolve()
     return {
-        "path": str(path.relative_to(output_dir)),
-        "bytes": path.stat().st_size,
-        "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+        "path": resolved_path.relative_to(resolved_output_dir).as_posix(),
+        "bytes": resolved_path.stat().st_size,
+        "sha256": hashlib.sha256(resolved_path.read_bytes()).hexdigest(),
     }
 
 
@@ -1523,6 +1541,51 @@ def artifact_trace_attributes(result: dict[str, Any]) -> dict[str, Any]:
             attributes["atom.output.bytes"] = artifact.stat().st_size
             attributes["atom.output.sha256"] = hashlib.sha256(artifact.read_bytes()).hexdigest()
     return attributes
+
+
+def gpu_response_record(
+    output_dir: Path,
+    run_number: int,
+    capability: str,
+    prompt: str,
+    result: Optional[dict[str, Any]],
+    status: str,
+    elapsed_ms: int,
+    *,
+    model: Optional[str] = None,
+    parameters: Optional[dict[str, Any]] = None,
+    error: Optional[str] = None,
+) -> dict[str, Any]:
+    """Build a portable benchmark record without embedding image bytes."""
+    response = dict(result) if isinstance(result, dict) else None
+    artifact = None
+    if response and isinstance(response.get("file"), str):
+        path = Path(response["file"]).expanduser().resolve()
+        if path.is_file():
+            try:
+                relative_path = path.relative_to(output_dir.resolve())
+            except ValueError as exception:
+                raise AtomClientError("GPU test response artifacts must remain inside the output directory") from exception
+            artifact = artifact_metadata(path, output_dir)
+            response["file"] = relative_path.as_posix()
+            response["artifact"] = artifact
+    usage = response.get("usage") if response and isinstance(response.get("usage"), dict) else None
+    if response and isinstance(response.get("decisions"), dict):
+        usage = response["decisions"].get("usage") if isinstance(response["decisions"].get("usage"), dict) else None
+    usage_status = artifact_trace_attributes(result or {}).get("atom.usage.status", "unavailable")
+    return {
+        "run": run_number,
+        "capability": capability,
+        "status": status,
+        "elapsed_ms": elapsed_ms,
+        "model": {"requested": model, "returned": (result or {}).get("model") or (result or {}).get("profile")},
+        "input": {"messages": prompt},
+        "parameters": parameters or {},
+        "output": response,
+        "usage": {"status": usage_status, "reported": usage},
+        "artifact": artifact,
+        **({"error": error} if error else {}),
+    }
 
 
 def evaluate_test_output(capability: str, result: dict[str, Any]) -> dict[str, Any]:
@@ -1811,7 +1874,11 @@ def run_gpu_test(client: AtomClient, output_dir: Path, runs: int = 1, progress: 
     trace_id, root_span_id = uuid.uuid4().hex, uuid.uuid4().hex[:16]
     spans: list[dict[str, Any]] = []
     results: list[dict[str, Any]] = []
+    response_records: list[dict[str, Any]] = []
     errors: list[dict[str, str]] = []
+    responses_path = output_dir / "responses.json"
+    response_archive = {"schema": "atom.test.gpu-responses/v1", "trace_id": trace_id, "records": response_records}
+    _write_json(responses_path, response_archive)
     status = client.require("GET", "/status")
     system_before = client.require("GET", "/system")
     version = str((status.get("server") or {}).get("version", ""))
@@ -1840,6 +1907,7 @@ def run_gpu_test(client: AtomClient, output_dir: Path, runs: int = 1, progress: 
             "gen_ai.input.messages": prompt, "gen_ai.operation.name": name,
             **(extra or {}),
         }
+        requested_model = (extra or {}).get("gen_ai.request.model")
         try:
             result = operation()
             evaluation = evaluator(result)
@@ -1852,13 +1920,18 @@ def run_gpu_test(client: AtomClient, output_dir: Path, runs: int = 1, progress: 
                 "atom.validation.checks": json.dumps(evaluation.get("checks", {}), sort_keys=True),
                 **artifact_trace_attributes(result),
             }))
+            response_records.append(gpu_response_record(output_dir, run_number, name, prompt, result, "passed", elapsed_ms, model=requested_model, parameters={key: value for key, value in (extra or {}).items() if key != "gen_ai.request.model"}))
+            _write_json(responses_path, response_archive)
             return {"capability": name, "status": "passed", "elapsed_ms": elapsed_ms, "checks": evaluation.get("checks", {}), "result": result}
         except Exception as error:
+            elapsed_ms = round((time.monotonic() - operation_started) * 1000)
             spans.append(trace_span(trace_id, uuid.uuid4().hex[:16], root_span_id, f"atom.gpu.{name}", span_started, time.time_ns(), {
                 **attributes, "atom.validation.status": "failed",
             }, error))
+            response_records.append(gpu_response_record(output_dir, run_number, name, prompt, locals().get("result"), "failed", elapsed_ms, model=requested_model, parameters={key: value for key, value in (extra or {}).items() if key != "gen_ai.request.model"}, error=str(error)))
+            _write_json(responses_path, response_archive)
             errors.append({"capability": name, "type": type(error).__name__, "message": str(error)})
-            return {"capability": name, "status": "failed", "elapsed_ms": round((time.monotonic() - operation_started) * 1000), "error": str(error)}
+            return {"capability": name, "status": "failed", "elapsed_ms": elapsed_ms, "error": str(error)}
 
     def text_evaluator(result: dict[str, Any]) -> dict[str, Any]:
         value = result.get("output", {}).get("text") if isinstance(result.get("output"), dict) else None
@@ -1962,6 +2035,7 @@ def run_gpu_test(client: AtomClient, output_dir: Path, runs: int = 1, progress: 
         "hardware_after": {key: system_after.get(key) for key in ("gpu", "ram_mb", "software")},
         "startup": (system_after.get("bootstrap") or {}).get("elapsed_ms"),
         "summary": summary, "runs": results, "errors": errors,
+        "responses": {"path": "responses.json", "records": len(response_records)},
         "quality_scope": "deterministic text and image-file checks; image aesthetics require human review",
         "workloads": {"text": text_prompt, "code": code_prompt, "scene_composition": scene_prompt, "decision": {"state": decision_state, "questions": decision_questions}, "extraction": {"document": extraction_document, "template": extraction_template}, "images": [{"prompt": prompt, "seed": seed, "width": 512, "height": 512, "steps": 8} for prompt, seed in image_specs]},
         "total_elapsed_ms": round((time.monotonic() - started) * 1000),
@@ -1973,7 +2047,8 @@ def run_gpu_test(client: AtomClient, output_dir: Path, runs: int = 1, progress: 
     _write_json(output_dir / "manifest.json", manifest)
     (output_dir / "README.txt").write_text(
         "Atom GPU diagnostic output\n\n"
-        "manifest.json is the summary and hardware comparison. trace.json is OTLP JSON with one span per request and before/after GPU snapshots.\n"
+        "manifest.json is the summary and hardware comparison. responses.json contains full synthetic inputs and outputs in an easy-to-review form.\n"
+        "trace.json is OTLP JSON with one span per request and before/after GPU snapshots.\n"
         "system-before.json and system-after.json contain node diagnostics. run-N/image-NN.png are the fixed-seed image artifacts.\n"
         "This test sends no video workload. A valid PNG is a technical check; review the images for visual quality.\n",
         encoding="utf-8",

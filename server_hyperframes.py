@@ -133,6 +133,31 @@ def _select_video_encoder(provider: str, ffmpeg: dict[str, Any], gpu_encode: boo
     raise HyperFramesServiceError("FFmpeg has no supported H.264 encoder. Install an FFmpeg build with libx264 or NVIDIA NVENC.", "video_encoder_unavailable", 503)
 
 
+def _producer_render_body(
+    mode: str,
+    project: Path,
+    output_path: Path,
+    *,
+    entry_file: str,
+    fps: int,
+    quality: str,
+    render_ms: int,
+    gpu_encoding: bool,
+) -> dict[str, Any]:
+    """Build a Producer request; use its supported screenshot route for GPU renders."""
+    body = {
+        "projectDir": str(project), "entryFile": entry_file, "fps": fps,
+        "quality": quality, "format": "mp4", "workers": 1,
+        "maxRenderMs": render_ms, "bestEffort": False, "gpu": gpu_encoding,
+        "outputPath": str(output_path), "debug": False,
+    }
+    if mode == "gpu":
+        # Keep WebGL hardware rendering and NVENC; avoid the drawElement capture
+        # path that failed at frame 0 on this Windows GPU node.
+        body["forceScreenshot"] = True
+    return body
+
+
 def _extract_project(encoded: Any, projects_root: Path) -> tuple[Path, str]:
     if not isinstance(encoded, str) or not encoded or len(encoded) > ((MAX_ARCHIVE_BYTES + 2) // 3) * 4:
         raise HyperFramesServiceError("input.project_zip_b64 must contain a ZIP archive no larger than 64 MB", "project_archive_invalid")
@@ -497,13 +522,14 @@ class HyperFramesServiceManager:
                 raise HyperFramesServiceError("max_render_ms must be between 1 second and 4 hours", "render_input_invalid")
             use_gpu_encoder = encoder["gpu_encoding"]
             request_id = str(uuid.uuid4())
-            render_status, rendered = _http_json(self._base(mode) + "/render", token=handle["token"], timeout=(render_ms / 1000) + 60, request_id=request_id, body={
-                "projectDir": str(project), "entryFile": entry_file, "fps": fps,
-                "quality": quality, "format": "mp4", "workers": 1,
-                "maxRenderMs": render_ms, "bestEffort": False, "gpu": use_gpu_encoder,
-                "outputPath": str(output_path),
-                "debug": False,
-            })
+            render_status, rendered = _http_json(
+                self._base(mode) + "/render", token=handle["token"],
+                timeout=(render_ms / 1000) + 60, request_id=request_id,
+                body=_producer_render_body(
+                    mode, project, output_path, entry_file=entry_file, fps=fps,
+                    quality=quality, render_ms=render_ms, gpu_encoding=use_gpu_encoder,
+                ),
+            )
             if render_status >= 300 or rendered.get("success") is not True:
                 raise HyperFramesServiceError(str(rendered.get("error", "HyperFrames render failed"))[:1000], "render_failed", 502)
             output_url = rendered.get("outputUrl")
@@ -522,6 +548,7 @@ class HyperFramesServiceManager:
                 "provider": provider, "host": "atom-server", "platform": "windows",
                 "browser_gpu": "hardware" if mode == "gpu" else "software",
                 "browser_renderer": gpu_probe.get("renderer") if gpu_probe else "SwiftShader/software",
+                "capture_mode_requested": "screenshot" if mode == "gpu" else "producer-auto",
                 "video_encoder": encoder["encoder"],
                 "gpu_encoding": use_gpu_encoder,
                 "render_elapsed_ms": round((time.monotonic() - started) * 1000),
