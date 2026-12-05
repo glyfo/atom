@@ -53,7 +53,7 @@
 - [x] Add tests proving GPU requests force screenshot capture and CPU requests do not.
 - [x] Implement the provider-specific request option and manifest field.
 - [x] Run the focused HyperFrames tests; all 15 pass.
-- [ ] Render one short GPU-browser composition with WebGL and NVENC; inspect Producer logs for absence of a `drawElement` failure/fallback and validate the returned MP4 after Windows installs Server 0.4.34.
+- [x] Rendered a short GPU-browser composition on Server 0.4.34. Its response manifest reports NVIDIA WebGL, screenshot capture requested, NVENC, a decoded H.264 MP4, and no server-side artifact retention. Producer logs were not returned by the API, so absence of internal fallback warnings was not independently confirmed. Evidence: `/Users/alex/agents/atom-node-validation-20261205/hyperframes-gpu/`.
 
 ### Task 3: Version, release, and verify
 
@@ -64,9 +64,9 @@
 - Sync: `glyfo/homebrew-atom` tap from `Formula/atom.rb`
 
 - [x] Select CLI 0.5.40 and Server 0.4.34 from the current release tags.
-- [ ] Run all release checks, Homebrew audit, and formula test.
+- [x] Run Homebrew strict audit and formula test. The full Python suite had six unrelated Factory/Media Factory failures, recorded in the release review.
 - [x] Publish tags/releases (`cli-v0.5.40`, `server-v0.4.34`). Update the tap from the repository formula after the root formula checksum commit.
-- [ ] Install the CLI update locally and verify both published package versions.
-- [ ] Run `atom test gpu --runs 1` to verify the new response archive; do not run video diffusion (node currently unreachable at 192.168.1.6:9077).
-- [ ] Run a short `remote.gpu` HyperFrames composition and verify actual browser renderer, encoder, capture mode, and decoded MP4 after server installation.
-- [ ] Confirm `atom status` returns all expected services and capabilities to ready after a short text request.
+- [x] Install the CLI update locally (`atom-cli 0.5.40`) and verify the connected server reports `0.4.34`.
+- [x] Run `atom test gpu --runs 1`; the 10 text/image requests passed and wrote response and OTLP trace evidence. No GPU video diffusion was requested.
+- [x] Run and inspect a short `remote.gpu` HyperFrames composition; hardware NVIDIA WebGL, screenshot capture, NVENC, and decoded MP4 were confirmed.
+- [x] Confirm `atom status` reports all expected services and capabilities as ready after a short text request.
