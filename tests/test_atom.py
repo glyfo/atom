@@ -767,10 +767,43 @@ class AtomTestCase(unittest.TestCase):
         self.assertFalse(atom._windows_pid_alive(77, MissingKernel32(), lambda: 87))
         self.assertTrue(atom._windows_pid_alive(77, MissingKernel32(), lambda: 5))
 
+    def test_windows_force_stop_rechecks_marker_while_handle_is_open(self):
+        class ApiFunction:
+            def __init__(self, result):
+                self.result = result
+                self.calls = 0
+            def __call__(self, *args):
+                self.calls += 1
+                return self.result
+
+        class Kernel32:
+            def __init__(self):
+                self.OpenProcess = ApiFunction(123)
+                self.TerminateProcess = ApiFunction(True)
+                self.WaitForSingleObject = ApiFunction(0)
+                self.CloseHandle = ApiFunction(True)
+
+        kernel = Kernel32()
+        with patch.object(atom.ctypes, "WinDLL", return_value=kernel, create=True), patch.object(atom, "command_line", return_value="node.exe -- atom-hyperframes-owned"):
+            self.assertEqual(atom._windows_terminate_pid(77, "atom-hyperframes-owned"), (True, None))
+        self.assertEqual(kernel.TerminateProcess.calls, 1)
+
+        kernel = Kernel32()
+        with patch.object(atom.ctypes, "WinDLL", return_value=kernel, create=True), patch.object(atom, "command_line", return_value="node.exe -- unrelated-script"):
+            stopped, error = atom._windows_terminate_pid(77, "atom-hyperframes-owned")
+        self.assertFalse(stopped)
+        self.assertIn("marker could not be verified", error)
+        self.assertEqual(kernel.TerminateProcess.calls, 0)
+
     def test_process_ownership_uses_executable_identity(self):
         record = {"pid": 77, "marker": "llama-server.exe", "executable": r"C:\\Atom\\llama-server.exe"}
         with patch.object(atom, "pid_alive", return_value=True), patch.object(atom, "command_line", return_value=None), patch.object(atom, "process_executable", return_value=r"C:\\Atom\\llama-server.exe"):
             self.assertTrue(atom.is_owned_process(record, 77))
+
+    def test_process_marker_mismatch_rejects_same_executable(self):
+        record = {"pid": 77, "marker": "atom-hyperframes-expected", "executable": r"C:\\Atom\\node.exe"}
+        with patch.object(atom, "pid_alive", return_value=True), patch.object(atom, "command_line", return_value='"C:\\Atom\\node.exe" other-script.mjs'), patch.object(atom, "process_executable", return_value=r"C:\\Atom\\node.exe"):
+            self.assertFalse(atom.is_owned_process(record, 77))
 
     def test_process_ownership_uses_registered_runtime_for_legacy_record(self):
         record = {"pid": 77, "marker": "llama-server.exe"}

@@ -237,20 +237,9 @@ def stop_hyperframes_processes(workspace: Path) -> tuple[bool, str | None]:
             records.pop(provider, None)
             continue
         executable = record.get("executable")
-        if not is_owned_process(record, pid, executable if isinstance(executable, str) else None):
-            return False, f"Cannot verify ownership of HyperFrames process {pid}; Atom left it running."
-        try:
-            if os.name == "nt":
-                subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True, timeout=10, check=False)
-            else:
-                os.kill(pid, 15)
-        except (OSError, subprocess.TimeoutExpired) as error:
-            return False, f"Could not stop Atom-owned HyperFrames process {pid}: {error}"
-        deadline = time.monotonic() + 5
-        while pid_alive(pid) and time.monotonic() < deadline:
-            time.sleep(0.1)
-        if pid_alive(pid):
-            return False, f"Atom-owned HyperFrames process {pid} did not stop."
+        stopped, error = _stop_owned_hyperframes_process(pid, record, executable if isinstance(executable, str) else None)
+        if not stopped:
+            return False, error
         records.pop(provider, None)
     temporary = path.with_suffix(".json.tmp")
     temporary.write_text(json.dumps(records, indent=2) + "\n", encoding="utf-8")
@@ -265,6 +254,42 @@ def stop_hyperframes_processes(workspace: Path) -> tuple[bool, str | None]:
         _clear_directory(base / "renders")
     (temp_root / "gpu-probe.json").unlink(missing_ok=True)
     return True, None
+
+
+def _stop_owned_hyperframes_process(pid: int, record: dict[str, Any], executable: str | None, *, windows: bool | None = None) -> tuple[bool, str | None]:
+    """Stop a recorded Producer, escalating on Windows only while ownership holds."""
+    from atom import _windows_terminate_pid, is_owned_process, pid_alive
+    windows = os.name == "nt" if windows is None else windows
+    if not pid_alive(pid):
+        return True, None
+    if not is_owned_process(record, pid, executable):
+        return False, f"Cannot verify ownership of HyperFrames process {pid}; Atom left it running."
+    taskkill_error = None
+    try:
+        if windows:
+            result = subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True, text=True, timeout=10, check=False)
+            if result.returncode:
+                taskkill_error = (result.stderr or result.stdout or f"taskkill exit code {result.returncode}").strip()
+        else:
+            os.kill(pid, 15)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        taskkill_error = str(error)
+    deadline = time.monotonic() + 5
+    while pid_alive(pid) and time.monotonic() < deadline:
+        time.sleep(0.1)
+    if not pid_alive(pid):
+        return True, None
+    # The original Producer may have exited and Windows may have reused its
+    # PID. Do not terminate a replacement that no longer carries Atom's marker.
+    if not is_owned_process(record, pid, executable):
+        return True, None
+    if not windows:
+        return False, f"Atom-owned HyperFrames process {pid} did not stop."
+    terminated, terminate_error = _windows_terminate_pid(pid, str(record.get("marker", "")))
+    if terminated:
+        return True, None
+    detail = terminate_error or taskkill_error or "unknown Windows process error"
+    return False, f"Atom could not stop its owned HyperFrames process {pid}: {detail}."
 
 
 class HyperFramesServiceManager:
@@ -317,7 +342,7 @@ class HyperFramesServiceManager:
         os.replace(temporary, path)
 
     def _stop_orphan(self, provider: str) -> None:
-        from atom import is_owned_process, pid_alive, process_executable
+        from atom import pid_alive, process_executable
         record = self._saved_processes().get(provider)
         if not isinstance(record, dict) or not isinstance(record.get("pid"), int):
             return
@@ -326,21 +351,13 @@ class HyperFramesServiceManager:
             self._save_process_record(provider, None)
             return
         expected = record.get("executable")
-        if not is_owned_process(record, pid, expected if isinstance(expected, str) else None):
+        stopped, error = _stop_owned_hyperframes_process(pid, record, expected if isinstance(expected, str) else None)
+        if not stopped:
             observed = process_executable(pid)
-            raise HyperFramesServiceError(f"Cannot verify ownership of a prior HyperFrames process (pid {pid}, executable {observed or 'unknown'}); Atom will not stop it.", "hyperframes_process_ownership", 409)
-        if os.name == "nt":
-            result = subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True, timeout=10, check=False)
-            if result.returncode and pid_alive(pid):
-                raise HyperFramesServiceError(f"Could not stop Atom-owned HyperFrames process {pid}.", "hyperframes_process_stop_failed", 503)
-        else:
-            try: os.kill(pid, 15)
-            except OSError: pass
-        deadline = time.monotonic() + 5
-        while pid_alive(pid) and time.monotonic() < deadline:
-            time.sleep(0.1)
-        if pid_alive(pid):
-            raise HyperFramesServiceError(f"Atom-owned HyperFrames process {pid} did not stop.", "hyperframes_process_stop_failed", 503)
+            detail = error or f"Cannot stop process (executable {observed or 'unknown'})."
+            code = "hyperframes_process_ownership" if "Cannot verify ownership" in detail else "hyperframes_process_stop_failed"
+            status = 409 if code == "hyperframes_process_ownership" else 503
+            raise HyperFramesServiceError(detail, code, status)
         self._save_process_record(provider, None)
 
     def _base(self, provider: str) -> str:

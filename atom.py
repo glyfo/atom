@@ -34,7 +34,7 @@ from typing import Any
 from server_hyperframes import HyperFramesServiceError, HyperFramesServiceManager, stop_hyperframes_processes
 
 SERVER_PACKAGE = "atom-server"
-SERVER_VERSION = "0.4.27"
+SERVER_VERSION = "0.4.28"
 MAX_BODY = 32 * 1024 * 1024
 MAX_SKILL_BODY = 96 * 1024 * 1024
 MAX_MEDIA_RESPONSE = 96 * 1024 * 1024
@@ -807,6 +807,51 @@ def _windows_pid_alive(pid: int, kernel32: Any | None = None, last_error: Any | 
         close(handle)
 
 
+def _windows_terminate_pid(pid: int, marker: str, timeout_ms: int = 5000) -> tuple[bool, str | None]:
+    """Force-terminate a process after rechecking its marker through an open handle."""
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    open_process = kernel32.OpenProcess
+    open_process.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    open_process.restype = wintypes.HANDLE
+    handle = open_process(0x00100000 | 0x1000 | 0x0001, False, pid)  # SYNCHRONIZE | QUERY_LIMITED | TERMINATE
+    if not handle:
+        error = ctypes.get_last_error()
+        if error in {87, 1168}:
+            return True, None
+        return False, f"OpenProcess failed with Windows error {error}"
+    try:
+        # Keep this handle open while checking the command line. Windows cannot
+        # recycle the PID until the handle closes, so the marker check and
+        # TerminateProcess apply to the same process object.
+        line = command_line(pid)
+        if not line or marker.lower() not in line.lower():
+            return False, "Atom process marker could not be verified on the open Windows process"
+        terminate = kernel32.TerminateProcess
+        terminate.argtypes = [wintypes.HANDLE, wintypes.UINT]
+        terminate.restype = wintypes.BOOL
+        if not terminate(handle, 1):
+            error = ctypes.get_last_error()
+            # The process may have exited between opening the handle and the
+            # termination request. A signaled handle confirms that outcome.
+            wait = kernel32.WaitForSingleObject
+            wait.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+            wait.restype = wintypes.DWORD
+            if wait(handle, 0) == 0:
+                return True, None
+            return False, f"TerminateProcess failed with Windows error {error}"
+        wait = kernel32.WaitForSingleObject
+        wait.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+        wait.restype = wintypes.DWORD
+        if wait(handle, timeout_ms) == 0:
+            return True, None
+        return False, "process did not exit before the termination timeout"
+    finally:
+        close = kernel32.CloseHandle
+        close.argtypes = [wintypes.HANDLE]
+        close.restype = wintypes.BOOL
+        close(handle)
+
+
 def pid_alive(pid: int) -> bool:
     if os.name == "nt":
         return _windows_pid_alive(pid)
@@ -856,8 +901,8 @@ def same_path(left: str, right: str) -> bool:
 def is_owned_process(record: dict | None, pid: int, expected_executable: str | None = None) -> bool:
     if not record or record.get("pid") != pid or not record.get("marker") or not pid_alive(pid): return False
     line = command_line(pid)
-    if line and record["marker"].lower() in line.lower():
-        return True
+    if line:
+        return record["marker"].lower() in line.lower()
     executable = record.get("executable") or expected_executable
     observed_executable = process_executable(pid)
     return isinstance(executable, str) and bool(observed_executable) and same_path(executable, observed_executable)

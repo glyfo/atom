@@ -58,6 +58,29 @@ class HyperFramesEncoderSelectionTest(unittest.TestCase):
 
 
 class HyperFramesProcessRecoveryTest(unittest.TestCase):
+    def test_stop_escalates_to_win32_terminate_for_owned_process(self):
+        record = {"pid": 25600, "marker": "atom-hyperframes-gpu", "executable": r"C:\\Atom\\node.exe"}
+        with patch.object(atom, "pid_alive", side_effect=[True, True, True]), patch.object(atom, "is_owned_process", return_value=True), patch.object(server_hyperframes.subprocess, "run", return_value=type("Result", (), {"returncode": 0, "stderr": "", "stdout": ""})()), patch.object(server_hyperframes.time, "monotonic", side_effect=[0, 6]), patch.object(server_hyperframes.time, "sleep"), patch.object(atom, "_windows_terminate_pid", return_value=(True, None)) as terminate:
+            stopped, error = server_hyperframes._stop_owned_hyperframes_process(25600, record, record["executable"], windows=True)
+        self.assertTrue(stopped)
+        self.assertIsNone(error)
+        terminate.assert_called_once_with(25600, "atom-hyperframes-gpu")
+
+    def test_stop_does_not_terminate_a_reused_pid(self):
+        record = {"pid": 25600, "marker": "atom-hyperframes-gpu", "executable": r"C:\\Atom\\node.exe"}
+        with patch.object(atom, "pid_alive", side_effect=[True, True, True]), patch.object(atom, "is_owned_process", side_effect=[True, False]), patch.object(server_hyperframes.subprocess, "run", return_value=type("Result", (), {"returncode": 0, "stderr": "", "stdout": ""})()), patch.object(server_hyperframes.time, "monotonic", side_effect=[0, 6]), patch.object(server_hyperframes.time, "sleep"), patch.object(atom, "_windows_terminate_pid") as terminate:
+            stopped, error = server_hyperframes._stop_owned_hyperframes_process(25600, record, record["executable"], windows=True)
+        self.assertTrue(stopped)
+        self.assertIsNone(error)
+        terminate.assert_not_called()
+
+    def test_stop_reports_win32_termination_failure(self):
+        record = {"pid": 25600, "marker": "atom-hyperframes-gpu", "executable": r"C:\\Atom\\node.exe"}
+        with patch.object(atom, "pid_alive", side_effect=[True, True, True]), patch.object(atom, "is_owned_process", return_value=True), patch.object(server_hyperframes.subprocess, "run", return_value=type("Result", (), {"returncode": 1, "stderr": "taskkill denied", "stdout": ""})()), patch.object(server_hyperframes.time, "monotonic", side_effect=[0, 6]), patch.object(server_hyperframes.time, "sleep"), patch.object(atom, "_windows_terminate_pid", return_value=(False, "TerminateProcess failed with Windows error 5")):
+            stopped, error = server_hyperframes._stop_owned_hyperframes_process(25600, record, record["executable"], windows=True)
+        self.assertFalse(stopped)
+        self.assertIn("Windows error 5", error)
+
     def test_dead_windows_pid_clears_saved_producer_record_without_killing(self):
         class Process:
             def poll(self):
@@ -79,7 +102,7 @@ class HyperFramesProcessRecoveryTest(unittest.TestCase):
             (workspace / "hyperframes-processes.json").write_text(json.dumps({"gpu": {"pid": 42360, "marker": "missing-marker", "executable": r"C:\\Atom\\node.exe"}}))
             manager = HyperFramesServiceManager(workspace, {})
             with patch.object(atom, "pid_alive", return_value=True), patch.object(atom, "is_owned_process", return_value=False), patch.object(atom, "process_executable", return_value=r"C:\\Other\\node.exe"), patch.object(atom.subprocess, "run") as run:
-                with self.assertRaisesRegex(HyperFramesServiceError, "will not stop it"):
+                with self.assertRaisesRegex(HyperFramesServiceError, "left it running"):
                     manager._stop_orphan("gpu")
             run.assert_not_called()
 
