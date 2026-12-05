@@ -44,6 +44,6 @@
 - [x] Document that a Windows install/update is required to apply a Server release.
 - [x] Run the focused Server/API tests: `python3 -m unittest tests.test_atom tests.test_server_hyperframes -q` (79 passed).
 - [ ] Resolve unrelated full-suite failures before claiming the entire repository suite passes. Current failures are in Factory runtime/doctor tests; the Server/API tests pass.
-- [ ] Commit, push `main`, publish `server-v0.4.27`, and verify the public release and installer default.
+- [x] Commit and push `main`; publish `server-v0.4.27`; verify the public release and installer default.
 
 The full suite was run with `python3 -m unittest discover -s tests -q`: 196 tests ran, with five failures and one error in Factory runtime/doctor paths. The focused Server/API suite passed separately. The Qodo review skill could not run because the Qodo CLI is not installed in this environment.
