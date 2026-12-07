@@ -51,6 +51,12 @@ class StoryboardImagePathTest(unittest.TestCase):
         self.assertIn("at most 52 characters and 8 words", prompt)
         self.assertIn("supporting clauses in narration", prompt)
 
+    def test_premium_prompt_keeps_visual_mode_separate_from_layout_and_requires_three_photos(self):
+        prompt = build_prompt("A clear source claim.", 35, "LinkedIn professionals", "clear", None,
+                              style_id="cinematic-premium-v2")
+        self.assertIn("never put a layout value in \"visual_mode\"", prompt)
+        self.assertIn("mark at least three scenes", prompt)
+
     def test_scene_visual_modes_are_explicit_and_image_prompt_is_required(self):
         source, storyboard = self.make_storyboard()
         storyboard["scenes"][0].update({"visual_mode": "generated_image", "image_prompt": "Photorealistic still, one subject, natural light, no text."})

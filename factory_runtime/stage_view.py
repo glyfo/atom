@@ -89,7 +89,7 @@ class StageView:
     ) -> None:
         target = self.stage_dir(run.id, stage_id)
         if attempt_number > 1:
-            target /= "attempts" / f"attempt-{attempt_number:03d}"
+            target = target / "attempts" / f"attempt-{attempt_number:03d}"
         for instance in instances:
             self._expose_artifact(run.id, instance, target / "output" / instance.type)
         self._write_json(target / "evidence" / "attempt.json", attempt_record)
@@ -112,7 +112,7 @@ class StageView:
     def fail(self, run: Run, stage_id: str, attempt_number: int, message: str) -> None:
         target = self.stage_dir(run.id, stage_id)
         if attempt_number > 1:
-            target /= "attempts" / f"attempt-{attempt_number:03d}"
+            target = target / "attempts" / f"attempt-{attempt_number:03d}"
         evidence = target / "evidence" / "stage.json"
         if evidence.is_file():
             payload = json.loads(evidence.read_text(encoding="utf-8"))

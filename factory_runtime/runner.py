@@ -8,6 +8,8 @@ import json
 from pathlib import Path
 import shutil
 import sys
+import time
+from datetime import datetime, timezone
 from typing import Callable
 
 from .artifacts import ArtifactRegistry
@@ -55,9 +57,9 @@ class LocalRunner:
 
     def start(self, *, inputs: dict[str, Path]) -> Run:
         expected = set(self.line.inputs)
-        optional_audio = {"voice-audio", "music-audio"}
-        if not expected.issubset(inputs) or set(inputs) - expected - optional_audio:
-            accepted = sorted(expected | optional_audio)
+        optional_inputs = {"voice-audio", "music-audio", "storyboard-seed"}
+        if not expected.issubset(inputs) or set(inputs) - expected - optional_inputs:
+            accepted = sorted(expected | optional_inputs)
             raise RunError(f"Run inputs must include {sorted(expected)} and may include {accepted}")
         if "music-audio" in inputs and "voice-audio" not in inputs:
             raise RunError("music-audio requires voice-audio because Atom mixes music beneath narration")
@@ -78,7 +80,12 @@ class LocalRunner:
             selectors[f"{artifact_type.replace('-profile', '_profile')}_path"] = str(
                 (workspace / "inputs" / f"{artifact_type}-{inputs[artifact_type].name}").relative_to(workspace)
             )
-        self.store.write_evidence(run.id, "execution.json", {**selectors, "project_dir": "workspace/project"})
+        seed = inputs.get("storyboard-seed")
+        seed_evidence = None
+        if seed is not None:
+            seed_copy = workspace / "inputs" / f"storyboard-seed-{seed.name}"
+            seed_evidence = {"path": str(seed_copy.relative_to(workspace)), "sha256": hashlib.sha256(seed_copy.read_bytes()).hexdigest()}
+        self.store.write_evidence(run.id, "execution.json", {**selectors, "project_dir": "workspace/project", "storyboard_seed": seed_evidence})
         self.store.set_status(run.id, "running")
         return self.resume(run.id)
 
@@ -114,6 +121,13 @@ class LocalRunner:
                 self.store.set_status(run_id, "failed")
                 self._refresh_trace(replace(run, status="failed"))
                 return replace(run, status="failed")
+            if gate is not None and gate["kind"] == "review-submission":
+                report = self._review_report(run_id, stage_id)
+                self._archive_review_submission(run_id, gate["evidence"])
+                if report.get("decision") == "revise":
+                    self._invalidate_for_review(run_id, stage_id)
+                    remaining = [item for item in self.line.stages if not self._stage_done(run_id, item)]
+                    continue
             remaining.remove(stage_id)
         self.store.set_status(run_id, "done")
         self._refresh_trace(replace(run, status="done"))
@@ -126,6 +140,31 @@ class LocalRunner:
     def approve_release(self, run_id: str) -> None:
         self._assert_status(run_id, "awaiting_release_approval")
         self.store.write_evidence(run_id, "release-approval.json", {"approved": True})
+
+    def submit_scene_review(self, run_id: str, source: Path) -> Run:
+        return self._submit_review(run_id, source, evidence="scene-review-submission", status="awaiting_scene_review")
+
+    def submit_sequence_review(self, run_id: str, source: Path) -> Run:
+        return self._submit_review(run_id, source, evidence="sequence-review-submission", status="awaiting_sequence_review")
+
+    def _submit_review(self, run_id: str, source: Path, *, evidence: str, status: str) -> Run:
+        self._assert_status(run_id, status)
+        try:
+            review = json.loads(source.expanduser().read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as error:
+            raise RunError(f"Cannot read review submission JSON: {source}") from error
+        if not isinstance(review, dict):
+            raise RunError("Review submission must be a JSON object")
+        if not isinstance(review.get("reviewer"), str) or not review["reviewer"].strip():
+            raise RunError("Review submission must identify reviewer")
+        if review.get("decision") not in {"passed", "revise"}:
+            raise RunError("Review decision must be passed or revise")
+        trace_id = hashlib.sha256(f"{run_id}:{evidence}:{time.time_ns()}".encode()).hexdigest()[:32]
+        self.store.write_evidence(run_id, f"{evidence}.json", {
+            "approved": True, "review": review, "submitted_at": datetime.now(timezone.utc).isoformat(),
+            "trace_id": trace_id, "input_sha256": hashlib.sha256(source.expanduser().read_bytes()).hexdigest(),
+        })
+        return self.resume(run_id)
 
     def status(self, run_id: str) -> dict[str, object]:
         value = self.store.load(run_id)
@@ -234,12 +273,33 @@ class LocalRunner:
             composition_rules = resolved.get("composition_rules", {})
             voice = resolved.get("voice", {})
             return {
-                "newsletter": newsletter if stage == "content.extract" else None,
-                "storyboard": None if stage == "content.extract" else project / "storyboard.json",
-                "source": None, "source_url": None, "duration": self.line.target_duration_seconds,
+                "newsletter": newsletter if stage == "video.blueprint.design" and not any((workspace / "inputs").glob("storyboard-seed-*")) else None,
+                "storyboard": next((workspace / "inputs").glob("storyboard-seed-*"), None) if stage == "video.blueprint.design" else project / "storyboard.json",
+                "source": newsletter if stage == "video.blueprint.design" and any((workspace / "inputs").glob("storyboard-seed-*")) else None, "source_url": None, "duration": self.line.target_duration_seconds,
                 "audience": "LinkedIn professionals", "tone": voice.get("tone", "clear, informed, and conversational") if isinstance(voice, dict) else "clear, informed, and conversational",
                 "model": "lfm3-1.7b", "pattern": composition_rules.get("pattern", "hook-story-cta") if isinstance(composition_rules, dict) else "hook-story-cta", "style": style,
-                "output_dir": project, "name": None,
+                "output_dir": project, "name": None, "factory_stage": stage,
+            }
+        if command == "content-extract":
+            return {"newsletter": newsletter, "output": project / "content-brief.json", "name": None}
+        if command == "scene-plan":
+            return {"project_dir": project, "duration": self.line.target_duration_seconds}
+        if command == "scene-components":
+            return {"project_dir": project}
+        if command in {"scene-preview", "sequence-preview"}:
+            return {
+                "project_dir": project,
+                "output_dir": project / ("scene-previews" if command == "scene-preview" else "sequence-preview"),
+                "provider": "remote.gpu", "quality": "low", "name": None,
+            }
+        if command in {"scene-review-submit", "sequence-review-submit"}:
+            kind = "scene" if command == "scene-review-submit" else "sequence"
+            evidence = "scene-review-submission.json" if kind == "scene" else "sequence-review-submission.json"
+            return {
+                "project_dir": project,
+                "evidence_path": self.store.run_dir(workspace.parent.name) / "evidence" / evidence,
+                "output": project / "review" / ("scene-review-report.json" if kind == "scene" else "sequence-review-report.json"),
+                "kind": kind,
             }
         if command == "scene-assets":
             imagery = self._resolved_style(workspace.parent.name).get("imagery", {})
@@ -261,7 +321,7 @@ class LocalRunner:
         if command == "scene-effects":
             return {"input_dir": project, "recipe": recipe, "effects": None}
         if command.startswith("motion-") and command != "motion-evaluate":
-            return {"input_dir": project, "scene": None, "config": None}
+            return {"input_dir": project, "scene": None, "config": None, "factory_execution": True}
         if command == "motion-evaluate":
             return {
                 "input_dir": project,
@@ -309,10 +369,35 @@ class LocalRunner:
         project = workspace / "project"
         inputs = workspace / "inputs"
         newsletter = next(inputs.glob("newsletter-*"), inputs / "newsletter.md")
-        if command == "scene-compose" and stage == "content.extract":
-            return ["skill", command, "--newsletter", str(newsletter), "--duration", str(self.line.target_duration_seconds), "--style", style, "--pattern", pattern, "--output-dir", str(project)]
         if command == "scene-compose":
-            return ["skill", command, "--storyboard", str(project / "storyboard.json"), "--duration", str(self.line.target_duration_seconds), "--style", style, "--pattern", pattern, "--output-dir", str(project)]
+            input_storyboard = next(inputs.glob("storyboard-seed-*"), None)
+            stage_args = ["--factory-stage", stage] if stage == "video.blueprint.design" else []
+            if input_storyboard is not None:
+                return ["skill", command, "--storyboard", str(input_storyboard), "--source", str(newsletter), "--duration", str(self.line.target_duration_seconds), "--style", style, "--pattern", pattern, "--output-dir", str(project), *stage_args]
+            return ["skill", command, "--newsletter", str(newsletter), "--duration", str(self.line.target_duration_seconds), "--style", style, "--pattern", pattern, "--output-dir", str(project), *stage_args]
+        if command == "content-extract":
+            return ["skill", command, "--newsletter", str(newsletter), "--output", str(project / "content-brief.json")]
+        if command == "scene-plan":
+            return ["skill", command, "--project-dir", str(project), "--duration", str(self.line.target_duration_seconds)]
+        if command == "scene-components":
+            return ["skill", command, "--project-dir", str(project)]
+        if command in {"scene-preview", "sequence-preview"}:
+            output_dir = project / ("scene-previews" if command == "scene-preview" else "sequence-preview")
+            return ["skill", command, "--project-dir", str(project), "--output-dir", str(output_dir), "--provider=remote.gpu", "--quality=low"]
+        if command in {"scene-review-submit", "sequence-review-submit"}:
+            kind = "scene" if command == "scene-review-submit" else "sequence"
+            evidence = "scene-review-submission.json" if kind == "scene" else "sequence-review-submission.json"
+            output = project / "review" / ("scene-review-report.json" if kind == "scene" else "sequence-review-report.json")
+            return ["skill", command, "--project-dir", str(project), "--evidence-path", str(self.store.run_dir(workspace.parent.name) / "evidence" / evidence), "--output", str(output)]
+        if command == "content-extract":
+            return ["skill", command, "--newsletter", str(newsletter), "--output", str(project / "content-brief.json")]
+        if command == "scene-plan":
+            return ["skill", command, "--project-dir", str(project), "--duration", str(self.line.target_duration_seconds)]
+        if command == "scene-components":
+            return ["skill", command, "--project-dir", str(project)]
+        if command in {"scene-preview", "sequence-preview"}:
+            output_dir = project / ("scene-previews" if command == "scene-preview" else "sequence-preview")
+            return ["skill", command, "--project-dir", str(project), "--output-dir", str(output_dir), *binding_args]
         if command == "scene-assets":
             return ["skill", command, "--input-dir", str(project), *binding_args]
         if command == "voice-generate":
@@ -372,6 +457,13 @@ class LocalRunner:
             "resolved-media-profile": project / "resolved-media-profile.json",
             "content-brief": project / "content-brief.json",
             "video-blueprint": project / "video-blueprint.json",
+            "directorial-treatment": project / "directorial-treatment.json",
+            "scene-plan": project / "scene-plan.json",
+            "scene-components": project / "scene-components",
+            "scene-previews": project / "scene-previews",
+            "scene-review-report": project / "review" / "scene-review-report.json",
+            "sequence-preview": project / "sequence-preview",
+            "sequence-review-report": project / "review" / "sequence-review-report.json",
             "narrative": project / "narrative.json",
             "asset-set": project / "asset-plan.json",
             "voice-audio": project / "voice.wav",
@@ -395,6 +487,9 @@ class LocalRunner:
         if collector == "video-package":
             source = workspace / "delivery" / "package"
             return [self.artifacts.register_directory(run, "video-package", self.definitions.artifact_version("video-package"), stage_id, source)]
+        if collector in {"scene-components", "scene-previews", "sequence-preview"}:
+            source = files[collector]
+            return [self.artifacts.register_directory(run, collector, self.definitions.artifact_version(collector), stage_id, source)]
         source = files.get(collector)
         if source is None:
             raise RunError(f"No collector source for '{collector}'")
@@ -444,6 +539,7 @@ class LocalRunner:
             return [
                 primary,
                 self.artifacts.register_file(run, "narrative", self.definitions.artifact_version("narrative"), stage_id, narrative),
+                self.artifacts.register_file(run, "directorial-treatment", self.definitions.artifact_version("directorial-treatment"), stage_id, files["directorial-treatment"]),
             ]
         if stage_id == "timeline.compose":
             cues = files["caption-cues"]
@@ -530,8 +626,68 @@ class LocalRunner:
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
 
+    def _review_report(self, run_id: str, stage_id: str) -> dict[str, object]:
+        name = "scene-review-report.json" if stage_id == "scene.review" else "sequence-review-report.json"
+        path = self._workspace(run_id) / "project" / "review" / name
+        try:
+            value = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as error:
+            raise RunError(f"Review report is missing or invalid: {path}") from error
+        if not isinstance(value, dict) or value.get("decision") not in {"passed", "revise"}:
+            raise RunError(f"Review report has no valid decision: {path}")
+        return value
+
+    def _archive_review_submission(self, run_id: str, evidence: str) -> None:
+        source = self.store.run_dir(run_id) / "evidence" / f"{evidence}.json"
+        if not source.is_file():
+            return
+        raw = json.loads(source.read_text(encoding="utf-8"))
+        attempt = 1
+        if isinstance(raw, dict) and isinstance(raw.get("review"), dict):
+            history = self.store.run_dir(run_id) / "evidence" / "reviews"
+            history.mkdir(parents=True, exist_ok=True)
+            existing = list(history.glob(f"{evidence}-*.json"))
+            attempt = len(existing) + 1
+            target = history / f"{evidence}-{attempt:03d}.json"
+            shutil.move(str(source), target)
+
+    def _invalidate_for_review(self, run_id: str, stage_id: str) -> None:
+        report = self._review_report(run_id, stage_id)
+        # A structured scene patch changes the director's plan input. Re-run
+        # from scene.plan so its artifact, voice (when relevant), assets,
+        # components, previews, and downstream evidence all share the same
+        # revision. Content-addressed component paths keep unchanged scenes
+        # stable even though validation stages are replayed.
+        downstream = list(self.line.stages[self.line.stages.index("scene.plan"):])
+        reason = f"superseded after {stage_id} requested revisions"
+        for affected in downstream:
+            self.store.supersede_stage_attempt(run_id, affected, reason)
+            stage_path = self.store.run_dir(run_id) / self.line.id / f"{self.line.stages.index(affected)+1:02d}-{affected}" / "evidence" / "stage.json"
+            if stage_path.is_file():
+                try:
+                    record = json.loads(stage_path.read_text(encoding="utf-8"))
+                except json.JSONDecodeError:
+                    record = {}
+                if isinstance(record, dict) and record.get("status") == "passed":
+                    record.update({"status": "superseded", "superseded_reason": reason, "superseded_by": stage_id})
+                    stage_path.write_text(json.dumps(record, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        evidence_name = "scene-revisions.json" if stage_id == "scene.review" else "sequence-revisions.json"
+        self.store.write_evidence(run_id, evidence_name, {
+            "source_review_stage": stage_id,
+            "decision": report.get("decision"),
+            "scene_ids": report.get("scene_ids") if stage_id == "sequence.review" else [
+                item.get("scene_id") for item in report.get("scenes", [])
+                if isinstance(item, dict) and item.get("decision") == "revise"
+            ],
+            "report_sha256": hashlib.sha256(json.dumps(report, sort_keys=True).encode("utf-8")).hexdigest(),
+            "created_at": datetime.now(timezone.utc).isoformat(),
+        })
+
     def _stage_done(self, run_id: str, stage_id: str) -> bool:
-        return any(path.name.endswith(f"-{stage_id}.json") and json.loads(path.read_text())["attempt"]["status"] == "done" for path in (self.store.run_dir(run_id) / "attempts").glob("*.json"))
+        paths = sorted((self.store.run_dir(run_id) / "attempts").glob(f"*-{stage_id}.json"))
+        if not paths:
+            return False
+        return json.loads(paths[-1].read_text(encoding="utf-8"))["attempt"]["status"] == "done"
 
     def _dependencies_done(self, run_id: str, stage_id: str) -> bool:
         dependencies = self.definitions.stage(stage_id).get("depends_on", [])
@@ -560,7 +716,7 @@ class LocalRunner:
         if not isinstance(raw, dict):
             raise RunError(f"Stage '{stage_id}' gate must be an object")
         kind, evidence = raw.get("kind"), raw.get("evidence")
-        if kind != "human-approval" or not isinstance(evidence, str) or not evidence:
+        if kind not in {"human-approval", "review-submission"} or not isinstance(evidence, str) or not evidence:
             raise RunError(f"Stage '{stage_id}' has an invalid gate")
         return {"kind": kind, "evidence": evidence}
 
@@ -568,6 +724,8 @@ class LocalRunner:
     def _gate_status(evidence: str) -> str:
         statuses = {
             "asset-approval": "awaiting_asset_approval",
+            "scene-review-submission": "awaiting_scene_review",
+            "sequence-review-submission": "awaiting_sequence_review",
             "release-approval": "awaiting_release_approval",
         }
         try:

@@ -120,6 +120,19 @@ def load_style_profile(profile: str | Path) -> dict[str, Any]:
     for section in ("imagery", "graphics", "captions", "narration"):
         if not isinstance(value[section], dict):
             raise StyleError(f"{section} must be an object")
+    editorial_system = value.get("editorial_system", {})
+    if editorial_system:
+        if not isinstance(editorial_system, dict):
+            raise StyleError("editorial_system must be an object")
+        typography = editorial_system.get("typography", {})
+        if not isinstance(typography, dict) or not isinstance(typography.get("max_headline_lines"), int) or typography["max_headline_lines"] not in range(1, 6):
+            raise StyleError("editorial_system.typography.max_headline_lines must be from 1 to 5")
+        layout = editorial_system.get("layout", {})
+        if not isinstance(layout, dict) or not isinstance(layout.get("headline_max_width_percent"), int) or not 50 <= layout["headline_max_width_percent"] <= 100:
+            raise StyleError("editorial_system.layout.headline_max_width_percent must be from 50 to 100")
+        roles = editorial_system.get("narrative_roles", [])
+        if not isinstance(roles, list) or not {"opening", "evidence", "conclusion"}.issubset({str(role).lower() for role in roles}):
+            raise StyleError("editorial_system.narrative_roles must include opening, evidence, and conclusion")
     canonical = json.dumps({"profile": value, "fonts": font_hashes}, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
     return {**value, "profile_path": str(path.resolve()), "font_hashes": font_hashes, "sha256": hashlib.sha256(canonical).hexdigest(), "contrast_ratio": round(normal_contrast, 2), "contrast": {"normal_text": round(normal_contrast, 2), "panel_text": round(panel_contrast, 2), "display": display_pairs}}
 

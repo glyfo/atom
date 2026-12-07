@@ -1,0 +1,10 @@
+id: scene-review-report
+version: 1.0.0
+description: Scene-level visual review decisions, findings, reviewer provenance, and requested changes.
+format: json
+contract:
+  required_fields:
+    - decision
+    - scenes
+    - reviewer
+    - preview_sha256

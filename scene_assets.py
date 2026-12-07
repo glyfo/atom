@@ -123,6 +123,30 @@ def build_scene_assets(project_dir: Path, *, generate_missing: bool, scene_ids: 
     if not story_path.is_file():
         raise SceneAssetError(f"Cannot find storyboard: {story_path}")
     storyboard = _read_storyboard(project)
+    scene_plan_path = project / "scene-plan.json"
+    scene_plan = None
+    if scene_plan_path.is_file():
+        try:
+            scene_plan = json.loads(scene_plan_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as error:
+            raise SceneAssetError("Scene plan is invalid; assets cannot be inferred independently") from error
+        planned = scene_plan.get("scenes") if isinstance(scene_plan, dict) else None
+        if not isinstance(planned, list):
+            raise SceneAssetError("Scene plan has no scene list")
+        planned_by_id = {str(item.get("scene_id")): item for item in planned if isinstance(item, dict)}
+        storyboard_ids = {str(item.get("id")) for item in storyboard["scenes"] if isinstance(item, dict)}
+        if not storyboard_ids.issubset(set(planned_by_id)):
+            raise SceneAssetError("Scene plan does not cover every storyboard scene")
+        for story in storyboard["scenes"]:
+            plan_scene = planned_by_id.get(str(story.get("id")))
+            if not isinstance(plan_scene, dict):
+                continue
+            brief = plan_scene.get("asset_brief", {})
+            if isinstance(brief, dict):
+                for source_key, target_key in (("image_prompt", "image_prompt"), ("visual_direction", "visual_direction"), ("required", "asset_required"), ("image_path", "image_path")):
+                    value = brief.get(source_key)
+                    if value not in (None, ""):
+                        story[target_key] = value
     premium = style_id == PREMIUM_STYLE_ID or _uses_premium_quality_profile(project)
     if premium:
         width, height = PREMIUM_MINIMUM_WIDTH, PREMIUM_MINIMUM_HEIGHT
@@ -165,6 +189,8 @@ def build_scene_assets(project_dir: Path, *, generate_missing: bool, scene_ids: 
     if not isinstance(plan.get("assets"), list):
         plan["assets"] = []
     plan.setdefault("blueprint", "video-blueprint.json")
+    if scene_plan is not None:
+        plan["scene_plan_sha256"] = hashlib.sha256(scene_plan_path.read_bytes()).hexdigest()
     for scene in eligible:
         scene_id = str(scene["id"])
         if scene.get("image_path") and not force:
@@ -193,6 +219,14 @@ def build_scene_assets(project_dir: Path, *, generate_missing: bool, scene_ids: 
                 target.unlink(missing_ok=True)
                 raise
         record = {"scene_id": scene_id, "path": str(target.relative_to(project)), "prompt": full_prompt, "model": generated.get("profile"), "width": actual_width, "height": actual_height, "bytes": target.stat().st_size, "sha256": _digest(target), "elapsed_ms": elapsed, "runtime": "connected-image-endpoint"}
+        for key in ("seed", "resolved_seed"):
+            if isinstance(generated.get(key), int):
+                record[key] = generated[key]
+        execution = generated.get("execution")
+        if isinstance(execution, dict):
+            record["generation_execution"] = {
+                key: execution[key] for key in ("elapsed_ms", "backend", "gpu", "resource_policy") if key in execution
+            }
         plan["assets"] = [item for item in plan["assets"] if item.get("scene_id") != scene_id]
         plan["assets"].append(record)
         plan["review_status"] = "needs_review"
@@ -202,7 +236,7 @@ def build_scene_assets(project_dir: Path, *, generate_missing: bool, scene_ids: 
         _write_json(plan_path, plan)
     all_assets = [item for item in plan["assets"] if item.get("path") and (project / item["path"]).is_file()]
     review = _write_review(project, storyboard, all_assets)
-    return {"status": "succeeded", "skill": "scene-assets", "project_dir": str(project), "generated": len(results), "assets": results, "plan": str(plan_path), "review": str(review), "recompose": f"atom skill scene-compose --storyboard {story_path} --output-dir {project}"}
+    return {"status": "succeeded", "skill": "scene-assets", "project_dir": str(project), "generated": len(results), "assets": results, "scene_plan_sha256": plan.get("scene_plan_sha256"), "plan": str(plan_path), "review": str(review), "recompose": f"atom skill scene-compose --storyboard {story_path} --output-dir {project}"}
 
 
 def mark_scene_assets_reviewed(project_dir: Path) -> dict[str, Any]:

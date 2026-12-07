@@ -1,0 +1,6 @@
+id: sequence.preview
+version: 1.0.0
+description: Render and package a low-quality sequence review with timing and continuity evidence.
+implementation:
+  type: hybrid
+  entrypoint: SKILL.md

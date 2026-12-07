@@ -1,9 +1,17 @@
 {
   "id": "editorial",
-  "version": "1.0.0",
-  "description": "Editorial scenes with image-led openings, varied story layouts, and a clear close.",
+  "version": "1.1.0",
+  "description": "A director-led editorial system with source-backed story beats, consistent typography, image-led bookends, and a clear conclusion.",
   "pattern": "hook-story-cta",
   "effects_recipe": "premium-v2",
+  "editorial_system": {
+    "narrative_roles": ["opening", "evidence", "explanation", "implication", "conclusion"],
+    "bookends": {"opening_layout": "hero-image", "closing_layout": "closing-frame", "both_image_led": true},
+    "typography": {"headline_scale": "type_scale.title", "hook_scale": "type_scale.hook", "body_scale": "type_scale.body", "eyebrow_scale": "type_scale.label", "metric_scale": "type_scale.numeric", "max_headline_lines": 3, "one_headline_per_scene": true},
+    "layout": {"safe_area_source": "format-profile", "headline_max_width_percent": 84, "max_supporting_lines": 3, "no_description_or_prompt_text_on_screen": true},
+    "imagery": {"minimum_distinct_story_scenes": 3, "avoid_repeated_scene_image": true, "image_is_evidence_or_context": true},
+    "continuity": {"persistent_motifs_max": 2, "transition_changes_require_story_reason": true}
+  },
   "imagery": {"mode": "documentary-editorial", "prompt_rules": ["one clear photographic subject", "motivated light", "photograph only, no typography or infographic", "no words, letters, labels, screens, logos, or watermarks", "no split panels or before-and-after comparisons", "leave clean negative space for scene typography"]},
   "graphics": {"style": "editorial", "panel_radius": 20, "line_weight": 5, "chart_labels": "direct"},
   "motion": {"image_modes": ["slow-push", "slow-pull", "horizontal-drift"], "default_image_motion": "slow-push", "max_scale_change": 0.08},

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import importlib.util
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -74,14 +75,16 @@ class DefinitionValidationTests(unittest.TestCase):
 
     def test_newsletter_to_video_is_one_profile_driven_production_line(self) -> None:
         line = VALIDATOR.parse_yaml((ROOT / "factories/media/lines/newsletter-to-video.yaml").read_text(encoding="utf-8"))
-        self.assertEqual(line["version"], "3.3.0")
+        self.assertEqual(line["version"], "4.1.0")
         self.assertEqual(line["target_duration_seconds"], 35)
         self.assertEqual(line["inputs"], ["newsletter", "brand-profile", "composition-profile", "format-profile", "quality-profile"])
         self.assertEqual(line["outputs"], ["video", "thumbnail", "subtitles", "video-package"])
         self.assertEqual(line["stages"], [
-            "profile.resolve", "content.extract", "video.blueprint.design", "voice.generate", "assets.produce", "assets.review",
-            "timeline.compose", "motion.design", "quality.evaluate", "video.render", "motion.evaluate", "audio.mix", "audio.evaluate",
-            "thumbnail.generate", "subtitles.generate", "captions.verify", "video.validate", "video.review", "deliverables.package", "release.approve",
+            "profile.resolve", "content.extract", "video.blueprint.design", "scene.plan", "voice.generate",
+            "assets.produce", "assets.review", "scene.component.build", "scene.preview", "scene.review",
+            "timeline.compose", "motion.design", "quality.evaluate", "sequence.preview", "sequence.review",
+            "video.render", "motion.evaluate", "audio.mix", "audio.evaluate", "thumbnail.generate",
+            "subtitles.generate", "captions.verify", "video.validate", "video.review", "deliverables.package", "release.approve",
         ])
 
     def test_every_media_stage_definition_belongs_to_the_active_media_line(self) -> None:
@@ -101,7 +104,9 @@ class DefinitionValidationTests(unittest.TestCase):
         temporary_directory, repository = self.copy_repository()
         self.addCleanup(temporary_directory.cleanup)
         path = repository / "factories/media/stages/content.extract.yaml"
-        path.write_text(path.read_text(encoding="utf-8").replace("objective: Extract a structured brief from a newsletter.\n", ""), encoding="utf-8")
+        source = path.read_text(encoding="utf-8")
+        source = re.sub(r"^objective:.*\n", "", source, count=1, flags=re.MULTILINE)
+        path.write_text(source, encoding="utf-8")
         self.assertTrue(any("missing required field 'objective'" in error for error in VALIDATOR.validate(repository)))
 
     def test_validator_rejects_a_missing_skill_entrypoint(self) -> None:

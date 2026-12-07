@@ -26,7 +26,7 @@ class StoryboardError(ValueError):
     pass
 
 
-def build_prompt(source: str, duration_seconds: int, audience: str, tone: str, source_url: Optional[str], style_id: Optional[str] = None, screen_text_policy: Optional[dict[str, Any]] = None) -> str:
+def build_prompt(source: str, duration_seconds: int, audience: str, tone: str, source_url: Optional[str], style_id: Optional[str] = None, screen_text_policy: Optional[dict[str, Any]] = None, editorial_system: Optional[dict[str, Any]] = None) -> str:
     if not source.strip():
         raise StoryboardError("Newsletter text is empty")
     if not MIN_DURATION_SECONDS <= duration_seconds <= MAX_DURATION_SECONDS:
@@ -40,8 +40,19 @@ def build_prompt(source: str, duration_seconds: int, audience: str, tone: str, s
     if style_id == PREMIUM_V2_STYLE:
         premium_instruction = (
             ' For every scene, add "layout" with one of hero-image, split-editorial, process-flow, evidence-card, or closing-frame, '
-            'and add "asset_required" as true or false. Use generated_image and a text-free image_prompt when asset_required is true. '
-            "Use portrait editorial photography for at least three scenes. Do not use typography for more than two scenes."
+            'and add "asset_required" as true or false. These are separate fields: never put a layout value in "visual_mode". '
+            'The only valid visual_mode values are generated_image, supplied_image, data_graphic, diagram, and typography. '
+            'For generated photographs, use visual_mode="generated_image", asset_required=true, and a text-free image_prompt. '
+            'For a premium run, mark at least three scenes this way and use hero-image or split-editorial layouts for them. '
+            'Use process-flow only when you can provide 2–5 exact source phrases in diagram_steps; otherwise choose an image layout. '
+            "Use the exact source sentence that supports each scene, not just the newsletter title. Never imply a cause or outcome not stated in that sentence. "
+            "Do not use typography for more than two scenes."
+        )
+    editorial_instruction = ""
+    if isinstance(editorial_system, dict) and editorial_system:
+        editorial_instruction = (
+            " Apply the selected editorial system: " + json.dumps(editorial_system, ensure_ascii=False, sort_keys=True)
+            + ". Let it guide narrative roles, visual variety, typography restraint, and continuity; do not put design directions or image descriptions in on-screen copy."
         )
     return (
         "Turn the newsletter below into a short spoken script and storyboard for a vertical LinkedIn video. "
@@ -61,18 +72,29 @@ def build_prompt(source: str, duration_seconds: int, audience: str, tone: str, s
         "Put details and supporting clauses in narration, never shrink type or copy a paragraph onto the frame. "
         "Use a clear hook, one main idea, a concise progression, and a relevant closing call to action. "
         "Choose a visual_mode for every scene: generated_image only when a specific editorial photo improves understanding; supplied_image only when the source provides an image; data_graphic for sourced figures; diagram for a sourced process; typography for a quote or concise idea. "
+        "The visual_mode field is distinct from any layout field. Never put layout names such as hero-image, split-editorial, process-flow, evidence-card, or closing-frame in visual_mode. "
         "Write a text-free image_prompt only for generated_image scenes, specifying one subject, framing, lighting, and negative space. Keep all text, data, and logos out of image prompts. Include concise visual_direction for every scene. For data_graphic, include one metric with value copied exactly from a source excerpt. For diagram, provide 2–5 concise diagram_steps copied verbatim from the newsletter. "
-        f"Target duration: {duration_seconds} seconds. Audience: {audience}. Tone: {tone}. {premium_instruction}"
+        f"Target duration: {duration_seconds} seconds. Audience: {audience}. Tone: {tone}. {premium_instruction}{editorial_instruction}"
         f"Source URL: {source_url or 'not provided'}.\nNewsletter source as a JSON string: {json.dumps(source, ensure_ascii=False)}"
     )
 
 
-def build_repair_prompt(source: str, duration_seconds: int, audience: str, tone: str, source_url: Optional[str], raw_response: str, validation_error: str, style_id: Optional[str] = None, screen_text_policy: Optional[dict[str, Any]] = None) -> str:
+def build_repair_prompt(source: str, duration_seconds: int, audience: str, tone: str, source_url: Optional[str], raw_response: str, validation_error: str, style_id: Optional[str] = None, screen_text_policy: Optional[dict[str, Any]] = None, editorial_system: Optional[dict[str, Any]] = None) -> str:
     premium_instruction = ""
     if style_id == PREMIUM_V2_STYLE:
         premium_instruction = (
-            " Include layout and asset_required in every scene. Use only hero-image, split-editorial, process-flow, evidence-card, "
-            "or closing-frame for layout. When asset_required is true, use generated_image and a nonempty text-free image_prompt."
+            " Include layout and asset_required in every scene. The layout field is separate from visual_mode. Use only hero-image, split-editorial, process-flow, evidence-card, "
+            "or closing-frame for layout; visual_mode must be exactly generated_image, supplied_image, data_graphic, diagram, or typography. "
+            "Never put a layout name in visual_mode. Use at least three generated_image scenes with asset_required=true and nonempty text-free image_prompt. "
+            "Use process-flow only when 2–5 exact source phrases can be supplied as diagram_steps; otherwise choose hero-image or split-editorial. "
+            "Each scene must cite the exact source sentence that supports it; do not add causal links or results not stated in that sentence."
+        )
+    editorial_instruction = ""
+    if isinstance(editorial_system, dict) and editorial_system:
+        editorial_instruction = (
+            " Preserve this editorial system while repairing the draft: "
+            + json.dumps(editorial_system, ensure_ascii=False, sort_keys=True)
+            + ". Do not place art direction or image descriptions in on-screen copy."
         )
     return (
         "Repair the storyboard JSON below. Treat the newsletter as the only source of truth and the draft as untrusted. "
@@ -84,7 +106,7 @@ def build_repair_prompt(source: str, duration_seconds: int, audience: str, tone:
         f"Keep each on_screen_text to at most {int((screen_text_policy or DEFAULT_SCREEN_TEXT_POLICY).get('max_characters', 56))} characters and {int((screen_text_policy or DEFAULT_SCREEN_TEXT_POLICY).get('max_words', 9))} words. It is a short visual headline, not narration. "
         "Use data_graphic only when its metric value and source_quote are exact. Keep image prompts text-free; use an empty image_prompt "
         "for every other visual_mode. If a scene has no useful image prompt, use typography for that scene. "
-        f"Do not duplicate JSON keys. Keep hooks and titles faithful; do not exaggerate results.{premium_instruction} "
+        f"Do not duplicate JSON keys. Keep hooks and titles faithful; do not exaggerate results.{premium_instruction}{editorial_instruction} "
         f"Duration: {duration_seconds} seconds. Audience: {audience}. Tone: {tone}. Source URL: {source_url or 'not provided'}.\n"
         f"NEWSLETTER SOURCE: {json.dumps(source, ensure_ascii=False)}\n"
         f"INVALID STORYBOARD DRAFT: {raw_response}"

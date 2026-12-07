@@ -1,0 +1,27 @@
+id: scene.plan
+version: 1.0.0
+objective: Convert the director treatment into source-backed scenes using approved reusable media blocks.
+inputs:
+  - video-blueprint
+  - content-brief
+  - resolved-media-profile
+outputs:
+  - scene-plan
+execution:
+  mode: deterministic
+skills:
+  - scene.plan
+depends_on:
+  - video.blueprint.design
+acceptance:
+  - scene-identifiers-unique
+  - durations-match-line-target
+  - block-identifiers-resolve
+  - gpu-requirements-explicit
+  - newsletter-hash-matches-extraction
+  - director-opens-and-concludes-story
+  - narration-fits-target-duration
+  - factual-scenes-cite-source-evidence
+  - headlines-fit-format-limits
+  - premium-image-and-layout-thresholds-pass
+  - resolved-style-tokens-present

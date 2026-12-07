@@ -377,7 +377,7 @@ def apply_recipe(project: dict[str, Any], recipe: str) -> dict[str, Any]:
                     if not isinstance(steps, list) or not 2 <= len(steps) <= 5 or any(not isinstance(step, str) or not step.strip() for step in steps):
                         raise MediaEffectsError(f"Scene {scene.get('id')} uses process-flow without 2 to 5 nonempty diagram_steps")
                     scene["layout"] = "process-flow"
-                elif requested_layout in {"split-editorial", "evidence-card"}:
+                elif requested_layout in {"hero-image", "closing-frame", "split-editorial", "evidence-card"}:
                     scene["layout"] = requested_layout
                     if requested_layout == "evidence-card" and not scene.get("source_quotes"):
                         raise MediaEffectsError(f"Scene {scene.get('id')} uses evidence-card without a source quote")

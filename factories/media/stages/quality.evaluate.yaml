@@ -1,6 +1,6 @@
 id: quality.evaluate
 version: 1.0.0
-objective: Evaluate the timeline against the selected quality profile before rendering.
+objective: Run deterministic premium-policy checks before spending time on a full-sequence preview or master render.
 inputs:
   - video-blueprint
   - approved-asset-set
@@ -17,3 +17,7 @@ depends_on:
   - motion.design
 acceptance:
   - quality-policy-evaluated
+  - image-coverage-passes
+  - layout-variety-passes
+  - typography-budget-passes
+  - source-backed-visuals-pass

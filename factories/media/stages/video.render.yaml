@@ -4,6 +4,7 @@ objective: Render a quality-approved production timeline into a publishable vide
 inputs:
   - timeline
   - quality-report
+  - sequence-review-report
   - resolved-media-profile
 outputs:
   - rendered-video
@@ -12,6 +13,7 @@ execution:
 skills:
   - video.render
 depends_on:
+  - sequence.review
   - quality.evaluate
 acceptance:
   - media-integrity

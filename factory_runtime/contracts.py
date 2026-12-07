@@ -13,6 +13,8 @@ RunStatus = Literal[
     "requested",
     "running",
     "awaiting_asset_approval",
+    "awaiting_scene_review",
+    "awaiting_sequence_review",
     "awaiting_release_approval",
     "done",
     "failed",

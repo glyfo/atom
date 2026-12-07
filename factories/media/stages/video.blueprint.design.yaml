@@ -1,12 +1,13 @@
 id: video.blueprint.design
 version: 1.0.0
-objective: Create the narrative and video blueprint for a newsletter using resolved brand and media inputs.
+objective: Direct the newsletter story into a coherent audiovisual treatment and blueprint.
 inputs:
   - content-brief
   - resolved-media-profile
 outputs:
   - narrative
   - video-blueprint
+  - directorial-treatment
 execution:
   mode: adaptive
 skills:
@@ -21,3 +22,4 @@ acceptance:
   - source-coverage
   - brand-consistency
   - scene-completeness
+  - opening-middle-conclusion

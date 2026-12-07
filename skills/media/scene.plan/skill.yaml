@@ -1,0 +1,6 @@
+id: scene.plan
+version: 1.0.0
+description: Turn a directorial treatment into a source-grounded, timed scene plan using reusable Atom media blocks.
+implementation:
+  type: hybrid
+  entrypoint: SKILL.md

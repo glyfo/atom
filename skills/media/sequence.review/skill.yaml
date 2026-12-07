@@ -1,0 +1,6 @@
+id: sequence.review
+version: 1.0.0
+description: Review the narrative sequence, pacing, continuity, source coverage, and narration alignment before master rendering.
+implementation:
+  type: hybrid
+  entrypoint: SKILL.md

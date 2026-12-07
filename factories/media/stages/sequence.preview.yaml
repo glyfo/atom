@@ -1,0 +1,21 @@
+id: sequence.preview
+version: 1.0.0
+objective: Render a low-quality full-sequence preview on the remote GPU before the final master.
+inputs:
+  - timeline
+  - motion-plan
+  - voice-audio
+  - scene-review-report
+outputs:
+  - sequence-preview
+execution:
+  mode: deterministic
+skills:
+  - sequence.preview
+depends_on:
+  - motion.design
+  - scene.review
+acceptance:
+  - target-duration-matches
+  - audio-and-scene-timing-recorded
+  - remote-render-manifest-recorded

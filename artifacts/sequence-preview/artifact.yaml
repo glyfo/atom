@@ -1,0 +1,9 @@
+id: sequence-preview
+version: 1.0.0
+description: Low-quality full-sequence review video, timing manifest, and review template.
+format: directory
+contract:
+  required_fields:
+    - manifest.json
+    - sequence-preview.mp4
+    - review-template.json

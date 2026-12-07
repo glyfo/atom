@@ -262,6 +262,7 @@ def resolve_media_profile(
         "type_scale": type_scale,
         "imagery": resolved["imagery"],
         "graphics": composition.get("graphics", {"style": "editorial", "panel_radius": 20, "line_weight": 5, "chart_labels": "direct"}),
+        "editorial_system": composition.get("editorial_system", {}),
         "motion": composition.get("motion", {"image_modes": ["slow-push", "slow-pull"], "default_image_motion": "slow-push", "max_scale_change": 0.08}),
         "transitions": composition.get("transitions", {"allowed": ["cut", "dissolve", "wipe"], "default": "dissolve", "wipe_seconds": 0.4}),
         "captions": {"font": "sans", "size": type_scale["caption"], "max_lines": 2, "position": "lower-safe-area"},

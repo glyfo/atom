@@ -13,6 +13,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 from media_style import StyleError, load_style_profile
+from media_blocks import CATALOG_PATH, resolve_line_blocks, resolve_scene_blocks
 
 PATTERNS = ("hook-story-cta", "insight-breakdown-cta")
 SCHEMA = "atom.media-scene/v1"
@@ -62,15 +63,11 @@ def _make_scenes(storyboard: dict[str, Any], pattern: str, project_dir: Path) ->
     remaining = max(1.0, target - lead_seconds - cta_seconds)
     weights = [max(1, _word_count(item["narration"])) for item in content]
     total_weight = sum(weights)
-    scenes = [{
-        "id": "hook", "kind": "hook", "duration_seconds": lead_seconds,
-        "headline": storyboard["hook"], "body": storyboard["title"], "image": None,
-    }]
     assets: list[dict[str, Any]] = []
+    image_uris: dict[str, str] = {}
     total_asset_bytes = 0
-    for index, (item, weight) in enumerate(zip(content, weights), 1):
+    for item in content:
         image_rel = item.get("image_path")
-        image_uri = None
         if image_rel:
             image = _safe_asset(project_dir, str(image_rel))
             total_asset_bytes += image.stat().st_size
@@ -82,21 +79,35 @@ def _make_scenes(storyboard: dict[str, Any], pattern: str, project_dir: Path) ->
             if image.resolve() != asset_target.resolve():
                 shutil.copy2(image, asset_target)
             mime = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp"}[image.suffix.lower()]
-            import base64
-            image_uri = f"data:{mime};base64,{base64.b64encode(asset_target.read_bytes()).decode('ascii')}"
+            image_uris[str(item["id"])] = f"data:{mime};base64,{base64.b64encode(asset_target.read_bytes()).decode('ascii')}"
             assets.append({"path": str(asset_target.relative_to(project_dir)), "source_path": str(image_rel), "bytes": asset_target.stat().st_size, "sha256": digest})
+
+    # Use approved storyboard stills for the bookends. This keeps the opening
+    # and close image-led without adding untracked generation outside the Line.
+    first_image = next(iter(image_uris.values()), None)
+    last_image = next(reversed(image_uris.values()), None) if image_uris else None
+    scenes = [{
+        "id": "hook", "kind": "hook", "duration_seconds": lead_seconds,
+        "headline": storyboard["hook"], "body": "", "image": first_image,
+    }]
+    scenes[0]["design_blocks"] = resolve_scene_blocks(scenes[0], "hook", has_image=bool(first_image))
+    for index, (item, weight) in enumerate(zip(content, weights), 1):
         scenes.append({
             "id": str(item["id"]), "kind": "content", "duration_seconds": remaining * weight / total_weight,
             "headline": item.get("on_screen_text") or item["narration"],
-            "body": item.get("visual_direction", ""), "visual_mode": item.get("visual_mode", "typography"),
-            "image_prompt": item.get("image_prompt", ""), "diagram_steps": item.get("diagram_steps", []), "image": image_uri,
+            # visual_direction and image_prompt guide asset production. They
+            # are not editorial copy and must never appear on the rendered frame.
+            "body": str(item.get("screen_support", "")).strip(), "visual_mode": item.get("visual_mode", "typography"),
+            "image_prompt": item.get("image_prompt", ""), "diagram_steps": item.get("diagram_steps", []), "image": image_uris.get(str(item["id"])),
         "layout": item.get("layout"), "asset_required": item.get("asset_required", False),
             "source_quotes": item.get("source_quotes", []), "metric": item.get("metric"), "pattern": pattern,
         })
+        scenes[-1]["design_blocks"] = resolve_scene_blocks(scenes[-1], "content", has_image=bool(scenes[-1].get("image")))
     scenes.append({
         "id": "cta", "kind": "cta", "duration_seconds": cta_seconds,
-        "headline": storyboard["closing_cta"], "body": storyboard["title"], "image": None,
+        "headline": storyboard["closing_cta"], "body": "", "image": last_image,
     })
+    scenes[-1]["design_blocks"] = resolve_scene_blocks(scenes[-1], "cta", has_image=bool(last_image))
     return scenes, assets
 
 
@@ -124,12 +135,12 @@ const textLines=(value,maxWidth,font,maxLines=3)=>{ctx.font=font;const rows=[];l
 const imageFilter=style=>style==='mono'?'grayscale(1) contrast(1.08)':style==='warm'?'sepia(.28) saturate(1.2)':style==='cool'?'hue-rotate(12deg) saturate(.9)':'contrast(1.08) saturate(1.12)';
 const drawPremiumLines=(value,x,y,width,size,color,maxLines=4,lineHeight=1.08)=>{const rows=textLines(value,width,'700 '+size+'px "'+FONT_SANS+'",sans-serif',maxLines);ctx.font='700 '+size+'px "'+FONT_SANS+'",sans-serif';ctx.fillStyle=color;rows.forEach((row,rowIndex)=>ctx.fillText(row,x,y+rowIndex*size*lineHeight,width));return rows.length*size*lineHeight};
 const drawPremiumLayout=(scene,layout,progress,eased,theme,W,H,pad,maxWidth,filter,motion)=>{const image=images[scene.id],motionLimit=project.style_profile?.motion?.max_scale_change||.08,zoom=motion?.mode==='slow-pull'?1+motionLimit*(1-progress):1+motionLimit*progress,drift=motion?.mode==='horizontal-drift'?(progress-.5)*.16*(motion?.direction==='left'?-1:1):0,headline=scene.headline||'',quote=(scene.source_quotes||[])[0]||headline;const drawImage=(x,y,w,h)=>{if(!image)return false;ctx.save();ctx.beginPath();ctx.rect(x,y,w,h);ctx.clip();ctx.filter=filter;cover(image,x,y,w,h,zoom,drift);ctx.filter='none';ctx.restore();return true};
- if(layout==='hero-image'){if(drawImage(0,0,W,H)){const shade=ctx.createLinearGradient(0,H*.35,0,H);shade.addColorStop(0,'rgba(16,19,30,0)');shade.addColorStop(1,'rgba(16,19,30,.94)');ctx.fillStyle=shade;ctx.fillRect(0,0,W,H)}else{ctx.fillStyle=theme.panel;ctx.fillRect(0,0,W,H)}ctx.fillStyle=theme.accent;ctx.fillRect(pad,H-690,104,10);drawPremiumLines(headline,pad,H-560,maxWidth,96,theme.foreground,4);fitText(scene.body||project.title,pad,H-160,maxWidth,TYPE_SCALE.body,500,theme.muted);return}
- if(layout==='split-editorial'){ctx.fillStyle=theme.panel;ctx.fillRect(0,0,W,H);const imageWidth=Math.round(W*.54);drawImage(W-imageWidth,0,imageWidth,H);const shade=ctx.createLinearGradient(W-imageWidth,0,W,0);shade.addColorStop(0,theme.panel);shade.addColorStop(1,'rgba(16,19,30,0)');ctx.fillStyle=shade;ctx.fillRect(W-imageWidth,0,imageWidth,H);ctx.fillStyle=theme.secondary||theme.accent;ctx.fillRect(pad,260,12,280);drawPremiumLines(headline,pad,650,Math.min(570,maxWidth),82,theme.foreground,5);fitText(scene.body||project.title,pad,1320,Math.min(560,maxWidth),TYPE_SCALE.body,500,theme.muted);return}
+ if(layout==='hero-image'){if(drawImage(0,0,W,H)){const shade=ctx.createLinearGradient(0,H*.35,0,H);shade.addColorStop(0,'rgba(16,19,30,0)');shade.addColorStop(1,'rgba(16,19,30,.94)');ctx.fillStyle=shade;ctx.fillRect(0,0,W,H)}else{ctx.fillStyle=theme.panel;ctx.fillRect(0,0,W,H)}ctx.fillStyle=theme.accent;ctx.fillRect(pad,H-690,104,10);drawPremiumLines(headline,pad,H-560,maxWidth,96,theme.foreground,4);if(scene.body)fitText(scene.body,pad,H-160,maxWidth,TYPE_SCALE.body,500,theme.muted);return}
+ if(layout==='split-editorial'){ctx.fillStyle=theme.panel;ctx.fillRect(0,0,W,H);const imageWidth=Math.round(W*.54);drawImage(W-imageWidth,0,imageWidth,H);const shade=ctx.createLinearGradient(W-imageWidth,0,W,0);shade.addColorStop(0,theme.panel);shade.addColorStop(1,'rgba(16,19,30,0)');ctx.fillStyle=shade;ctx.fillRect(W-imageWidth,0,imageWidth,H);ctx.fillStyle=theme.secondary||theme.accent;ctx.fillRect(pad,260,12,280);drawPremiumLines(headline,pad,650,Math.min(570,maxWidth),82,theme.foreground,5);if(scene.body)fitText(scene.body,pad,1320,Math.min(560,maxWidth),TYPE_SCALE.body,500,theme.muted);return}
  if(layout==='metric-highlight'){ctx.fillStyle=theme.background;ctx.fillRect(0,0,W,H);ctx.fillStyle=theme.panel;rounded(pad,420,maxWidth,900,32);ctx.fillStyle=theme.accent;ctx.fillRect(pad+56,500,100,10);const metric=scene.metric||{};ctx.textAlign='center';ctx.fillStyle=theme.foreground;ctx.font='700 '+(project.type_scale?.numeric||168)+'px "'+FONT_MONO+'",sans-serif';fitText(metric.value||'—',W/2,900,maxWidth-120,project.type_scale?.numeric||168,700,theme.foreground,'center',FONT_MONO);ctx.font='600 '+TYPE_SCALE.title+'px "'+FONT_SANS+'",sans-serif';fitText(metric.label||headline,W/2,1080,maxWidth-120,TYPE_SCALE.title,600,theme.foreground,'center');ctx.textAlign='left';fitText(metric.source_quote||'SOURCE',pad+56,1260,maxWidth-112,TYPE_SCALE.detail,600,theme.muted);return}
  if(layout==='process-flow'){ctx.fillStyle=theme.background;ctx.fillRect(0,0,W,H);drawPremiumLines(headline,pad,320,maxWidth,70,theme.foreground,3);const steps=Array.isArray(scene.diagram_steps)?scene.diagram_steps:[],nodeW=maxWidth,stepH=170,startY=680;if(steps.length<2||steps.length>5){fitText('Diagram needs 2–5 defined steps',pad,startY,maxWidth,TYPE_SCALE.body,600,theme.muted);return}steps.forEach((step,i)=>{const shown=Math.max(0,Math.min(1,(progress*steps.length-i)*1.7));const y=startY+i*(stepH+54);ctx.globalAlpha=.2+.8*shown;ctx.fillStyle=i===steps.length-1?(theme.highlight||theme.accent):theme.panel;rounded(pad,y,nodeW,stepH,22);ctx.fillStyle=i===steps.length-1?theme.background:theme.foreground;fitText(step,pad+42,y+103,nodeW-84,TYPE_SCALE.body,700,ctx.fillStyle);if(i<steps.length-1){ctx.strokeStyle=theme.secondary||theme.accent;ctx.lineWidth=6;ctx.beginPath();ctx.moveTo(W/2,y+stepH+12);ctx.lineTo(W/2,y+stepH+42);ctx.stroke()}});ctx.globalAlpha=1;return}
  if(layout==='evidence-card'){drawImage(0,0,W,H);ctx.fillStyle='rgba(16,19,30,.84)';ctx.fillRect(0,0,W,H);ctx.fillStyle=theme.accent;ctx.fillRect(pad,300,12,630);ctx.font='600 46px "'+FONT_SANS+'",sans-serif';ctx.fillStyle=theme.foreground;const rows=textLines(quote,maxWidth-100,ctx.font,7);rows.forEach((row,i)=>ctx.fillText(row,pad+56,410+i*62,maxWidth-100));fitText('SOURCE',pad+56,1100,maxWidth-100,TYPE_SCALE.detail,700,theme.accent);drawPremiumLines(headline,pad,1420,maxWidth,62,theme.foreground,3);return}
- if(layout==='closing-frame'){ctx.fillStyle=theme.panel;ctx.fillRect(0,0,W,H);drawImage(0,0,W,H*.48);ctx.fillStyle='rgba(16,19,30,.42)';ctx.fillRect(0,0,W,H*.48);ctx.fillStyle=theme.highlight||theme.accent;ctx.fillRect(pad,H*.58,120,10);drawPremiumLines(headline,pad,H*.67,maxWidth,74,theme.foreground,4);fitText(scene.body||project.title,pad,H-180,maxWidth,TYPE_SCALE.body,500,theme.muted);return}
+ if(layout==='closing-frame'){ctx.fillStyle=theme.panel;ctx.fillRect(0,0,W,H);drawImage(0,0,W,H*.48);ctx.fillStyle='rgba(16,19,30,.42)';ctx.fillRect(0,0,W,H*.48);ctx.fillStyle=theme.highlight||theme.accent;ctx.fillRect(pad,H*.58,120,10);drawPremiumLines(headline,pad,H*.67,maxWidth,74,theme.foreground,4);if(scene.body)fitText(scene.body,pad,H-180,maxWidth,TYPE_SCALE.body,500,theme.muted);return}
  ctx.fillStyle=theme.panel;ctx.fillRect(0,0,W,H);drawPremiumLines(headline,pad,720,maxWidth,74,theme.foreground,4);
 };
 window.atomDrawFrame=function(seconds){
@@ -148,7 +159,7 @@ window.atomDrawFrame=function(seconds){
  const titleAlpha=type?(type.entrance==='fade'?eased:1):Math.min(1,eased*1.4);ctx.save();ctx.globalAlpha=titleAlpha;ctx.translate(pad,y+offset);ctx.scale(scale,scale);let lineY=0;for(const line of lines.slice(0,7)){const width=Math.min(maxWidth,ctx.measureText(line).width);if(emphasis==='highlight'){ctx.globalAlpha=titleAlpha*.22;ctx.fillStyle=theme.accent;ctx.fillRect(0,lineY-fontSize*.78,width+18,fontSize*.92);ctx.globalAlpha=titleAlpha;ctx.fillStyle=theme.foreground}ctx.fillText(line,0,lineY,maxWidth);if(emphasis==='underline'){ctx.fillStyle=theme.accent;ctx.fillRect(0,lineY+8,Math.min(width,Math.max(28,width*eased)),5);ctx.fillStyle=theme.foreground}lineY+=fontSize*1.15;y+=fontSize*1.15}ctx.restore();ctx.globalAlpha=1;
  if(scene.body&&scene.kind!=='content'){ctx.font='400 '+TYPE_SCALE.body+'px Inter,sans-serif';ctx.fillStyle=theme.muted;ctx.fillText(scene.body,pad,y+34,maxWidth)}
  const boxY=Math.max(760,Math.min(900,y+110)),hasCaptions=effects.some(effect=>effect.type==='kinetic-captions'),hasLowerThird=effects.some(effect=>effect.type==='lower-third'),safeBottom=project.safe_area?.bottom||160,captionY=H-safeBottom-96,lowerY=captionY-(hasCaptions?96:0)-82,availableBottom=Math.min(H-safeBottom-80,hasCaptions?captionY-20:H-safeBottom-80,hasLowerThird?lowerY-24:H-safeBottom-80),boxH=Math.max(300,Math.min(H-1160,availableBottom-boxY)),layers=layerImages[scene.id],parallax=effects.find(e=>e.type==='image-parallax'),motion=effects.find(e=>e.type==='image-motion'),treatment=effects.find(e=>e.type==='image-treatment'),filter=treatment?imageFilter(treatment.style):'none',motionLimit=project.style_profile?.motion?.max_scale_change||.05,motionMode=motion?.mode||project.style_profile?.motion?.default_image_motion||'static',motionDirection=motion?.direction||'right',zoom=motionMode==='slow-push'?1+motionLimit*progress:motionMode==='slow-pull'?1+motionLimit*(1-progress):1,drift=motionMode==='horizontal-drift'?(progress-.5)*.18*(motionDirection==='left'?-1:1):0;if(layers&&parallax){const parallaxZoom=1+Math.min(motionLimit,parallax.intensity),parallaxDrift=(progress-.5)*Math.min(.18,parallax.intensity*2)*(parallax.direction==='left'?-1:1);ctx.save();ctx.globalAlpha=Math.min(1,eased*1.5);ctx.beginPath();ctx.roundRect(pad,boxY,maxWidth,boxH,22);ctx.clip();ctx.filter=filter;cover(layers.background,pad,boxY,maxWidth,boxH,parallaxZoom,parallaxDrift);cover(layers.foreground,pad,boxY,maxWidth,boxH,parallaxZoom,parallaxDrift*1.25);ctx.filter='none';ctx.restore()}else if(images[scene.id]){const image=images[scene.id];ctx.save();ctx.globalAlpha=Math.min(1,eased*1.5);ctx.beginPath();ctx.roundRect(pad,boxY,maxWidth,boxH,22);ctx.clip();ctx.filter=filter;cover(image,pad,boxY,maxWidth,boxH,zoom,drift);ctx.filter='none';ctx.restore()}
- const visualMode=scene.visual_mode||'typography',hasImage=Boolean(images[scene.id]||layers),hasGraphic=effects.some(effect=>['stat-callout','number-counter','bar-chart','line-chart','flow-diagram','quote-card'].includes(effect.type));if(!hasImage&&!hasGraphic){ctx.save();ctx.globalAlpha=eased;ctx.fillStyle=theme.panel;rounded(pad,boxY,maxWidth,boxH,24);if(visualMode==='data_graphic'&&scene.metric){ctx.fillStyle=theme.accent;ctx.font='700 '+(project.type_scale?.numeric||72)+'px "'+FONT_MONO+'",sans-serif';ctx.textAlign='center';ctx.fillText(scene.metric.value,W/2,boxY+boxH*.48,maxWidth-80);ctx.font='600 '+TYPE_SCALE.body+'px Inter,sans-serif';ctx.fillStyle=theme.foreground;ctx.fillText(scene.metric.label,W/2,boxY+boxH*.62,maxWidth-80);ctx.font='400 '+TYPE_SCALE.detail+'px "'+FONT_MONO+'",sans-serif';ctx.fillStyle=theme.muted;ctx.fillText('SOURCE-BACKED FIGURE',W/2,boxY+boxH*.74,maxWidth-80);ctx.textAlign='left'}else if(visualMode==='diagram'&&Array.isArray(scene.diagram_steps)&&scene.diagram_steps.length){const steps=scene.diagram_steps,rows=steps.length,nodeH=Math.min(112,(boxH-48-(rows-1)*18)/rows),startY=boxY+(boxH-(rows*nodeH+(rows-1)*18))/2;steps.forEach((step,i)=>{const nodeY=startY+i*(nodeH+18),nodeX=pad+52,nodeW=maxWidth-104;ctx.fillStyle=i===rows-1?theme.accent:theme.background;rounded(nodeX,nodeY,nodeW,nodeH,16);ctx.fillStyle=i===rows-1?theme.background:theme.foreground;const lines=textLines(step,nodeW-48,'600 '+TYPE_SCALE.label+'px Inter,sans-serif',2);ctx.font='600 '+TYPE_SCALE.label+'px Inter,sans-serif';ctx.textAlign='center';lines.forEach((line,lineIndex)=>ctx.fillText(line,W/2,nodeY+nodeH/2+(lineIndex-(lines.length-1)/2)*38+12,nodeW-48));if(i<rows-1){ctx.strokeStyle=theme.accent;ctx.lineWidth=4;ctx.beginPath();ctx.moveTo(W/2,nodeY+nodeH);ctx.lineTo(W/2,nodeY+nodeH+14);ctx.stroke()}});ctx.textAlign='left'}else{const quote=(scene.source_quotes||[])[0]||scene.headline||scene.visual_direction||'';const lines=textLines(quote,maxWidth-100,'600 '+TYPE_SCALE.body+'px Inter,sans-serif',5),lineHeight=TYPE_SCALE.body*1.3,startY=boxY+(boxH-lines.length*lineHeight)/2;ctx.fillStyle=theme.accent;ctx.fillRect(pad+48,boxY+72,8,boxH-144);ctx.fillStyle=theme.foreground;ctx.font='600 '+TYPE_SCALE.body+'px Inter,sans-serif';lines.forEach((line,i)=>ctx.fillText(line,pad+88,startY+i*lineHeight,maxWidth-160))}ctx.restore()}
+ const visualMode=scene.visual_mode||'typography',hasImage=Boolean(images[scene.id]||layers),hasGraphic=effects.some(effect=>['stat-callout','number-counter','bar-chart','line-chart','flow-diagram','quote-card'].includes(effect.type));if(!hasImage&&!hasGraphic){ctx.save();ctx.globalAlpha=eased;ctx.fillStyle=theme.panel;rounded(pad,boxY,maxWidth,boxH,24);if(visualMode==='data_graphic'&&scene.metric){ctx.fillStyle=theme.accent;ctx.font='700 '+(project.type_scale?.numeric||72)+'px "'+FONT_MONO+'",sans-serif';ctx.textAlign='center';ctx.fillText(scene.metric.value,W/2,boxY+boxH*.48,maxWidth-80);ctx.font='600 '+TYPE_SCALE.body+'px Inter,sans-serif';ctx.fillStyle=theme.foreground;ctx.fillText(scene.metric.label,W/2,boxY+boxH*.62,maxWidth-80);ctx.font='400 '+TYPE_SCALE.detail+'px "'+FONT_MONO+'",sans-serif';ctx.fillStyle=theme.muted;ctx.fillText('SOURCE-BACKED FIGURE',W/2,boxY+boxH*.74,maxWidth-80);ctx.textAlign='left'}else if(visualMode==='diagram'&&Array.isArray(scene.diagram_steps)&&scene.diagram_steps.length){const steps=scene.diagram_steps,rows=steps.length,nodeH=Math.min(112,(boxH-48-(rows-1)*18)/rows),startY=boxY+(boxH-(rows*nodeH+(rows-1)*18))/2;steps.forEach((step,i)=>{const nodeY=startY+i*(nodeH+18),nodeX=pad+52,nodeW=maxWidth-104;ctx.fillStyle=i===rows-1?theme.accent:theme.background;rounded(nodeX,nodeY,nodeW,nodeH,16);ctx.fillStyle=i===rows-1?theme.background:theme.foreground;const lines=textLines(step,nodeW-48,'600 '+TYPE_SCALE.label+'px Inter,sans-serif',2);ctx.font='600 '+TYPE_SCALE.label+'px Inter,sans-serif';ctx.textAlign='center';lines.forEach((line,lineIndex)=>ctx.fillText(line,W/2,nodeY+nodeH/2+(lineIndex-(lines.length-1)/2)*38+12,nodeW-48));if(i<rows-1){ctx.strokeStyle=theme.accent;ctx.lineWidth=4;ctx.beginPath();ctx.moveTo(W/2,nodeY+nodeH);ctx.lineTo(W/2,nodeY+nodeH+14);ctx.stroke()}});ctx.textAlign='left'}else{const quote=(scene.source_quotes||[])[0]||scene.headline||'';const lines=textLines(quote,maxWidth-100,'600 '+TYPE_SCALE.body+'px Inter,sans-serif',5),lineHeight=TYPE_SCALE.body*1.3,startY=boxY+(boxH-lines.length*lineHeight)/2;ctx.fillStyle=theme.accent;ctx.fillRect(pad+48,boxY+72,8,boxH-144);ctx.fillStyle=theme.foreground;ctx.font='600 '+TYPE_SCALE.body+'px Inter,sans-serif';lines.forEach((line,i)=>ctx.fillText(line,pad+88,startY+i*lineHeight,maxWidth-160))}ctx.restore()}
  const callout=effects.find(e=>e.type==='stat-callout');if(callout){const hasImage=Boolean(images[scene.id]||layers),callY=hasImage?boxY+boxH-44:Math.max(y+100,1080);ctx.save();if(hasImage){ctx.fillStyle=theme.panel;rounded(pad+24,boxY+boxH-230,maxWidth-48,198,18)}ctx.globalAlpha=eased;ctx.fillStyle=theme.accent;ctx.font='700 '+(project.type_scale?.numeric||72)+'px "'+FONT_MONO+'",sans-serif';ctx.fillText(callout.value,hasImage?pad+48:pad,hasImage?callY-82:callY,maxWidth-96);fitText(callout.label,hasImage?pad+48:pad,hasImage?callY-42:callY+54,maxWidth-96,TYPE_SCALE.label,600,theme.foreground);if(callout.source)fitText(callout.source,hasImage?pad+48:pad,hasImage?callY-12:callY+88,maxWidth-96,TYPE_SCALE.detail,400,theme.muted,'left',FONT_MONO);ctx.restore()}
  const quote=effects.find(e=>e.type==='quote-card');if(quote){const rows=textLines(quote.quote,maxWidth-112,'600 40px Inter,sans-serif',8),quotePanelH=Math.min(boxH,Math.max(420,260+rows.length*56)),quoteY=boxY+(boxH-quotePanelH)/2,quoteSize=Math.max(TYPE_SCALE.body,Math.min(40,(quotePanelH-230)/Math.max(1,rows.length)/1.24)),quoteLine=quoteSize*1.24;ctx.save();ctx.globalAlpha=.94;ctx.fillStyle=theme.panel;rounded(pad,quoteY,maxWidth,quotePanelH,24);ctx.globalAlpha=1;ctx.fillStyle=theme.accent;ctx.font='700 92px Georgia,serif';ctx.fillText('“',pad+42,quoteY+112);ctx.font='600 '+quoteSize+'px Inter,sans-serif';ctx.fillStyle=theme.foreground;rows.forEach((line,i)=>ctx.fillText(line,pad+52,quoteY+178+i*quoteLine,maxWidth-104));if(quote.attribution)fitText(quote.attribution.toUpperCase(),pad+52,quoteY+quotePanelH-54,maxWidth-104,TYPE_SCALE.detail,700,theme.accent,'left',FONT_MONO);ctx.restore()}
  const counter=effects.find(e=>e.type==='number-counter');if(counter){const fraction=Math.min(1,local/counter.duration_seconds),count=counter.value*(1-Math.pow(1-fraction,3)),formatted=count.toLocaleString('en-US',{minimumFractionDigits:counter.decimals,maximumFractionDigits:counter.decimals}),counterY=boxY+(boxH-360)/2;ctx.save();ctx.fillStyle=theme.panel;rounded(pad+90,counterY,maxWidth-180,360,24);ctx.fillStyle=theme.accent;ctx.fillRect(pad+124,counterY+40,8,260);ctx.textAlign='center';ctx.fillStyle=theme.foreground;ctx.font='700 '+(project.type_scale?.numeric||72)+'px "'+FONT_MONO+'",sans-serif';ctx.fillText(counter.prefix+formatted+counter.suffix,W/2,counterY+192,maxWidth-250);ctx.fillStyle=theme.muted;ctx.font='600 32px Inter,sans-serif';ctx.fillText(counter.label,W/2,counterY+280,maxWidth-250);ctx.textAlign='left';ctx.restore()}
@@ -192,6 +203,9 @@ def compose(storyboard: dict[str, Any], pattern: str, output_dir: Path, *, sourc
     except StyleError as error:
         raise SceneError(str(error)) from error
     output_dir.mkdir(parents=True, exist_ok=True)
+    catalog_target = output_dir / "media-blocks" / "catalog.json"
+    catalog_target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(CATALOG_PATH, catalog_target)
     profile_source = Path(style_profile["profile_path"])
     project_profile_dir = output_dir / "style-profile"
     project_fonts_dir = project_profile_dir / "fonts"
@@ -229,10 +243,11 @@ def compose(storyboard: dict[str, Any], pattern: str, output_dir: Path, *, sourc
         "canvas": {"width": style_profile["canvas"]["width"], "height": style_profile["canvas"]["height"]},
         "fps": style_profile["canvas"]["fps"],
         "title": storyboard["title"],
+        "design_blocks": resolve_line_blocks(),
         "theme": theme,
         "type_scale": style_profile["type_scale"],
         "safe_area": style_profile["safe_area"],
-        "style_profile": {**{key: style_profile[key] for key in ("style_id", "version", "sha256", "font_hashes", "canvas", "safe_area", "palette", "fonts", "type_scale", "screen_text", "imagery", "graphics", "motion", "transitions", "captions", "narration", "quality_policy", "quality_profile", "brand_profile", "composition_profile", "format_profile") if key in style_profile}, "profile_path": str(project_profile_path.relative_to(output_dir))},
+        "style_profile": {**{key: style_profile[key] for key in ("style_id", "version", "sha256", "font_hashes", "canvas", "safe_area", "palette", "fonts", "type_scale", "screen_text", "imagery", "graphics", "editorial_system", "motion", "transitions", "captions", "narration", "quality_policy", "quality_profile", "brand_profile", "composition_profile", "format_profile") if key in style_profile}, "profile_path": str(project_profile_path.relative_to(output_dir))},
         "target_duration_seconds": storyboard["target_duration_seconds"],
         "scenes": scenes,
         "assets": assets,
@@ -258,6 +273,7 @@ def compose(storyboard: dict[str, Any], pattern: str, output_dir: Path, *, sourc
         "composition_profile": style_profile.get("composition_profile"),
         "format_profile": style_profile.get("format_profile"),
         "quality_profile": style_profile.get("quality_profile"),
+        "design_blocks": {"catalog": "media-blocks/catalog.json", "preset": "linkedin-editorial-premium", "version": "1.0.0"},
         "source": {"path": str(source_path) if source_path else str(source_file), "url": source_url, "bytes": len(source_text.encode()), "sha256": hashlib.sha256(source_text.encode()).hexdigest()},
         "generation": generation or previous.get("generation"),
         "storyboard": {"path": "storyboard.json", "sha256": _digest(storyboard_path)},

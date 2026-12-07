@@ -1,0 +1,17 @@
+id: scene.preview
+version: 1.0.0
+objective: Render the scene components on the remote GPU and produce labelled frame previews for review.
+inputs:
+  - scene-components
+outputs:
+  - scene-previews
+execution:
+  mode: deterministic
+skills:
+  - scene.preview
+depends_on:
+  - scene.component.build
+acceptance:
+  - every-scene-has-preview
+  - remote-render-manifest-recorded
+  - missing-or-blank-preview-fails

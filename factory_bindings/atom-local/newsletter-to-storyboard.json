@@ -8,8 +8,8 @@
       "skill_implementations": [{"factory_skill": "profile.resolve", "atom_skill": "profile-resolve", "collector": "resolved-media-profile"}]
     },
     "content.extract": {
-      "command": "scene-compose", "collector": "content-brief",
-      "skill_implementations": [{"factory_skill": "text.extract", "atom_skill": "scene-compose", "collector": "content-brief"}]
+      "command": "content-extract", "collector": "content-brief",
+      "skill_implementations": [{"factory_skill": "text.extract", "atom_skill": "content-extract", "collector": "content-brief"}]
     },
     "video.blueprint.design": {
       "command": "scene-compose", "collector": "video-blueprint",

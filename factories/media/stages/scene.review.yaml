@@ -1,0 +1,20 @@
+id: scene.review
+version: 1.0.0
+objective: Record agent or operator review decisions and revision requests for each planned scene.
+inputs:
+  - scene-plan
+  - scene-previews
+outputs:
+  - scene-review-report
+execution:
+  mode: guided
+skills:
+  - scene.review
+depends_on:
+  - scene.preview
+gate:
+  kind: review-submission
+  evidence: scene-review-submission
+acceptance:
+  - every-scene-decision-recorded
+  - revision-targets-valid

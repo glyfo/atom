@@ -1,6 +1,6 @@
 id: content.extract
 version: 1.0.0
-objective: Extract a structured brief from a newsletter.
+objective: Extract source-backed claims and metrics from the newsletter without writing the story or storyboard.
 inputs:
   - newsletter
 outputs:
@@ -12,3 +12,4 @@ skills:
 acceptance:
   - schema-valid
   - source-coverage
+  - exact-source-excerpts

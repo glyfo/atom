@@ -87,6 +87,9 @@ def _scene_transition(scene: dict[str, Any]) -> str:
     for effect in scene.get("effects", []):
         if isinstance(effect, dict) and effect.get("type") == "scene-transition":
             return str(effect.get("mode", "cut"))
+    for block in scene.get("design_blocks", []):
+        if isinstance(block, dict) and block.get("layer") == "transition":
+            return str(block.get("id", "cut"))
     return "cut"
 
 
@@ -129,6 +132,46 @@ def build_hyperframes_project(bundle_dir: Path) -> Path:
     if abs(sum(float(scene.get("duration_seconds", 0)) for scene in scenes) - duration) > 0.01:
         raise HyperFramesRenderError("Scene durations do not match the project duration")
 
+    # Factory runs compile each planned scene into a content-addressed
+    # HyperFrames component. Consume those components as the render source and
+    # reject stale or edited manifests before creating the composition.
+    component_manifest_path = bundle / "scene-components" / "manifest.json"
+    if component_manifest_path.is_file():
+        component_manifest = _read_json(component_manifest_path)
+        plan_path = bundle / "scene-plan.json"
+        if not plan_path.is_file() or component_manifest.get("plan_sha256") != hashlib.sha256(plan_path.read_bytes()).hexdigest():
+            raise HyperFramesRenderError("Scene components do not match the current scene plan; rebuild scene.component.build")
+        entries = component_manifest.get("components")
+        expected_ids = [str(scene.get("id", "")) for scene in scenes if isinstance(scene, dict)]
+        if not isinstance(entries, list) or [str(item.get("scene_id", "")) for item in entries if isinstance(item, dict)] != expected_ids:
+            raise HyperFramesRenderError("Scene component manifest does not cover the timeline in order")
+        latest_timeline = {str(scene.get("id")): scene for scene in scenes if isinstance(scene, dict)}
+        compiled_scenes: list[dict[str, Any]] = []
+        for entry in entries:
+            if not isinstance(entry, dict):
+                raise HyperFramesRenderError("Scene component manifest contains an invalid entry")
+            relative = Path("scene-components") / str(entry.get("path", "")) / "component.json"
+            component_path = _safe_bundle_file(bundle, relative.as_posix())
+            component = _read_json(component_path)
+            unsigned_component = {key: value for key, value in component.items() if key != "sha256"}
+            actual_digest = hashlib.sha256(json.dumps(unsigned_component, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+            if component.get("sha256") != actual_digest or entry.get("sha256") != actual_digest:
+                raise HyperFramesRenderError(f"Scene component hash is invalid: {entry.get('scene_id')}")
+            if component.get("plan_sha256") != component_manifest.get("plan_sha256"):
+                raise HyperFramesRenderError(f"Scene component is stale: {entry.get('scene_id')}")
+            component_scene = component.get("render_scene")
+            scene_id = str(entry.get("scene_id"))
+            scene_data = latest_timeline.get(scene_id)
+            if not isinstance(component_scene, dict) or not isinstance(scene_data, dict) or str(component_scene.get("id")) != scene_id:
+                raise HyperFramesRenderError(f"Scene component has no matching render scene: {entry.get('scene_id')}")
+            if round(float(scene_data.get("duration_seconds", 0)), 3) != round(float(entry.get("duration_seconds", 0)), 3):
+                raise HyperFramesRenderError(f"Scene duration changed after component review: {scene_id}; rebuild the scene component")
+            planned = component.get("scene")
+            if isinstance(planned, dict) and isinstance(planned.get("design_blocks"), list):
+                scene_data = {**scene_data, "design_blocks": planned["design_blocks"]}
+            compiled_scenes.append(scene_data)
+        scenes = compiled_scenes
+
     root = bundle / "hyperframes-project"
     assets_dir = root / "assets"
     assets_dir.mkdir(parents=True, exist_ok=True)
@@ -136,12 +179,31 @@ def build_hyperframes_project(bundle_dir: Path) -> Path:
     if not gsap_source.is_file():
         raise HyperFramesRenderError("HyperFrames and GSAP are missing. Run `cd hyperframes && npm ci`.")
     shutil.copy2(gsap_source, assets_dir / "gsap.min.js")
+    has_3d = any(
+        isinstance(scene, dict) and any(
+            isinstance(block, dict) and block.get("layer") == "graphics" and block.get("id") == "root-zone-cutaway-3d"
+            for block in scene.get("design_blocks", [])
+        ) for scene in scenes
+    )
+    if has_3d:
+        three_module = HYPERFRAMES_DIR / "node_modules/three/build/three.module.min.js"
+        three_core_module = HYPERFRAMES_DIR / "node_modules/three/build/three.core.min.js"
+        three_license = HYPERFRAMES_DIR / "node_modules/three/LICENSE"
+        three_scene = Path(__file__).with_name("media-blocks") / "three-root-zone.js"
+        if not all(path.is_file() for path in (three_module, three_core_module, three_license, three_scene)):
+            raise HyperFramesRenderError("The bundled Three.js root-zone block is incomplete")
+        shutil.copy2(three_module, assets_dir / "three.module.min.js")
+        shutil.copy2(three_core_module, assets_dir / "three.core.min.js")
+        shutil.copy2(three_scene, assets_dir / "three-root-zone.js")
+        shutil.copy2(three_license, assets_dir / "THREE-LICENSE.txt")
 
     approved = {str(item.get("scene_id")) for item in asset_plan.get("approved_assets", []) if isinstance(item, dict) and item.get("scene_id")}
     storyboard_by_id = {str(item.get("id")): item for item in storyboard.get("scenes", []) if isinstance(item, dict) and item.get("id")}
     compiled = {str(item.get("source_path")): str(item.get("path")) for item in project.get("assets", []) if isinstance(item, dict) and item.get("source_path") and item.get("path")}
     image_paths: dict[str, str] = {}
-    for scene_id in sorted(approved):
+    ordered_approved = [str(item.get("id")) for item in storyboard.get("scenes", [])
+                        if isinstance(item, dict) and str(item.get("id")) in approved]
+    for scene_id in ordered_approved:
         story = storyboard_by_id.get(scene_id, {})
         source = story.get("image_path")
         if not isinstance(source, str):
@@ -154,6 +216,9 @@ def build_hyperframes_project(bundle_dir: Path) -> Path:
         target_name = f"{scene_digest}-{digest[:16]}{image.suffix.lower()}"
         shutil.copy2(image, assets_dir / target_name)
         image_paths[scene_id] = f"assets/{target_name}"
+    if ordered_approved:
+        image_paths["hook"] = image_paths[ordered_approved[0]]
+        image_paths["cta"] = image_paths[ordered_approved[-1]]
 
     theme = _theme(project)
     style = project.get("style_profile", {})
@@ -192,9 +257,10 @@ def build_hyperframes_project(bundle_dir: Path) -> Path:
         layout = str(scene.get("layout") or "hero-image")
         headline = html.escape(str(scene.get("headline") or ""))
         body = html.escape(str(scene.get("body") or ""))
+        body_html = f'<p class="body">{body}</p>' if body and layout not in {"process-flow", "metric-highlight", "evidence-card"} else ""
         image = image_paths.get(scene_id)
         background = f"<img class=\"scene-image\" src=\"{html.escape(image, quote=True)}\" alt=\"\">" if image else ""
-        eyebrow = html.escape(str(scene.get("section_label") or ("SOURCE" if scene.get("source_quotes") else "")))
+        eyebrow = html.escape(str(scene.get("section_label") or ""))
         metric = scene.get("metric") if isinstance(scene.get("metric"), dict) else {}
         metric_html = ""
         if metric:
@@ -205,15 +271,18 @@ def build_hyperframes_project(bundle_dir: Path) -> Path:
             if not 2 <= len(steps) <= 5:
                 raise HyperFramesRenderError(f"Diagram scene {scene_id} must contain 2–5 steps")
             diagram_html = "<ol class=\"steps\">" + "".join(f"<li><b>{i:02d}</b><span>{html.escape(str(step))}</span></li>" for i, step in enumerate(steps, 1)) + "</ol>"
-        quote = scene.get("source_quotes", [])
-        quote_html = f"<blockquote>{html.escape(str(quote[0]))}</blockquote>" if isinstance(quote, list) and quote else ""
+        quote_html = ""
+        design_blocks = [item for item in scene.get("design_blocks", []) if isinstance(item, dict)]
+        block_classes = " ".join("block-" + re.sub(r"[^a-z0-9-]", "", str(item.get("id", ""))) for item in design_blocks if item.get("id"))
+        has_root_3d = any(item.get("layer") == "graphics" and item.get("id") == "root-zone-cutaway-3d" for item in design_blocks)
+        graphic_html = f'<div class="three-panel" data-atom-graphic="root-zone-cutaway-3d" data-start="{start:.4f}" data-duration="{seconds:.4f}"><canvas aria-label="Three-dimensional root-zone and soil moisture cutaway"></canvas><span class="three-label">ROOT-ZONE MOISTURE</span></div>' if has_root_3d else ""
         classes = "scene " + layout
         image_style = " has-image" if image else ""
         scene_html.append(
-            f'<section id="scene-{index}" class="{classes}{image_style}" data-track-index="{index}">'
+            f'<section id="scene-{index}" class="{classes}{image_style} {block_classes}" data-track-index="{index}">'
             f'<div class="image-layer">{background}</div><div class="shade"></div>'
-            f'<div class="content"><p class="eyebrow">{eyebrow}</p><h1 class="headline">{headline}</h1>'
-            f'<p class="body">{body}</p>{metric_html}{diagram_html}{quote_html}</div>'
+            f'{graphic_html}<div class="content"><p class="eyebrow">{eyebrow}</p><h1 class="headline">{headline}</h1>'
+            f'{body_html}{metric_html}{diagram_html}{quote_html}</div>'
             f'<div class="progress"><i></i></div></section>'
         )
         transition = _scene_transition(scene)
@@ -226,13 +295,30 @@ def build_hyperframes_project(bundle_dir: Path) -> Path:
             scale = 1.06 if camera.get("mode") == "slow-push" else 1.0
             timeline_js.append(f"tl.fromTo('#scene-{index} .scene-image',{{scale:1.12,xPercent:-1}},{{scale:{scale},xPercent:1,duration:{seconds:.4f},ease:'none'}},{start:.4f});")
         timeline_js.append(f"tl.fromTo('#scene-{index} .progress i',{{scaleX:0}},{{scaleX:1,duration:{seconds:.4f},ease:'none'}},{start:.4f});")
-        if index and transition in {"dissolve", "fade", "opening-reveal", "resolve"}:
-            timeline_js.append(f"tl.fromTo('#scene-{index}',{{clipPath:'inset(0 0 0 0)'}},{{clipPath:'inset(0 0 0 0)',duration:.01}},{start:.4f});")
+        if index and transition == "masked-reveal":
+            timeline_js.append(f"tl.fromTo('#scene-{index}',{{clipPath:'inset(0 0 100% 0)'}},{{clipPath:'inset(0 0 0% 0)',duration:.62,ease:'power2.inOut'}},{start:.4f});")
+        elif index and transition in {"dissolve", "fade", "opening-reveal", "resolve"}:
+            timeline_js.append(f"tl.fromTo('#scene-{index}',{{opacity:0}},{{opacity:1,duration:.42,ease:'power1.out'}},{start:.4f});")
         timeline_js.append(f"tl.to('#scene-{index}',{{opacity:0,duration:.28,ease:'power1.in'}},{max(start, end-.28):.4f});")
 
     display_font = font_families.get("display", "Inter")
     body_font = font_families.get("body", display_font)
-    css_theme = ";".join(f"--{key}:{value}" for key, value in theme.items()) + f";--font-display:'{display_font}',Arial,sans-serif;--font-body:'{body_font}',Arial,sans-serif"
+    scale = style.get("type_scale", {}) if isinstance(style, dict) else {}
+    safe = style.get("safe_area", {}) if isinstance(style, dict) else {}
+    title_px = int(scale.get("title", 86)) if isinstance(scale, dict) else 86
+    hook_px = int(scale.get("hook", 104)) if isinstance(scale, dict) else 104
+    body_px = int(scale.get("body", 44)) if isinstance(scale, dict) else 44
+    label_px = int(scale.get("label", 32)) if isinstance(scale, dict) else 32
+    metric_px = max(128, int(scale.get("numeric", 80))) if isinstance(scale, dict) else 128
+    safe_top = int(safe.get("top", 128)) if isinstance(safe, dict) else 128
+    safe_right = int(safe.get("right", 88)) if isinstance(safe, dict) else 88
+    safe_bottom = int(safe.get("bottom", 224)) if isinstance(safe, dict) else 224
+    safe_left = int(safe.get("left", 88)) if isinstance(safe, dict) else 88
+    editorial = style.get("editorial_system", {}) if isinstance(style, dict) else {}
+    layout_rules = editorial.get("layout", {}) if isinstance(editorial, dict) else {}
+    headline_percent = int(layout_rules.get("headline_max_width_percent", 84)) if isinstance(layout_rules, dict) else 84
+    headline_width = round(1080 * headline_percent / 100)
+    css_theme = ";".join(f"--{key}:{value}" for key, value in theme.items()) + f";--font-display:'{display_font}',Arial,sans-serif;--font-body:'{body_font}',Arial,sans-serif;--type-title:{title_px}px;--type-hook:{hook_px}px;--type-body:{body_px}px;--type-label:{label_px}px;--type-metric:{metric_px}px;--safe-top:{safe_top}px;--safe-right:{safe_right}px;--safe-bottom:{safe_bottom}px;--safe-left:{safe_left}px;--headline-width:{headline_width}px"
     css = f"""
 :root{{{css_theme}}}
 *{{box-sizing:border-box}}html,body{{margin:0;width:1080px;height:1920px;overflow:hidden;background:var(--background);color:var(--foreground);font-family:var(--font-body)}}
@@ -240,23 +326,30 @@ def build_hyperframes_project(bundle_dir: Path) -> Path:
 .scene{{position:absolute;inset:0;width:1080px;height:1920px;overflow:hidden;opacity:0;background:var(--background)}}
 .image-layer,.shade{{position:absolute;inset:0}}.scene-image{{width:100%;height:100%;object-fit:cover;transform-origin:center}}
 .shade{{background:linear-gradient(180deg,rgba(7,22,17,.12) 0%,rgba(7,22,17,.24) 32%,rgba(7,22,17,.88) 100%)}}
-.content{{position:absolute;inset:0;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;padding:128px 88px;gap:36px}}
-.hero-image .content,.closing-frame .content{{justify-content:flex-end;padding-bottom:190px}}.split-editorial .content{{right:38%;padding-right:30px;background:linear-gradient(90deg,var(--background) 70%,transparent)}}
-.metric-highlight .content,.process-flow .content{{justify-content:center}}.eyebrow{{font-size:32px;line-height:1.1;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--accent);margin:0 0 18px;min-height:0}}
-.headline{{font-family:var(--font-display);font-size:86px;line-height:1.08;letter-spacing:-.045em;font-weight:750;max-width:900px;margin:0;text-wrap:balance;overflow-wrap:anywhere}}
-.body{{font-size:38px;line-height:1.3;color:var(--muted);max-width:850px;margin:0}}
+.content{{position:absolute;inset:0;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;padding:var(--safe-top) var(--safe-right) calc(var(--safe-bottom) + 100px) var(--safe-left);gap:36px}}
+.hero-image .content,.closing-frame .content{{justify-content:flex-end}}.split-editorial .content{{right:38%;padding-right:30px;background:linear-gradient(90deg,var(--background) 70%,transparent)}}
+.metric-highlight .content,.process-flow .content{{justify-content:center}}.eyebrow{{font-size:var(--type-label);line-height:1.1;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--accent);margin:0 0 18px;min-height:0}}
+.headline{{font-family:var(--font-display);font-size:var(--type-title);line-height:1.08;letter-spacing:-.045em;font-weight:750;max-width:min(900px,var(--headline-width));margin:0;text-wrap:balance;overflow-wrap:anywhere}}
+.hero-image .headline,.closing-frame .headline{{font-size:var(--type-hook)}}
+.body{{font-size:var(--type-body);line-height:1.3;color:var(--muted);max-width:850px;margin:0}}
 .metric{{display:flex;flex-direction:column;gap:24px;width:100%;padding:80px 64px;border:1px solid color-mix(in srgb,var(--accent),transparent 36%);border-radius:36px;background:color-mix(in srgb,var(--panel),transparent 6%)}}
-.metric strong{{font-size:176px;line-height:1;font-variant-numeric:tabular-nums;color:var(--accent)}}.metric span{{font-size:46px;line-height:1.18;font-weight:650}}
-.steps{{list-style:none;padding:0;margin:0;width:100%;display:grid;gap:24px}}.steps li{{display:flex;align-items:center;gap:28px;padding:38px 42px;border:1px solid color-mix(in srgb,var(--accent),transparent 50%);border-radius:28px;background:color-mix(in srgb,var(--panel),transparent 6%);font-size:38px;line-height:1.2;font-weight:650}}.steps b{{color:var(--accent);font-size:30px}}
+.metric strong{{font-size:var(--type-metric);line-height:1;font-variant-numeric:tabular-nums;color:var(--accent)}}.metric span{{font-size:var(--type-body);line-height:1.18;font-weight:650}}
+.steps{{list-style:none;padding:0;margin:0;width:100%;display:grid;gap:22px}}.steps li{{display:flex;align-items:center;gap:24px;padding:28px 30px;border:1px solid color-mix(in srgb,var(--accent),transparent 50%);border-radius:24px;background:linear-gradient(135deg,color-mix(in srgb,var(--panel),transparent 2%),color-mix(in srgb,var(--background),transparent 4%));font-size:var(--type-label);line-height:1.18;font-weight:650;box-shadow:0 16px 48px rgba(0,0,0,.18)}}.steps b{{flex:0 0 auto;color:var(--accent);font-size:var(--type-label);font-variant-numeric:tabular-nums}}
+.process-flow.block-root-zone-cutaway-3d .headline,.process-flow.block-root-zone-cutaway-3d .eyebrow,.process-flow.block-root-zone-cutaway-3d .steps{{width:47%;max-width:480px}}
+.process-flow.block-root-zone-cutaway-3d .headline{{font-size:var(--type-title);line-height:1.04;max-width:460px}}
+.process-flow.block-root-zone-cutaway-3d .body{{display:none}}
+.three-panel{{position:absolute;z-index:2;right:42px;top:440px;width:510px;height:1000px;overflow:hidden;border:1px solid color-mix(in srgb,var(--accent),transparent 65%);border-radius:36px;background:radial-gradient(ellipse at 42% 38%,rgba(72,117,78,.2),transparent 64%),linear-gradient(150deg,rgba(20,49,37,.18),rgba(6,22,17,.75));mask-image:linear-gradient(180deg,transparent 0%,black 8%,black 90%,transparent 100%)}}
+.three-panel canvas{{width:100%;height:100%;display:block}}.three-label{{position:absolute;left:32px;bottom:76px;color:var(--accent);font-size:23px;font-weight:750;letter-spacing:.16em;text-transform:uppercase}}
 blockquote{{border-left:10px solid var(--accent);padding:12px 0 12px 42px;margin:28px 0 0;font-size:42px;line-height:1.25;font-weight:600;max-width:880px}}
 .progress{{position:absolute;left:88px;right:88px;bottom:78px;height:5px;background:rgba(255,255,255,.22);transform-origin:left}}.progress i{{display:block;width:100%;height:100%;background:var(--accent);transform:scaleX(0);transform-origin:left}}
 .has-image:not(.hero-image):not(.closing-frame) .shade{{background:linear-gradient(90deg,rgba(7,22,17,.94),rgba(7,22,17,.72) 48%,rgba(7,22,17,.28))}}
 """
+    three_script = '<script type="module" src="assets/three-root-zone.js"></script>' if has_3d else ""
     (root / "index.html").write_text(
         "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=1080,height=1920\"><title>Atom media composition</title>"
         f"<style>{''.join(font_faces)}{css}</style><script src=\"assets/gsap.min.js\"></script></head><body>"
         f'<div id="root" data-hf-root data-composition-id="atom-newsletter-video" data-start="0" data-duration="{float(duration):.4f}" data-fps="30" data-width="1080" data-height="1920">'
-        f'{"".join(scene_html)}</div><script>window.__timelines=window.__timelines||{{}};const tl=gsap.timeline({{paused:true}});{"".join(timeline_js)}window.__timelines["atom-newsletter-video"]=tl;tl.seek(0);</script></body></html>',
+        f'{"".join(scene_html)}</div><script>window.__timelines=window.__timelines||{{}};const tl=gsap.timeline({{paused:true}});{"".join(timeline_js)}window.__timelines["atom-newsletter-video"]=tl;tl.seek(0);</script>{three_script}</body></html>',
         encoding="utf-8",
     )
     return root

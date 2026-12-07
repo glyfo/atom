@@ -13,7 +13,7 @@ execution:
 skills:
   - video.compose
 depends_on:
-  - assets.review
+  - scene.review
 acceptance:
   - timeline-completeness
   - profile-consistency

@@ -1,0 +1,12 @@
+id: scene-plan
+version: 1.0.0
+description: Source-backed scene plan with reusable design blocks and rendering requirements.
+format: json
+contract:
+  required_fields:
+    - schema
+    - source_artifact
+    - profile_versions
+    - duration_seconds
+    - fps
+    - scenes

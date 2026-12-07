@@ -1,0 +1,9 @@
+id: scene-previews
+version: 1.0.0
+description: Remote-rendered scene frames, contact sheet, GPU manifest, and review template.
+format: directory
+contract:
+  required_fields:
+    - manifest.json
+    - contact-sheet.png
+    - review-template.json

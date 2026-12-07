@@ -1,0 +1,47 @@
+{
+  "schema": "atom.media-block-catalog/v1",
+  "version": "1.0.0",
+  "preset": "linkedin-editorial-premium",
+  "description": "Atom-owned, reusable design blocks selected by the newsletter-to-video Line.",
+  "layers": {
+    "narrative": {
+      "newsletter-story": {"role": "source-led hook, evidence, implication, and close", "sequence": ["hook", "evidence", "explanation", "implication", "close"]}
+    },
+    "layout": {
+      "hero-image": {"role": "image-led opening with a short source-backed claim", "engine": "hyperframes"},
+      "split-editorial": {"role": "asymmetric image and copy composition", "engine": "hyperframes"},
+      "metric-highlight": {"role": "one dominant, source-backed metric", "engine": "hyperframes"},
+      "process-flow": {"role": "short process diagram with a complementary 3D illustration", "engine": "hyperframes"},
+      "evidence-card": {"role": "readable evidence and source context", "engine": "hyperframes"},
+      "editorial-copy": {"role": "typographic editorial frame", "engine": "hyperframes"},
+      "closing-frame": {"role": "image-led conclusion and audience question", "engine": "hyperframes"}
+    },
+    "typography": {
+      "editorial-hierarchy": {"role": "profile-driven display, body, label, safe-area, and contrast rules", "min_body_px": 38, "min_label_px": 30}
+    },
+    "imagery": {
+      "documentary-still": {"role": "GPU-generated, single-frame editorial photography", "prompt_rules": ["one photographic subject", "no typography or logos", "motivated natural light", "preserve layout-aware negative space"]},
+      "none": {"role": "no photographic layer"}
+    },
+    "graphics": {
+      "source-backed-metric": {"role": "metric, context, and source excerpt", "engine": "svg-html"},
+      "process-flow-diagram": {"role": "reusable two-to-five step explanatory diagram", "engine": "svg-html"},
+      "root-zone-cutaway-3d": {"role": "reusable 3D soil, root, moisture, and sensor cutaway", "engine": "threejs-webgl", "seeded": true},
+      "none": {"role": "no separate graphic layer"}
+    },
+    "motion": {
+      "slow-push": {"role": "restrained image camera move with frame-based timing", "scale_delta_max": 0.06},
+      "staggered-reveal": {"role": "coordinated title and diagram reveal", "easing": "power3.out"}
+    },
+    "transition": {
+      "match-cut": {"role": "carry color, image direction, or subject between scenes"},
+      "masked-reveal": {"role": "reveal a graphic in reading order"}
+    },
+    "audio": {
+      "narrated-intro-close": {"role": "voice opens with the result and closes with the takeaway or question", "mix": "voice-forward"}
+    },
+    "render": {
+      "hyperframes-remote-gpu": {"role": "remote Chromium WebGL and available NVENC; assets returned to the local Run", "provider": "remote.gpu"}
+    }
+  }
+}

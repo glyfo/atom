@@ -1,0 +1,20 @@
+id: sequence.review
+version: 1.0.0
+objective: Record narrative, pacing, continuity, and source-coverage review before the master render.
+inputs:
+  - sequence-preview
+  - scene-plan
+outputs:
+  - sequence-review-report
+execution:
+  mode: guided
+skills:
+  - sequence.review
+depends_on:
+  - sequence.preview
+gate:
+  kind: review-submission
+  evidence: sequence-review-submission
+acceptance:
+  - sequence-decision-recorded
+  - revision-targets-valid

@@ -1,0 +1,19 @@
+id: scene.component.build
+version: 1.0.0
+objective: Build deterministic, independently traceable HyperFrames scene components from the approved plan and assets.
+inputs:
+  - scene-plan
+  - approved-asset-set
+  - resolved-media-profile
+outputs:
+  - scene-components
+execution:
+  mode: deterministic
+skills:
+  - scene.component.build
+depends_on:
+  - assets.review
+acceptance:
+  - component-per-planned-scene
+  - component-hashes-recorded
+  - explicit-dependencies

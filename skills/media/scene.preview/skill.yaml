@@ -1,0 +1,6 @@
+id: scene.preview
+version: 1.0.0
+description: Render scene components on the selected remote provider and return labelled review frames with execution evidence.
+implementation:
+  type: hybrid
+  entrypoint: SKILL.md

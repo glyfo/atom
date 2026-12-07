@@ -43,9 +43,13 @@ class ArtifactRegistry:
         self._validate_file(artifact_type, source)
         artifact_id = f"{artifact_type}-{hashlib.sha256(source.read_bytes()).hexdigest()[:12]}"
         destination_dir = self.store.run_dir(run.id) / "artifacts" / artifact_id
-        destination_dir.mkdir(parents=True, exist_ok=False)
         destination = destination_dir / source.name
-        shutil.copy2(source, destination)
+        if destination_dir.exists():
+            if not destination.is_file() or self._digest_file(destination) != self._digest_file(source):
+                raise ArtifactContractError(f"Artifact ID collision for '{artifact_id}'")
+        else:
+            destination_dir.mkdir(parents=True)
+            shutil.copy2(source, destination)
         return self._record(
             run, artifact_id, artifact_type, type_version, stage,
             destination.relative_to(self.store.run_dir(run.id)), self._digest_file(destination), validation_status,
@@ -66,7 +70,11 @@ class ArtifactRegistry:
         self._validate_directory(artifact_type, source)
         artifact_id = f"{artifact_type}-{self._digest_directory(source)[:12]}"
         destination = self.store.run_dir(run.id) / "artifacts" / artifact_id
-        shutil.copytree(source, destination)
+        if destination.exists():
+            if not destination.is_dir() or self._digest_directory(destination) != self._digest_directory(source):
+                raise ArtifactContractError(f"Artifact ID collision for '{artifact_id}'")
+        else:
+            shutil.copytree(source, destination)
         return self._record(
             run, artifact_id, artifact_type, type_version, stage,
             destination.relative_to(self.store.run_dir(run.id)), self._digest_directory(destination), validation_status,
@@ -163,7 +171,14 @@ class ArtifactRegistry:
         if not directory.is_dir():
             raise FileNotFoundError(f"Unknown Run '{run_id}'")
         result: list[dict[str, object]] = []
-        for path in sorted(directory.glob("*.instance.json")):
+        # Artifact IDs are content-addressed and therefore do not preserve
+        # revision order. Use the instance record's creation time so resolve()
+        # returns the newest immutable revision of a given artifact type.
+        paths = sorted(
+            directory.glob("*.instance.json"),
+            key=lambda path: (path.stat().st_mtime_ns, path.name),
+        )
+        for path in paths:
             value = json.loads(path.read_text(encoding="utf-8"))
             if isinstance(value, dict):
                 result.append(value)

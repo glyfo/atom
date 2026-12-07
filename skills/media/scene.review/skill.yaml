@@ -1,0 +1,6 @@
+id: scene.review
+version: 1.0.0
+description: Validate scene-level visual evidence and record hash-bound revision decisions.
+implementation:
+  type: hybrid
+  entrypoint: SKILL.md

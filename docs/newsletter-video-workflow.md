@@ -1,6 +1,6 @@
 # Create a LinkedIn video from a newsletter
 
-Atom turns a reviewed newsletter into a short vertical video project. Newsletter drafting and optional still-image generation use the connected Atom node. Scene composition, motion, transitions, rendering, audio mixing, and review run on the Mac CPU. This workflow does not call the GPU video endpoint.
+Atom turns a newsletter into a directed, scene-based video production. The local Factory Run keeps the source, plans, scene evidence, review decisions, trace, and delivery together. Text inference, image generation, and HyperFrames previews and master renders call the connected Atom Server; the Line fails closed when a required remote service is unavailable. Deterministic scene and motion planning, voice synthesis, transcription, audio mixing, captions, and packaging currently run locally on CPU. The server returns rendered media to the Run and removes its temporary job files.
 
 ## Standard workflow: `atom factory`
 
@@ -29,11 +29,7 @@ atom factory run media newsletter-to-storyboard \
 ```
 
 ```bash
-atom factory doctor \
-  --brand-profile PATH_TO_APPROVED_BRAND_PROFILE \
-  --composition editorial \
-  --format linkedin-vertical \
-  --quality premium
+atom factory doctor
 
 atom factory run media newsletter-to-video \
   --newsletter newsletter.md \
@@ -44,7 +40,15 @@ atom factory run media newsletter-to-video \
   --output-dir /tmp/atom-media-run
 ```
 
-Review the generated assets before approving them. Then resume the Run. Review the final video, audio, captions, and thumbnail before you approve the release. Atom creates the delivery package after approval.
+Review the generated assets before approving them. Then review each scene preview before Atom assembles the sequence. Review the full sequence preview before it renders the final master. The final video, audio, captions, and thumbnail still require release review.
+
+`atom factory doctor` inspects the paired Atom Server infrastructure: connection, system and GPU details, models, graphics runtime, and server Skills. It does not load Factory definitions or evaluate Lines, Stages, Artifacts, or profiles. `factory run` performs a separate preflight against its selected inputs and Line before creating a Run or starting inference and rendering.
+
+The Run preflight checks the source hash, director's complete opening-to-conclusion arc, narration pace against the target duration, exact source evidence for factual scenes, screen-text limits, image prompts, premium image coverage, layout variety, and resolved editorial tokens before image generation starts. It evaluates deterministic premium policy before rendering the full-sequence preview. The current Line sends previews and the master to `remote.gpu` and never falls back to local rendering.
+
+The editorial composition profile defines hierarchy, narrative roles, image direction, and continuity. The format profile sets safe areas and text limits. The quality profile sets measurable thresholds. The brand profile supplies colors, typefaces, voice tone, and brand constraints. The resolved tokens are stored with the Run and consumed by the scene planner and renderer.
+
+These gates catch incomplete inputs and measurable layout risks before costly work. They do not prove aesthetic quality; scene and sequence previews still require visual review. See [the preflight plan](superpowers/plans/2026-12-07-newsletter-to-video-preflight-v2.md) for the full sequence and current remote/local execution boundary.
 
 Use the returned Run ID to inspect and advance the work:
 
@@ -52,11 +56,17 @@ Use the returned Run ID to inspect and advance the work:
 atom factory status RUN_ID --output-dir /tmp/atom-media-run
 atom factory approve-assets RUN_ID --output-dir /tmp/atom-media-run
 atom factory resume RUN_ID --output-dir /tmp/atom-media-run
+atom factory submit-scene-review RUN_ID --input PATH_TO_SCENE_REVIEW_JSON --output-dir /tmp/atom-media-run
+atom factory submit-sequence-review RUN_ID --input PATH_TO_SEQUENCE_REVIEW_JSON --output-dir /tmp/atom-media-run
 atom factory approve-release RUN_ID --output-dir /tmp/atom-media-run
 atom factory resume RUN_ID --output-dir /tmp/atom-media-run
 ```
 
-Open the `newsletter-to-video/` folder inside that Run to follow the production in order. Each numbered Stage has `input/`, `output/`, and `evidence/`; its `artifact.json` shows the type, checksum, validation state, and producing Stage. The `motion.design` Stage composes nine CPU motion Skills into `motion-plan.json` and emits a new compiled `timeline` Artifact. HyperFrames renders the scene project, then `motion.evaluate` writes `motion-evaluation.json` and a contact sheet before audio mixing.
+When a Run pauses with `awaiting_scene_review`, open `workspace/project/scene-previews/` inside the Run and edit its `review-template.json`. Mark every scene `passed` or `revise`; each revision needs a concrete `requested_changes` entry and a structured `patch` using `narration`, `on_screen_text`, `layout`, or `diagram_steps`. Submit the file with `atom factory submit-scene-review`. Atom validates the patch against the storyboard and source, then replays planning and downstream checks. Prior attempts remain in the Run, and content-addressed component hashes remain stable for unchanged scenes.
+
+When a Run pauses with `awaiting_sequence_review`, watch `sequence-preview.mp4`, edit its `review-template.json`, and submit it with `atom factory submit-sequence-review`. A revision must name affected scene IDs and include a nonempty `scene_patches` entry for every affected scene. Atom validates and applies those fields, then replays planning and downstream checks before rendering the master. Each review records the exact preview hash, reviewer, findings, and revision targets.
+
+Open the `newsletter-to-video/` folder inside that Run to follow the production in order: source extraction → directorial treatment → scene plan → assets → scene components and previews → scene review → timeline and motion → sequence preview and review → final master. Each numbered Stage has `input/`, `output/`, and `evidence/`; its `artifact.json` shows the type, checksum, validation state, and producing Stage. Components are content-addressed per scene, so unchanged scenes keep their hashes. The sequence preview is a review render; `video.render` produces the publishable master only after the sequence report passes.
 
 The folder includes `trace.json`, exported as OTLP/JSON OpenTelemetry. It contains a parent span per Run, a span per Stage attempt, and child spans for each Atom Skill invocation, with timing, status, response preview, and Artifact references. This trace can be loaded into an OpenTelemetry-compatible viewer; the linked Stage Artifacts remain available for human and agent review.
 
@@ -66,8 +76,11 @@ RUN_ID/
     01-profile.resolve/{input,output,evidence}/
     02-content.extract/{input,output,evidence}/
     03-video.blueprint.design/{input,output,evidence}/
-    08-motion.design/{input,output,evidence}/
-    11-motion.evaluate/{input,output,evidence}/
+    04-scene.plan/{input,output,evidence}/
+    09-scene.preview/{input,output,evidence}/
+    10-scene.review/{input,output,evidence}/
+    13-sequence.preview/{input,output,evidence}/
+    14-sequence.review/{input,output,evidence}/
     ...
     trace.json
     README.md

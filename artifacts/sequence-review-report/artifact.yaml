@@ -1,0 +1,10 @@
+id: sequence-review-report
+version: 1.0.0
+description: Narrative continuity, pacing, source coverage, and sequence review decision.
+format: json
+contract:
+  required_fields:
+    - decision
+    - findings
+    - reviewer
+    - preview_sha256

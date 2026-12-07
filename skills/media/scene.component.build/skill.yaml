@@ -1,0 +1,6 @@
+id: scene.component.build
+version: 1.0.0
+description: Compile each planned scene and its approved assets into a deterministic HyperFrames component.
+implementation:
+  type: hybrid
+  entrypoint: SKILL.md

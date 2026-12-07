@@ -1,0 +1,14 @@
+id: directorial-treatment
+version: 1.0.0
+description: Source-grounded creative direction that governs the scene plan and production.
+format: json
+contract:
+  required_fields:
+    - thesis
+    - opening_promise
+    - narrative_progression
+    - conclusion
+    - visual_motifs
+    - pacing_curve
+    - audio_intent
+    - constraints

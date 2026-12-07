@@ -20,7 +20,7 @@ class FactoryCliTests(unittest.TestCase):
         assert runner.skill_registry is not None
         self.assertIn("scene-compose", runner.skill_registry.names)
 
-    def test_factory_doctor_checks_selected_renderer_and_all_bound_skills(self) -> None:
+    def test_factory_preflight_checks_selected_renderer_and_all_bound_skills(self) -> None:
         runner = atom_client.factory_runner()
         local = {name: {"status": "ready"} for name in runner.skill_registry.names}
         render_requirements = {
@@ -30,10 +30,17 @@ class FactoryCliTests(unittest.TestCase):
         local["scene-render"] = {"status": "ready", "requirements": render_requirements}
         local["scene-review"] = {"status": "ready", "requirements": render_requirements}
         client = Mock()
-        client.require.return_value = {"capabilities": {"image": "ready"}}
+        client.require.return_value = {
+            "capabilities": {"text": "ready", "image": "ready"},
+            "services": {"hyperframes": {"providers": {"remote.gpu": {"status": "ready"}}}},
+            "skills": [{"id": name, "status": "ready"} for name in (
+                "motion.typography", "motion.transition", "motion.camera", "motion.composition",
+                "motion.graphics", "motion.effects", "motion.choreography", "motion.scene", "motion.synchronization",
+            )],
+        }
         with patch("atom_client.local_skills_status", return_value=local), patch("atom_client.client_for", return_value=client):
-            legacy_alias = atom_client.factory_doctor("cinematic-editorial")
-            premium = atom_client.factory_doctor(composition_id="missing-composition")
+            legacy_alias = atom_client.factory_preflight("cinematic-editorial")
+            premium = atom_client.factory_preflight(composition_id="missing-composition")
         self.assertEqual("passed", legacy_alias["result"])
         self.assertEqual("blocked", premium["result"])
         self.assertTrue(legacy_alias["skills"]["audio-transcribe"])
@@ -51,11 +58,18 @@ class FactoryCliTests(unittest.TestCase):
         local["scene-render"] = {"status": "ready", "requirements": requirements}
         local["scene-review"] = {"status": "ready", "requirements": requirements}
         client = Mock()
-        client.require.return_value = {"capabilities": {"image": "ready"}}
+        client.require.return_value = {
+            "capabilities": {"text": "ready", "image": "ready"},
+            "services": {"hyperframes": {"providers": {"remote.gpu": {"status": "ready"}}}},
+            "skills": [{"id": name, "status": "ready"} for name in (
+                "motion.typography", "motion.transition", "motion.camera", "motion.composition",
+                "motion.graphics", "motion.effects", "motion.choreography", "motion.scene", "motion.synchronization",
+            )],
+        }
         for alias in ("cinematic-editorial", "data-newsroom", "cinematic-premium-v2"):
             with self.subTest(alias=alias):
                 with patch("atom_client.local_skills_status", return_value=local), patch("atom_client.client_for", return_value=client):
-                    result = atom_client.factory_doctor(profile_id=alias)
+                    result = atom_client.factory_preflight(profile_id=alias)
                 self.assertEqual("premium", result["selected_inputs"]["quality"])
 
     def test_custom_profile_json_can_be_selected_without_a_pipeline_preset(self) -> None:
@@ -74,7 +88,7 @@ class FactoryCliTests(unittest.TestCase):
         with self.assertRaisesRegex(atom_client.AtomClientError, "outside the Factory definitions directory"):
             atom_client.factory_runner(runs_root=ROOT / "temporary-output")
 
-    def test_list_and_doctor_use_the_definitions_shipped_with_atom(self) -> None:
+    def test_factory_list_uses_shipped_definitions_and_doctor_is_independent(self) -> None:
         with TemporaryDirectory() as temporary:
             previous = os.environ.get("ATOM_CLIENT_HOME")
             os.environ["ATOM_CLIENT_HOME"] = temporary
@@ -88,6 +102,25 @@ class FactoryCliTests(unittest.TestCase):
                     os.environ.pop("ATOM_CLIENT_HOME", None)
                 else:
                     os.environ["ATOM_CLIENT_HOME"] = previous
+
+    def test_factory_doctor_reports_server_infrastructure_without_loading_a_line(self) -> None:
+        client = Mock()
+        client.require.side_effect = [
+            {"capabilities": {"text": "ready"}, "services": {"hyperframes": {"status": "ready"}}},
+            {"gpu": {"name": "RTX", "vram_mb": 8192}},
+            {"models": []},
+            {"status": "ready", "gpu_accelerated": True},
+            {"skills": []},
+        ]
+        with patch("atom_client.client_for", return_value=client), patch(
+            "atom_client.factory_runner", side_effect=AssertionError("doctor must not load a Factory Line")
+        ):
+            result = atom_client.factory_doctor()
+        self.assertEqual("passed", result["result"])
+        self.assertEqual("Atom Server infrastructure and runtime", result["scope"])
+        self.assertEqual("RTX", result["infrastructure"]["system"]["gpu"]["name"])
+        self.assertNotIn("factory", result["infrastructure"])
+        self.assertEqual(5, client.require.call_count)
 
     def test_list_discovers_factories_and_lines_from_definition_files(self) -> None:
         with redirect_stdout(io.StringIO()) as captured:

@@ -48,6 +48,25 @@ class RunStore:
         self._write_json(path, body)
         return path
 
+    def supersede_stage_attempt(self, run_id: str, stage_id: str, reason: str) -> None:
+        """Keep prior evidence while making the latest attempt runnable again."""
+        matches = sorted((self.run_dir(run_id) / "attempts").glob(f"*-{stage_id}.json"))
+        if not matches:
+            return
+        path = matches[-1]
+        value = json.loads(path.read_text(encoding="utf-8"))
+        attempt = value.get("attempt", {})
+        if not isinstance(attempt, dict) or attempt.get("status") != "done":
+            return
+        attempt["status"] = "blocked"
+        payload = value.get("payload", {})
+        if not isinstance(payload, dict):
+            payload = {}
+        payload["superseded"] = True
+        payload["superseded_reason"] = reason
+        value["attempt"], value["payload"] = attempt, payload
+        self._write_json(path, value)
+
     def write_evidence(self, run_id: str, name: str, payload: dict[str, object]) -> Path:
         if Path(name).name != name or not name.endswith(".json"):
             raise ValueError("Evidence name must be a JSON filename without path separators")

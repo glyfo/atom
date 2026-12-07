@@ -132,13 +132,21 @@ def _build_plan(project: dict[str, Any]) -> dict[str, Any]:
     if total_frames <= 0 or not math.isfinite(float(project.get("target_duration_seconds", 0))):
         raise MotionDesignError("Motion project needs a positive, finite target duration")
     cursor = 0
+    elapsed_seconds = 0.0
     scene_tracks = []
     elements: list[dict[str, Any]] = []
     for index, scene in enumerate(scenes):
         seconds = scene.get("duration_seconds")
         if not isinstance(seconds, (int, float)) or isinstance(seconds, bool) or seconds <= 0 or not math.isfinite(seconds):
             raise MotionDesignError(f"Scene {scene.get('id', index)} has an invalid duration")
-        length = max(1, round(seconds * fps))
+        elapsed_seconds += seconds
+        # Quantize cumulative boundaries, not each floating-point duration in
+        # isolation. Independent rounding can drop a frame across a multi-scene
+        # timeline (for example, seven 35-second scene durations at 30 fps).
+        end_frame = total_frames if index == len(scenes) - 1 else round(elapsed_seconds * fps)
+        length = end_frame - cursor
+        if length < 1:
+            raise MotionDesignError(f"Scene {scene.get('id', index)} is shorter than one output frame")
         motion = _scene_motion(scene, index, len(scenes), length)
         motion["start_frame"] = cursor
         scene_tracks.append({"scene_id": str(scene.get("id", index)), **motion})
@@ -163,7 +171,7 @@ def _build_plan(project: dict[str, Any]) -> dict[str, Any]:
         "fps": fps,
         "duration_frames": total_frames,
         "seed": seed,
-        "renderer": "hyperframes-cpu",
+        "renderer": "hyperframes",
         "components": {},
         "elements": elements,
         "scene_tracks": scene_tracks,
@@ -172,7 +180,7 @@ def _build_plan(project: dict[str, Any]) -> dict[str, Any]:
             {"id": "section-marker", "kind": "section-marker", "scope": "scene", "z_index": 90, "safe_area": "top"},
         ],
         "quality_gates": ["frame-coverage", "scene-track-coverage", "transition-bounds", "text-safe-area", "deterministic-seed"],
-        "limitations": ["CPU 2D and 2.5D only", "No WebGL or 3D renderer", "Visual relevance and narrative quality still require human review"],
+        "limitations": ["Motion tracks are declarative; renderer and graphics-block support are recorded separately", "Visual relevance and narrative quality still require human review"],
     }
     return plan
 
@@ -306,6 +314,26 @@ def evaluate_render(project_dir: Path, video_path: Path, output_dir: Path | None
     ffprobe = shutil.which("ffprobe")
     if not ffmpeg or not ffprobe:
         raise MotionDesignError("Motion evaluation requires ffmpeg and ffprobe")
+    has_3d = any(
+        isinstance(scene, dict) and any(
+            isinstance(block, dict) and block.get("layer") == "graphics" and block.get("id") == "root-zone-cutaway-3d"
+            for block in scene.get("design_blocks", [])
+        )
+        for scene in project.get("scenes", [])
+    )
+    render_manifest_path = video.with_suffix(video.suffix + ".manifest.json")
+    try:
+        render_manifest = json.loads(render_manifest_path.read_text(encoding="utf-8")) if render_manifest_path.is_file() else {}
+    except (OSError, json.JSONDecodeError):
+        render_manifest = {}
+    execution = render_manifest.get("execution", {}) if isinstance(render_manifest, dict) else {}
+    execution = execution if isinstance(execution, dict) else {}
+    renderer_name = str(execution.get("browser_renderer") or "")
+    hardware_webgl = (
+        execution.get("provider") == "remote.gpu"
+        and execution.get("browser_gpu") == "hardware"
+        and "NVIDIA" in renderer_name
+    )
     probe = subprocess.run([ffprobe, "-v", "error", "-count_frames", "-show_streams", "-show_format", "-of", "json", str(video)], capture_output=True, text=True, check=False, timeout=120)
     if probe.returncode:
         raise MotionDesignError(f"ffprobe could not inspect rendered video: {probe.stderr[-1000:]}")
@@ -354,6 +382,14 @@ def evaluate_render(project_dir: Path, video_path: Path, output_dir: Path | None
         {"id": "transition-bounds", "passed": all(0 <= int(item["transition"]["duration_frames"]) <= min(60, int(item["duration_frames"]) // 3) for item in plan["scene_tracks"])},
         {"id": "sampled-frames", "passed": len(frames) == len(sample_frames)},
     ]
+    if has_3d:
+        checks.append({
+            "id": "three-js-hardware-webgl",
+            "passed": hardware_webgl,
+            "provider": execution.get("provider"),
+            "browser_gpu": execution.get("browser_gpu"),
+            "renderer": renderer_name or None,
+        })
     columns = min(3, len(frames))
     positions = "|".join(f"{(index % columns) * 270}_{(index // columns) * 480}" for index in range(len(frames)))
     inputs: list[str] = []
@@ -368,11 +404,21 @@ def evaluate_render(project_dir: Path, video_path: Path, output_dir: Path | None
         raise MotionDesignError(f"Could not build motion contact sheet: {montage.stderr[-500:]}")
     report = {
         "schema": "atom.motion-evaluation/v1", "result": "passed" if all(item["passed"] for item in checks) else "failed",
-        "engine": "hyperframes", "backend": "cpu-2d-2.5d", "video": {"path": str(video), "sha256": hashlib.sha256(video.read_bytes()).hexdigest(), "bytes": video.stat().st_size, "width": stream.get("width"), "height": stream.get("height"), "fps": fps, "frames": frames_count, "duration_seconds": round(duration, 3)},
+        "engine": "hyperframes",
+        "backend": "remote-gpu-webgl" if hardware_webgl else "remote-or-local-cpu",
+        "render_execution": {
+            "provider": execution.get("provider"),
+            "browser_gpu": execution.get("browser_gpu"),
+            "renderer": renderer_name or None,
+            "video_encoder": execution.get("video_encoder"),
+            "gpu_metrics": execution.get("gpu_metrics"),
+            "manifest": str(render_manifest_path) if render_manifest else None,
+        },
+        "video": {"path": str(video), "sha256": hashlib.sha256(video.read_bytes()).hexdigest(), "bytes": video.stat().st_size, "width": stream.get("width"), "height": stream.get("height"), "fps": fps, "frames": frames_count, "duration_seconds": round(duration, 3)},
         "motion_plan": {"path": str(root / "motion-plan.json"), "sha256": hashlib.sha256((root / "motion-plan.json").read_bytes()).hexdigest(), "skills": sorted(plan.get("components", {})), "required_skills": list(SKILLS)},
         "checks": checks, "sampled_frames": frames, "contact_sheet": str(contact_sheet),
         "human_review_required": ["title hierarchy and text bounds", "visual continuity across scene transitions", "story and image relevance", "narration and motion synchronization"],
-        "limitations": plan.get("limitations", []), "created_unix_ms": round(time.time() * 1000),
+        "limitations": [item for item in plan.get("limitations", []) if not (hardware_webgl and ("WebGL" in item or "3D" in item))], "created_unix_ms": round(time.time() * 1000),
     }
     report_path = review_dir / "motion-evaluation.json"
     _write_json(report_path, report)

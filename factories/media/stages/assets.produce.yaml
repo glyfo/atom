@@ -3,6 +3,7 @@ version: 1.0.0
 objective: Produce the visual assets required by an approved video blueprint.
 inputs:
   - video-blueprint
+  - scene-plan
   - resolved-media-profile
 outputs:
   - asset-set
@@ -12,7 +13,7 @@ skills:
   - image.generate
   - brand.composition
 depends_on:
-  - video.blueprint.design
+  - scene.plan
 acceptance:
   - asset-completeness
   - brand-consistency
