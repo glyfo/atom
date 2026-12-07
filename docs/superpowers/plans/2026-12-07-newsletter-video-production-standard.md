@@ -81,9 +81,9 @@ Show producer-facing labels in the Run summary and folder index. Keep technical 
 - Before scene previews, validate every scene input, required font, layout bounds, render provider, and component dependency.
 - Before the first-cut preview, require all scene reviews and run deterministic checks for repeated layouts, missing visual evidence, title overflow, empty frames, and voice-to-scene timing.
 - Before the master render, require first-cut approval and a clean preview QC report.
-- Record each check with `check_id`, `status`, `reason`, `artifact_hashes`, and `cost_avoided` where a blocked check prevented a remote request.
+- Record each check with `check_id`, `status`, `reason`, `artifact_hashes`, and `remote_operations_skipped` when a check prevents a remote request.
 
-**Acceptance:** Invalid source, script, profile, storyboard, assets, or scene layout stops before the next paid-in-compute or long-running remote operation. Atom records the failed check and tells the producer what to fix.
+**Acceptance:** Invalid source, script, profile, storyboard, assets, or scene layout stops before the next long-running remote operation. Atom records the failed check and tells the producer what to fix.
 
 - [ ] Validate source, narrative, script, style, layout, and rights before image generation.
 - [ ] Validate scene inputs and provider support before preview rendering.
@@ -114,14 +114,14 @@ Show producer-facing labels in the Run summary and folder index. Keep technical 
 
 - Record request and response Artifact hashes, remote provider, server version, renderer version, GPU evidence, elapsed time, and retry number for each remote call.
 - Record whether a request was skipped, rejected in preflight, completed, or failed. Never mark a remote render as GPU-accelerated without server evidence.
-- Add a Run cost summary with model calls, generated assets, preview renders, master renders, elapsed time, and transferred bytes. Show unknown costs as unknown rather than estimating them as zero.
+- Add a Run remote-usage record with provider-reported operations, generated assets, preview and master renders, elapsed time, GPU evidence, and transferred bytes when available. Keep this technical evidence with the Run, outside the producer board.
 - Preserve OTLP spans and add producer-facing links from each board stage to its evidence and trace span.
 
 **Acceptance:** An editor can see what ran and what it produced. An engineer or agent can follow the same execution through trace spans and hashes.
 
 - [ ] Record remote provider, versions, timing, retries, GPU evidence, and Artifact hashes.
 - [ ] Distinguish skipped, rejected, completed, and failed work.
-- [ ] Add a Run cost and transfer summary without treating unknown costs as zero.
+- [ ] Add a technical remote-usage record. Keep unreported values unknown and place it in Run evidence.
 - [ ] Link production board rows to evidence and OTLP spans.
 
 ### Task 6: Validate the production standard
@@ -138,7 +138,7 @@ Show producer-facing labels in the Run summary and folder index. Keep technical 
 - [ ] Add tests for normal, data-heavy, unsupported-claim, rejected-treatment, revision, and remote-failure cases.
 - [ ] Run one representative production outside the repository.
 - [ ] Review all handoff artifacts and rerun only affected scenes.
-- [ ] Compare rework, avoided remote work, render time, defect detection, and producer review time against a saved baseline.
+- [ ] Compare rework, skipped remote operations, render time, defect detection, and producer review time against a saved baseline.
 
 ## Rollout order
 
@@ -146,7 +146,7 @@ Show producer-facing labels in the Run summary and folder index. Keep technical 
 2. Add treatment and storyboard approval gates.
 3. Move deterministic preflight checks ahead of remote image generation and rendering.
 4. Apply shared style tokens and scene-level visual checks.
-5. Add cost and remote execution summaries.
+5. Add engineering-only remote execution evidence.
 6. Run and review one representative newsletter production before changing the default Line version.
 
 Do not claim that the Line is industry standard or 100× better until producers have used it on multiple newsletters and the measured review and rework metrics improve against the saved baseline.

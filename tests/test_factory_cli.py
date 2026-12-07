@@ -14,6 +14,17 @@ import atom_client
 
 ROOT = Path(__file__).resolve().parents[1]
 class FactoryCliTests(unittest.TestCase):
+    def test_factory_help_exposes_the_editorial_approval_steps(self) -> None:
+        with redirect_stdout(io.StringIO()) as captured:
+            with self.assertRaises(SystemExit) as exit_result:
+                atom_client.main(["factory", "--help"])
+        self.assertEqual(0, exit_result.exception.code)
+        help_text = captured.getvalue()
+        self.assertIn("approve-treatment", help_text)
+        self.assertIn("approve-storyboard", help_text)
+        self.assertIn("submit-scene-review", help_text)
+        self.assertIn("submit-sequence-review", help_text)
+
     def test_factory_runner_uses_the_in_process_atom_skill_registry(self) -> None:
         runner = atom_client.factory_runner()
         self.assertIsNotNone(runner.skill_registry)

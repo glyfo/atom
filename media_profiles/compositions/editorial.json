@@ -7,7 +7,18 @@
   "editorial_system": {
     "narrative_roles": ["opening", "evidence", "explanation", "implication", "conclusion"],
     "bookends": {"opening_layout": "hero-image", "closing_layout": "closing-frame", "both_image_led": true},
-    "typography": {"headline_scale": "type_scale.title", "hook_scale": "type_scale.hook", "body_scale": "type_scale.body", "eyebrow_scale": "type_scale.label", "metric_scale": "type_scale.numeric", "max_headline_lines": 3, "one_headline_per_scene": true},
+    "typography": {
+      "headline_scale": "type_scale.title", "hook_scale": "type_scale.hook", "body_scale": "type_scale.body", "eyebrow_scale": "type_scale.label", "metric_scale": "type_scale.numeric", "max_headline_lines": 3, "one_headline_per_scene": true,
+      "roles": {
+        "headline": {"font": "display", "scale": "title", "weight": 750, "line_height": 1.04, "min_size": 62, "max_size": 88, "max_width_percent": 84, "max_lines": 3, "minimum_contrast": 4.5},
+        "supporting_line": {"font": "body", "scale": "body", "weight": 550, "line_height": 1.2, "min_size": 38, "max_size": 48, "max_width_percent": 82, "max_lines": 3, "minimum_contrast": 4.5},
+        "body": {"font": "body", "scale": "body", "weight": 450, "line_height": 1.28, "min_size": 38, "max_size": 48, "max_width_percent": 82, "max_lines": 4, "minimum_contrast": 4.5},
+        "metric": {"font": "mono", "scale": "numeric", "weight": 750, "line_height": 1, "min_size": 112, "max_size": 160, "max_width_percent": 84, "max_lines": 1, "minimum_contrast": 4.5},
+        "source_label": {"font": "mono", "scale": "label", "weight": 700, "line_height": 1.1, "min_size": 28, "max_size": 36, "max_width_percent": 84, "max_lines": 2, "minimum_contrast": 4.5},
+        "caption": {"font": "body", "scale": "caption", "weight": 550, "line_height": 1.18, "min_size": 36, "max_size": 44, "max_width_percent": 84, "max_lines": 2, "minimum_contrast": 4.5},
+        "closing_action": {"font": "display", "scale": "hook", "weight": 750, "line_height": 1.04, "min_size": 62, "max_size": 88, "max_width_percent": 84, "max_lines": 3, "minimum_contrast": 4.5}
+      }
+    },
     "layout": {"safe_area_source": "format-profile", "headline_max_width_percent": 84, "max_supporting_lines": 3, "no_description_or_prompt_text_on_screen": true},
     "imagery": {"minimum_distinct_story_scenes": 3, "avoid_repeated_scene_image": true, "image_is_evidence_or_context": true},
     "continuity": {"persistent_motifs_max": 2, "transition_changes_require_story_reason": true}

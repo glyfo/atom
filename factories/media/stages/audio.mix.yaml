@@ -1,6 +1,13 @@
 id: audio.mix
 version: 1.0.0
 objective: Produce the final video by preserving the render or mixing supplied narration and music.
+display_name: Master render
+production_phase: 11-master-render
+folder_name: master-render
+purpose: Mix narration and music into the approved video.
+owner: Audio editor
+producer_action: Check narration clarity and levels.
+review_output: Mixed master
 inputs:
   - rendered-video
   - resolved-media-profile

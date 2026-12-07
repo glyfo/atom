@@ -105,7 +105,7 @@ class LocalRunner:
             if stage_id is None:
                 raise RunError(f"No runnable Stage remains for Run '{run_id}'; check Stage dependencies")
             gate = self._stage_gate(stage_id)
-            if gate is not None and not self._approved(run_id, f"{gate['evidence']}.json"):
+            if gate is not None and not self._approved(run_id, gate):
                 status = self._gate_status(gate["evidence"])
                 self.store.set_status(run_id, status)
                 self._refresh_trace(replace(run, status=status))
@@ -133,13 +133,27 @@ class LocalRunner:
         self._refresh_trace(replace(run, status="done"))
         return replace(run, status="done")
 
+    def approve_treatment(self, run_id: str) -> None:
+        self._approve(run_id, "awaiting_treatment_approval", "treatment-approval", "directorial-treatment")
+
+    def approve_storyboard(self, run_id: str) -> None:
+        self._approve(run_id, "awaiting_storyboard_approval", "storyboard-approval", "storyboard")
+
     def approve_assets(self, run_id: str) -> None:
-        self._assert_status(run_id, "awaiting_asset_approval")
-        self.store.write_evidence(run_id, "asset-approval.json", {"approved": True})
+        self._approve(run_id, "awaiting_asset_approval", "asset-approval", "asset-set")
 
     def approve_release(self, run_id: str) -> None:
-        self._assert_status(run_id, "awaiting_release_approval")
-        self.store.write_evidence(run_id, "release-approval.json", {"approved": True})
+        self._approve(run_id, "awaiting_release_approval", "release-approval", "video")
+
+    def _approve(self, run_id: str, status: str, evidence: str, artifact_type: str) -> None:
+        self._assert_status(run_id, status)
+        artifact = self.artifacts.resolve(run_id, artifact_type)
+        self.store.write_evidence(run_id, f"{evidence}.json", {
+            "approved": True,
+            "artifact_type": artifact_type,
+            "artifact_sha256": artifact.sha256,
+            "approved_at": datetime.now(timezone.utc).isoformat(),
+        })
 
     def submit_scene_review(self, run_id: str, source: Path) -> Run:
         return self._submit_review(run_id, source, evidence="scene-review-submission", status="awaiting_scene_review")
@@ -159,10 +173,20 @@ class LocalRunner:
             raise RunError("Review submission must identify reviewer")
         if review.get("decision") not in {"passed", "revise"}:
             raise RunError("Review decision must be passed or revise")
+        preview_dir = self._workspace(run_id) / "project" / ("scene-previews" if evidence == "scene-review-submission" else "sequence-preview")
+        try:
+            preview_manifest = json.loads((preview_dir / "manifest.json").read_text(encoding="utf-8"))
+            preview_record = preview_manifest.get("render", {}) if isinstance(preview_manifest, dict) else {}
+            preview_sha256 = preview_record.get("sha256") if isinstance(preview_record, dict) else None
+        except (OSError, json.JSONDecodeError):
+            preview_sha256 = None
+        if not isinstance(preview_sha256, str) or review.get("preview_sha256") != preview_sha256:
+            raise RunError("Review submission does not match the current preview. Use its current review-template.json.")
         trace_id = hashlib.sha256(f"{run_id}:{evidence}:{time.time_ns()}".encode()).hexdigest()[:32]
         self.store.write_evidence(run_id, f"{evidence}.json", {
             "approved": True, "review": review, "submitted_at": datetime.now(timezone.utc).isoformat(),
             "trace_id": trace_id, "input_sha256": hashlib.sha256(source.expanduser().read_bytes()).hexdigest(),
+            "reviewed_preview_sha256": preview_sha256,
         })
         return self.resume(run_id)
 
@@ -176,6 +200,14 @@ class LocalRunner:
         value["run_dir"] = str(self.store.run_dir(run_id))
         value["line_output_dir"] = str(self.store.run_dir(run_id) / self.line.id)
         value["trace_file"] = str(self.store.run_dir(run_id) / self.line.id / "trace.json")
+        next_stage = value.get("next_stage")
+        if isinstance(next_stage, str):
+            definition = self.definitions.stage(next_stage, self.line.factory)
+            value["next_stage_name"] = definition.get("display_name", next_stage)
+            value["next_production_phase"] = definition.get("production_phase")
+            value["next_stage_dir"] = str(StageView(
+                store=self.store, artifacts=self.artifacts, definitions=self.definitions, line=self.line,
+            ).stage_dir(run_id, next_stage))
         return value
 
     def _run_stage(self, run: Run, stage_id: str) -> None:
@@ -541,6 +573,11 @@ class LocalRunner:
                 self.artifacts.register_file(run, "narrative", self.definitions.artifact_version("narrative"), stage_id, narrative),
                 self.artifacts.register_file(run, "directorial-treatment", self.definitions.artifact_version("directorial-treatment"), stage_id, files["directorial-treatment"]),
             ]
+        if stage_id == "scene.plan":
+            return [
+                primary,
+                self.artifacts.register_file(run, "storyboard", self.definitions.artifact_version("storyboard"), stage_id, project / "storyboard.json"),
+            ]
         if stage_id == "timeline.compose":
             cues = files["caption-cues"]
             return [
@@ -555,6 +592,21 @@ class LocalRunner:
         return [primary]
 
     def _write_failed_attempt(self, run: Run, stage_id: str, message: str) -> None:
+        skipped = {
+            "scene.plan": ["assets.produce", "scene.preview", "sequence.preview", "video.render"],
+            "quality.evaluate": ["sequence.preview", "video.render"],
+        }.get(stage_id)
+        if skipped:
+            self.store.write_evidence(run.id, f"preflight-{stage_id.replace('.', '-')}.json", {
+                "schema": "atom.factory-preflight-check/v1",
+                "check_id": f"{stage_id}.acceptance",
+                "status": "failed",
+                "reason": message,
+                "stage": stage_id,
+                "skipped_operations": skipped,
+                "remote_operations_skipped": True,
+                "created_at": datetime.now(timezone.utc).isoformat(),
+            })
         existing = sorted((self.store.run_dir(run.id) / "attempts").glob(f"*-{stage_id}.json"))
         if existing:
             record = json.loads(existing[-1].read_text(encoding="utf-8"))
@@ -653,16 +705,20 @@ class LocalRunner:
 
     def _invalidate_for_review(self, run_id: str, stage_id: str) -> None:
         report = self._review_report(run_id, stage_id)
-        # A structured scene patch changes the director's plan input. Re-run
-        # from scene.plan so its artifact, voice (when relevant), assets,
-        # components, previews, and downstream evidence all share the same
-        # revision. Content-addressed component paths keep unchanged scenes
-        # stable even though validation stages are replayed.
-        downstream = list(self.line.stages[self.line.stages.index("scene.plan"):])
-        reason = f"superseded after {stage_id} requested revisions"
+        # Scene patches do not change source claims, treatment, narration, or
+        # generated images. Rebuild scene components and downstream renders;
+        # content-addressed components retain hashes for unchanged scenes.
+        evidence_name = "scene-revisions.json" if stage_id == "scene.review" else "sequence-revisions.json"
+        changed_ids = report.get("scene_ids", []) if stage_id == "sequence.review" else [
+            item.get("scene_id") for item in report.get("scenes", [])
+            if isinstance(item, dict) and item.get("decision") == "revise"
+        ]
+        downstream = list(self.line.stages[self.line.stages.index("scene.component.build"):])
+        reason = f"superseded after {stage_id} requested revisions for {', '.join(map(str, changed_ids))}"
+        stage_view = StageView(store=self.store, artifacts=self.artifacts, definitions=self.definitions, line=self.line)
         for affected in downstream:
             self.store.supersede_stage_attempt(run_id, affected, reason)
-            stage_path = self.store.run_dir(run_id) / self.line.id / f"{self.line.stages.index(affected)+1:02d}-{affected}" / "evidence" / "stage.json"
+            stage_path = stage_view.stage_dir(run_id, affected) / "evidence" / "stage.json"
             if stage_path.is_file():
                 try:
                     record = json.loads(stage_path.read_text(encoding="utf-8"))
@@ -671,14 +727,10 @@ class LocalRunner:
                 if isinstance(record, dict) and record.get("status") == "passed":
                     record.update({"status": "superseded", "superseded_reason": reason, "superseded_by": stage_id})
                     stage_path.write_text(json.dumps(record, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-        evidence_name = "scene-revisions.json" if stage_id == "scene.review" else "sequence-revisions.json"
         self.store.write_evidence(run_id, evidence_name, {
             "source_review_stage": stage_id,
             "decision": report.get("decision"),
-            "scene_ids": report.get("scene_ids") if stage_id == "sequence.review" else [
-                item.get("scene_id") for item in report.get("scenes", [])
-                if isinstance(item, dict) and item.get("decision") == "revise"
-            ],
+            "scene_ids": changed_ids,
             "report_sha256": hashlib.sha256(json.dumps(report, sort_keys=True).encode("utf-8")).hexdigest(),
             "created_at": datetime.now(timezone.utc).isoformat(),
         })
@@ -718,11 +770,16 @@ class LocalRunner:
         kind, evidence = raw.get("kind"), raw.get("evidence")
         if kind not in {"human-approval", "review-submission"} or not isinstance(evidence, str) or not evidence:
             raise RunError(f"Stage '{stage_id}' has an invalid gate")
-        return {"kind": kind, "evidence": evidence}
+        artifact = raw.get("artifact")
+        if artifact is not None and (not isinstance(artifact, str) or not artifact):
+            raise RunError(f"Stage '{stage_id}' gate artifact must be a nonempty string")
+        return {"kind": kind, "evidence": evidence, **({"artifact": artifact} if artifact else {})}
 
     @staticmethod
     def _gate_status(evidence: str) -> str:
         statuses = {
+            "treatment-approval": "awaiting_treatment_approval",
+            "storyboard-approval": "awaiting_storyboard_approval",
             "asset-approval": "awaiting_asset_approval",
             "scene-review-submission": "awaiting_scene_review",
             "sequence-review-submission": "awaiting_sequence_review",
@@ -753,9 +810,21 @@ class LocalRunner:
     def _attempt_number(self, run_id: str, stage_id: str) -> int:
         return 1 + sum(path.name.endswith(f"-{stage_id}.json") for path in (self.store.run_dir(run_id) / "attempts").glob("*.json"))
 
-    def _approved(self, run_id: str, name: str) -> bool:
-        path = self.store.run_dir(run_id) / "evidence" / name
-        return path.is_file() and json.loads(path.read_text(encoding="utf-8")).get("approved") is True
+    def _approved(self, run_id: str, gate: dict[str, str]) -> bool:
+        path = self.store.run_dir(run_id) / "evidence" / f"{gate['evidence']}.json"
+        if not path.is_file():
+            return False
+        evidence = json.loads(path.read_text(encoding="utf-8"))
+        if evidence.get("approved") is not True:
+            return False
+        artifact_type = gate.get("artifact")
+        if not artifact_type:
+            return True
+        try:
+            artifact = self.artifacts.resolve(run_id, artifact_type)
+        except FileNotFoundError:
+            return False
+        return evidence.get("artifact_type") == artifact_type and evidence.get("artifact_sha256") == artifact.sha256
 
     def _assert_status(self, run_id: str, status: str) -> None:
         if self.store.load(run_id).get("status") != status:

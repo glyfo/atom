@@ -1,6 +1,13 @@
 id: video.blueprint.design
-version: 1.0.0
+version: 1.1.0
 objective: Direct the newsletter story into a coherent audiovisual treatment and blueprint.
+display_name: Editorial treatment
+production_phase: 03-editorial-treatment
+folder_name: editorial-treatment
+purpose: Set the audience promise, central message, story arc, opening, and conclusion.
+owner: Creative director
+producer_action: Review and approve the treatment before the storyboard is planned.
+review_output: Director treatment and narrative
 inputs:
   - content-brief
   - resolved-media-profile

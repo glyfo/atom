@@ -1,6 +1,13 @@
 id: assets.review
 version: 1.0.0
 objective: Record operator approval of the assets selected for video composition.
+display_name: Visual assets
+production_phase: 06-visual-assets
+folder_name: visual-assets
+purpose: Approve the selected assets before scene assembly.
+owner: Producer
+producer_action: Approve the exact asset set shown in the review folder.
+review_output: Approved asset set
 inputs:
   - asset-set
   - resolved-media-profile
@@ -15,5 +22,6 @@ depends_on:
 gate:
   kind: human-approval
   evidence: asset-approval
+  artifact: asset-set
 acceptance:
   - asset-review-recorded

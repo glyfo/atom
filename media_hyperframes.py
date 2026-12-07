@@ -315,10 +315,46 @@ def build_hyperframes_project(bundle_dir: Path) -> Path:
     safe_bottom = int(safe.get("bottom", 224)) if isinstance(safe, dict) else 224
     safe_left = int(safe.get("left", 88)) if isinstance(safe, dict) else 88
     editorial = style.get("editorial_system", {}) if isinstance(style, dict) else {}
+    typography_rules = editorial.get("typography", {}) if isinstance(editorial, dict) else {}
+    roles = typography_rules.get("roles", {}) if isinstance(typography_rules, dict) else {}
+    roles = roles if isinstance(roles, dict) else {}
+
+    def role_size(role_name: str, fallback: int) -> int:
+        role = roles.get(role_name, {})
+        if not isinstance(role, dict):
+            return fallback
+        scale_name = role.get("scale")
+        value = scale.get(scale_name, fallback) if isinstance(scale_name, str) and isinstance(scale, dict) else fallback
+        return max(int(role.get("min_size", fallback)), min(int(role.get("max_size", fallback)), int(value)))
+
+    def role_font(role_name: str, fallback: str) -> str:
+        role = roles.get(role_name, {})
+        role = role if isinstance(role, dict) else {}
+        family = role.get("font")
+        if family == "mono":
+            return font_families.get("mono", "Menlo")
+        if family == "body":
+            return body_font
+        if family == "display":
+            return display_font
+        return fallback
+
+    headline_role = roles.get("headline", {}) if isinstance(roles.get("headline", {}), dict) else {}
+    supporting_role = roles.get("supporting_line", {}) if isinstance(roles.get("supporting_line", {}), dict) else {}
+    body_role = roles.get("body", {}) if isinstance(roles.get("body", {}), dict) else {}
+    metric_role = roles.get("metric", {}) if isinstance(roles.get("metric", {}), dict) else {}
+    source_role = roles.get("source_label", {}) if isinstance(roles.get("source_label", {}), dict) else {}
+    closing_role = roles.get("closing_action", {}) if isinstance(roles.get("closing_action", {}), dict) else {}
     layout_rules = editorial.get("layout", {}) if isinstance(editorial, dict) else {}
     headline_percent = int(layout_rules.get("headline_max_width_percent", 84)) if isinstance(layout_rules, dict) else 84
+    headline_percent = int(headline_role.get("max_width_percent", headline_percent))
     headline_width = round(1080 * headline_percent / 100)
-    css_theme = ";".join(f"--{key}:{value}" for key, value in theme.items()) + f";--font-display:'{display_font}',Arial,sans-serif;--font-body:'{body_font}',Arial,sans-serif;--type-title:{title_px}px;--type-hook:{hook_px}px;--type-body:{body_px}px;--type-label:{label_px}px;--type-metric:{metric_px}px;--safe-top:{safe_top}px;--safe-right:{safe_right}px;--safe-bottom:{safe_bottom}px;--safe-left:{safe_left}px;--headline-width:{headline_width}px"
+    title_px = role_size("headline", title_px)
+    hook_px = role_size("closing_action", hook_px)
+    body_px = role_size("body", body_px)
+    label_px = role_size("source_label", label_px)
+    metric_px = max(128, role_size("metric", metric_px))
+    css_theme = ";".join(f"--{key}:{value}" for key, value in theme.items()) + f";--font-display:'{display_font}',Arial,sans-serif;--font-body:'{body_font}',Arial,sans-serif;--font-headline:'{role_font('headline', display_font)}',Arial,sans-serif;--font-support:'{role_font('supporting_line', body_font)}',Arial,sans-serif;--font-label:'{role_font('source_label', body_font)}',Arial,sans-serif;--font-metric:'{role_font('metric', 'Menlo')}',monospace;--type-title:{title_px}px;--type-hook:{hook_px}px;--type-body:{body_px}px;--type-support:{role_size('supporting_line', body_px)}px;--type-label:{label_px}px;--type-metric:{metric_px}px;--headline-line-height:{headline_role.get('line_height', 1.08)};--support-line-height:{supporting_role.get('line_height', 1.2)};--body-line-height:{body_role.get('line_height', 1.3)};--source-line-height:{source_role.get('line_height', 1.1)};--headline-weight:{headline_role.get('weight', 750)};--body-weight:{body_role.get('weight', 450)};--headline-width:{headline_width}px"
     css = f"""
 :root{{{css_theme}}}
 *{{box-sizing:border-box}}html,body{{margin:0;width:1080px;height:1920px;overflow:hidden;background:var(--background);color:var(--foreground);font-family:var(--font-body)}}
@@ -328,12 +364,12 @@ def build_hyperframes_project(bundle_dir: Path) -> Path:
 .shade{{background:linear-gradient(180deg,rgba(7,22,17,.12) 0%,rgba(7,22,17,.24) 32%,rgba(7,22,17,.88) 100%)}}
 .content{{position:absolute;inset:0;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;padding:var(--safe-top) var(--safe-right) calc(var(--safe-bottom) + 100px) var(--safe-left);gap:36px}}
 .hero-image .content,.closing-frame .content{{justify-content:flex-end}}.split-editorial .content{{right:38%;padding-right:30px;background:linear-gradient(90deg,var(--background) 70%,transparent)}}
-.metric-highlight .content,.process-flow .content{{justify-content:center}}.eyebrow{{font-size:var(--type-label);line-height:1.1;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--accent);margin:0 0 18px;min-height:0}}
-.headline{{font-family:var(--font-display);font-size:var(--type-title);line-height:1.08;letter-spacing:-.045em;font-weight:750;max-width:min(900px,var(--headline-width));margin:0;text-wrap:balance;overflow-wrap:anywhere}}
+.metric-highlight .content,.process-flow .content{{justify-content:center}}.eyebrow{{font-family:var(--font-label);font-size:var(--type-label);line-height:var(--source-line-height);font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--accent);margin:0 0 18px;min-height:0}}
+.headline{{font-family:var(--font-headline);font-size:var(--type-title);line-height:var(--headline-line-height);letter-spacing:-.045em;font-weight:var(--headline-weight);max-width:min(900px,var(--headline-width));margin:0;text-wrap:balance;overflow-wrap:anywhere}}
 .hero-image .headline,.closing-frame .headline{{font-size:var(--type-hook)}}
-.body{{font-size:var(--type-body);line-height:1.3;color:var(--muted);max-width:850px;margin:0}}
+.body{{font-size:var(--type-body);line-height:var(--body-line-height);font-weight:var(--body-weight);color:var(--muted);max-width:850px;margin:0}}
 .metric{{display:flex;flex-direction:column;gap:24px;width:100%;padding:80px 64px;border:1px solid color-mix(in srgb,var(--accent),transparent 36%);border-radius:36px;background:color-mix(in srgb,var(--panel),transparent 6%)}}
-.metric strong{{font-size:var(--type-metric);line-height:1;font-variant-numeric:tabular-nums;color:var(--accent)}}.metric span{{font-size:var(--type-body);line-height:1.18;font-weight:650}}
+.metric strong{{font-family:var(--font-metric);font-size:var(--type-metric);line-height:1;font-variant-numeric:tabular-nums;color:var(--accent)}}.metric span{{font-size:var(--type-support);line-height:var(--support-line-height);font-weight:650}}
 .steps{{list-style:none;padding:0;margin:0;width:100%;display:grid;gap:22px}}.steps li{{display:flex;align-items:center;gap:24px;padding:28px 30px;border:1px solid color-mix(in srgb,var(--accent),transparent 50%);border-radius:24px;background:linear-gradient(135deg,color-mix(in srgb,var(--panel),transparent 2%),color-mix(in srgb,var(--background),transparent 4%));font-size:var(--type-label);line-height:1.18;font-weight:650;box-shadow:0 16px 48px rgba(0,0,0,.18)}}.steps b{{flex:0 0 auto;color:var(--accent);font-size:var(--type-label);font-variant-numeric:tabular-nums}}
 .process-flow.block-root-zone-cutaway-3d .headline,.process-flow.block-root-zone-cutaway-3d .eyebrow,.process-flow.block-root-zone-cutaway-3d .steps{{width:47%;max-width:480px}}
 .process-flow.block-root-zone-cutaway-3d .headline{{font-size:var(--type-title);line-height:1.04;max-width:460px}}

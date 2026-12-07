@@ -1,6 +1,13 @@
 id: motion.evaluate
 version: 1.0.0
 objective: Inspect sampled frames and technical render evidence from the composed motion timeline.
+display_name: Master render
+production_phase: 11-master-render
+folder_name: master-render
+purpose: Inspect rendered frames and compare them with the motion plan.
+owner: Quality editor
+producer_action: Resolve frame defects before audio mastering.
+review_output: Motion inspection report
 inputs:
   - rendered-video
   - motion-plan

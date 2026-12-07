@@ -1,6 +1,13 @@
 id: content.extract
 version: 1.0.0
 objective: Extract source-backed claims and metrics from the newsletter without writing the story or storyboard.
+display_name: Source and fact check
+production_phase: 02-source-and-fact-check
+folder_name: source-and-fact-check
+purpose: Extract verifiable claims, figures, names, and source passages.
+owner: Research editor
+producer_action: Confirm that every claim points to the supplied newsletter.
+review_output: Claim sheet with source excerpts
 inputs:
   - newsletter
 outputs:

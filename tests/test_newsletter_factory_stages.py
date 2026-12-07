@@ -24,7 +24,7 @@ class NewsletterFactorySceneComponentsTest(unittest.TestCase):
         }), encoding="utf-8")
         (project / "storyboard.json").write_text(json.dumps({"scenes": [{"id": "hook", "kind": "hook", "narration": "A source-backed opening."}]}), encoding="utf-8")
         (project / "manifest.json").write_text(json.dumps({"style": {"id": "premium"}}), encoding="utf-8")
-        (project / "asset-plan.json").write_text(json.dumps({"assets": []}), encoding="utf-8")
+        (project / "asset-plan.json").write_text(json.dumps({"assets": [], "review_status": "approved_by_operator"}), encoding="utf-8")
         (project / "source.md").write_text("A source.", encoding="utf-8")
         (project / "content-brief.json").write_text(json.dumps({"claims": []}), encoding="utf-8")
         return project
@@ -119,7 +119,7 @@ class NewsletterFactorySceneComponentsTest(unittest.TestCase):
             plan["scenes"] = [{"scene_id": item["id"], "duration_seconds": item["duration_seconds"], "design_blocks": []} for item in json.loads((project / "scene.json").read_text())["scenes"]]
             (project / "scene-plan.json").write_text(json.dumps(plan), encoding="utf-8")
             (project / "storyboard.json").write_text(json.dumps({"scenes": []}), encoding="utf-8")
-            (project / "asset-plan.json").write_text(json.dumps({"approved_assets": []}), encoding="utf-8")
+            (project / "asset-plan.json").write_text(json.dumps({"approved_assets": [], "assets": [], "review_status": "approved_by_operator"}), encoding="utf-8")
             build_scene_components(project)
             manifest = json.loads((project / "scene-components/manifest.json").read_text())
             component_path = project / "scene-components" / manifest["components"][0]["path"] / "component.json"

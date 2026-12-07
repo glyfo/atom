@@ -1,6 +1,13 @@
 id: motion.design
 version: 1.0.0
 objective: Compose reusable CPU motion skills into one validated, frame-based timeline for the newsletter video.
+display_name: First cut
+production_phase: 09-first-cut
+folder_name: first-cut
+purpose: Coordinate scene motion, transitions, and narration timing.
+owner: Motion designer
+producer_action: Check continuity and pacing across scene boundaries.
+review_output: Motion plan
 inputs:
   - timeline
   - approved-asset-set

@@ -1,6 +1,13 @@
 id: quality.evaluate
 version: 1.0.0
 objective: Run deterministic premium-policy checks before spending time on a full-sequence preview or master render.
+display_name: First cut
+production_phase: 09-first-cut
+folder_name: first-cut
+purpose: Run deterministic editorial and technical checks before sequence rendering.
+owner: Quality editor
+producer_action: Resolve any failed policy check before rendering a sequence preview.
+review_output: First-cut quality report
 inputs:
   - video-blueprint
   - approved-asset-set

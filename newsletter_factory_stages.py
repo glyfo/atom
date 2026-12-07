@@ -118,6 +118,12 @@ def build_scene_plan(project: Path, *, target_duration_seconds: int) -> dict[str
     if not isinstance(editorial_typography, dict) or not isinstance(editorial_typography.get("max_headline_lines"), int):
         raise ValueError("Editorial profile must specify a maximum headline line count")
     max_lines = min(max_lines, editorial_typography["max_headline_lines"])
+    type_roles = editorial_typography.get("roles", {})
+    headline_role = type_roles.get("headline", {}) if isinstance(type_roles, dict) else {}
+    if isinstance(headline_role, dict):
+        role_lines = headline_role.get("max_lines")
+        if isinstance(role_lines, int):
+            max_lines = min(max_lines, role_lines)
     quality_policy = style["quality_policy"]
     minimum_images = int(quality_policy.get("minimum_approved_image_scenes", 0))
     minimum_layouts = int(quality_policy.get("minimum_distinct_layouts", 0))
@@ -178,7 +184,10 @@ def build_scene_plan(project: Path, *, target_duration_seconds: int) -> dict[str
         canvas_width = int(canvas.get("width", 1080))
         safe_area = style.get("safe_area", {}) if isinstance(style.get("safe_area"), dict) else {}
         safe_width = canvas_width - int(safe_area.get("left", 0)) - int(safe_area.get("right", 0))
-        if layout == "split-editorial":
+        role_width = headline_role.get("max_width_percent") if isinstance(headline_role, dict) else None
+        if isinstance(role_width, int):
+            headline_width = min(safe_width, int(canvas_width * role_width / 100))
+        elif layout == "split-editorial":
             headline_width = min(safe_width, int(canvas_width * 0.55))
         elif layout == "process-flow" and is_3d_layout:
             headline_width = min(safe_width, 460)
@@ -213,6 +222,9 @@ def build_scene_plan(project: Path, *, target_duration_seconds: int) -> dict[str
                 "visual_direction": str(story.get("visual_direction", "")),
                 "image_prompt": str(story.get("image_prompt", "")),
                 "image_path": story.get("image_path"),
+                "provenance_required": True,
+                "rights_review_required": True,
+                "rights_status_before_review": "not_verified",
             },
             "render_requirements": {
                 "provider": "remote.gpu" if required_gpu else "remote.cpu",
@@ -256,6 +268,7 @@ def build_scene_plan(project: Path, *, target_duration_seconds: int) -> dict[str
                 "scene_source_evidence": "passed", "screen_text_limits": "passed", "asset_prompts": "passed",
                 "premium_image_coverage": "passed", "layout_variety": "passed", "layout_repetition": "passed",
                 "bookend_layouts": "passed", "target_duration": "passed", "resolved_editorial_style": "passed",
+                "asset_rights": "review_required_before_scene_assembly",
             },
             "metrics": {"narration_words": words, "estimated_narration_seconds": round(estimated_seconds, 2), "planned_image_scenes": required_images, "distinct_layouts": len(layouts), "layout_counts": layout_counts},
         },
@@ -278,6 +291,15 @@ def build_scene_components(project: Path) -> dict[str, Any]:
     timeline_by_id = {str(item.get("id")): item for item in timeline_scenes if isinstance(item, dict)}
     storyboard = _read(project / "storyboard.json")
     storyboard_by_id = {str(item.get("id")): item for item in storyboard.get("scenes", []) if isinstance(item, dict)}
+    asset_plan = _read(project / "asset-plan.json")
+    if asset_plan.get("review_status") != "approved_by_operator":
+        raise ValueError("Scene assembly requires an approved asset board")
+    assets_for_review = asset_plan.get("assets", [])
+    if not isinstance(assets_for_review, list) or any(
+        isinstance(item, dict) and item.get("rights_review_status") != "reviewed_by_operator"
+        for item in assets_for_review
+    ):
+        raise ValueError("Scene assembly requires an operator review of each asset's usage terms")
     manifest = _read(project / "manifest.json")
     style = manifest.get("style", {})
     style_id = style.get("id") if isinstance(style, dict) else None
@@ -309,7 +331,7 @@ def build_scene_components(project: Path) -> dict[str, Any]:
             "plan_sha256": _digest(project / "scene-plan.json"),
             "storyboard_sha256": _digest(project / "storyboard.json"),
             "profile_id": style_id,
-            "assets": [asset for asset in _read(project / "asset-plan.json").get("assets", []) if isinstance(asset, dict) and asset.get("scene_id") == scene_id],
+            "assets": [asset for asset in assets_for_review if isinstance(asset, dict) and asset.get("scene_id") == scene_id],
             "renderer": "HyperFrames",
         }
         component_bytes = json.dumps(component, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")

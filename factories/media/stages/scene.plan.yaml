@@ -1,12 +1,20 @@
 id: scene.plan
-version: 1.0.0
+version: 1.2.0
 objective: Convert the director treatment into source-backed scenes using approved reusable media blocks.
+display_name: Storyboard and shot list
+production_phase: 05-storyboard-and-shot-list
+folder_name: storyboard-and-shot-list
+purpose: Turn the approved treatment into timed scenes and visual directions.
+owner: Creative director
+producer_action: Review the scene order, evidence, and image direction.
+review_output: Numbered storyboard and shot list
 inputs:
   - video-blueprint
   - content-brief
   - resolved-media-profile
 outputs:
   - scene-plan
+  - storyboard
 execution:
   mode: deterministic
 skills:

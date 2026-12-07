@@ -1,6 +1,13 @@
 id: video.validate
 version: 1.0.0
 objective: Validate the final audiovisual delivery before it can be released.
+display_name: Quality control
+production_phase: 12-quality-control
+folder_name: quality-control
+purpose: Decode the final video and verify its technical properties.
+owner: Quality editor
+producer_action: Resolve decode, duration, frame size, or stream errors.
+review_output: Technical QC report
 inputs:
   - video
   - resolved-media-profile

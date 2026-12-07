@@ -1,6 +1,13 @@
 id: sequence.review
 version: 1.0.0
 objective: Record narrative, pacing, continuity, and source-coverage review before the master render.
+display_name: Editorial review
+production_phase: 10-editorial-review
+folder_name: editorial-review
+purpose: Record changes against the exact first-cut preview and affected scenes.
+owner: Producer
+producer_action: Approve the cut or submit specific scene revisions.
+review_output: Editorial decision and change list
 inputs:
   - sequence-preview
   - scene-plan

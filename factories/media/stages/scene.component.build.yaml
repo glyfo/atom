@@ -1,6 +1,13 @@
 id: scene.component.build
 version: 1.0.0
 objective: Build deterministic, independently traceable HyperFrames scene components from the approved plan and assets.
+display_name: Scene assembly
+production_phase: 07-scene-assembly
+folder_name: scene-assembly
+purpose: Build reusable scene components from approved copy, assets, and style tokens.
+owner: Motion designer
+producer_action: Check that every planned scene has a component and its inputs are recorded.
+review_output: Scene components
 inputs:
   - scene-plan
   - approved-asset-set

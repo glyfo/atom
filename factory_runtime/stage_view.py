@@ -76,7 +76,7 @@ class StageView:
                         continue
                     stage_record["input_artifacts"].append(self._artifact_ref(run.id, instance))
         self._write_json(target / "evidence" / "stage.json", stage_record)
-        self._write_line_guide(run.id)
+        self.refresh_index(run)
         return target
 
     def complete(
@@ -107,7 +107,7 @@ class StageView:
             "attempt_record": attempt_record,
         })
         self._write_trace(run)
-        self._write_line_guide(run.id)
+        self.refresh_index(run)
 
     def fail(self, run: Run, stage_id: str, attempt_number: int, message: str) -> None:
         target = self.stage_dir(run.id, stage_id)
@@ -119,10 +119,15 @@ class StageView:
             payload.update({"status": "failed", "error": message, "end_time_unix_nano": str(time.time_ns())})
             self._write_json(evidence, payload)
             self._write_trace(run)
+            self.refresh_index(run)
 
     def stage_dir(self, run_id: str, stage_id: str) -> Path:
         index = self.line.stages.index(stage_id) + 1
-        return self.store.run_dir(run_id) / self.line.id / f"{index:02d}-{stage_id}"
+        stage = self.definitions.stage(stage_id, self.line.factory)
+        phase = str(stage.get("production_phase", f"{index:02d}-production"))
+        phase_number, _, phase_slug = phase.partition("-")
+        slug = str(stage.get("folder_name", stage_id.replace(".", "-")))
+        return self.store.run_dir(run_id) / self.line.id / f"{phase_number}-{phase_slug}--{slug}--{stage_id.replace('.', '-')}"
 
     def _expose_artifact(self, run_id: str, instance: ArtifactInstance, destination: Path) -> None:
         source = (self.store.run_dir(run_id) / instance.location).resolve()
@@ -154,26 +159,115 @@ class StageView:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
-    def _write_line_guide(self, run_id: str) -> None:
+    def refresh_index(self, run: Run) -> None:
+        """Write producer-facing Run and Line indexes from stage evidence."""
+        self._write_line_guide(run)
+
+    def _write_line_guide(self, run: Run) -> None:
+        run_id = run.id
         root = self.store.run_dir(run_id) / self.line.id
         root.mkdir(parents=True, exist_ok=True)
-        lines = [
-            f"# {self.line.id}",
-            "",
-            "Follow the production in order. Each Stage shows the Artifacts it consumed, produced, and its execution evidence.",
-            "",
-            "```text",
-            f"{self.line.id}/",
-        ]
+        run_record = self.store.load(run_id)
+        stage_rows: list[dict[str, Any]] = []
         for index, stage_id in enumerate(self.line.stages, 1):
-            lines.extend([
-                f"  {index:02d}-{stage_id}/",
-                "    input/       Artifacts consumed by this Stage",
-                "    output/      Artifacts produced by this Stage",
-                "    evidence/    Stage status, attempt, and validation details",
-            ])
-        lines.extend(["```", "", "`trace.json` is an OTLP/JSON OpenTelemetry trace. Files inside Stage folders point to canonical Artifact records in the Run, so large media files are not duplicated. Each `artifact.json` records its checksum and producing Stage.", ""])
-        (root / "README.md").write_text("\n".join(lines), encoding="utf-8")
+            stage = self.definitions.stage(stage_id, self.line.factory)
+            folder = self.stage_dir(run_id, stage_id)
+            attempts = sorted((self.store.run_dir(run_id) / "attempts").glob(f"*-{stage_id}.json"))
+            latest = json.loads(attempts[-1].read_text(encoding="utf-8")) if attempts else {}
+            raw_attempt = latest.get("attempt", {}) if isinstance(latest, dict) else {}
+            status = str(raw_attempt.get("status", "not started")) if isinstance(raw_attempt, dict) else "not started"
+            if status == "done":
+                status = "passed"
+            elif status == "blocked":
+                status = "revised"
+            gate = stage.get("gate", {})
+            gate = gate if isinstance(gate, dict) else {}
+            gate_status = {
+                "treatment-approval": "awaiting_treatment_approval",
+                "storyboard-approval": "awaiting_storyboard_approval",
+                "asset-approval": "awaiting_asset_approval",
+                "scene-review-submission": "awaiting_scene_review",
+                "sequence-review-submission": "awaiting_sequence_review",
+                "release-approval": "awaiting_release_approval",
+            }.get(str(gate.get("evidence")))
+            if run_record.get("status") == gate_status:
+                status = "awaiting approval"
+            outputs = stage.get("outputs", [])
+            phase = str(stage.get("production_phase", f"{index:02d}-production"))
+            phase_id, _, phase_slug = phase.partition("-")
+            stage_rows.append({
+                "id": stage_id,
+                "name": str(stage.get("display_name", stage_id)),
+                "phase": phase,
+                "phase_number": phase_id,
+                "phase_name": phase_slug.replace("-", " ").title(),
+                "purpose": str(stage.get("purpose", stage.get("objective", ""))),
+                "owner": str(stage.get("owner", "Production")),
+                "action": str(stage.get("producer_action", "Review the output and continue.")),
+                "review_output": str(stage.get("review_output", "")),
+                "status": status,
+                "outputs": outputs if isinstance(outputs, list) else [],
+                "folder": folder.relative_to(root).as_posix(),
+                "gate": gate,
+            })
+        groups: dict[str, list[dict[str, Any]]] = {}
+        for row in stage_rows:
+            groups.setdefault(row["phase"], []).append(row)
+        current = next((row for row in stage_rows if row["status"] in {"running", "not started", "awaiting approval"}), None)
+        gate_actions = {
+            "awaiting_treatment_approval": "Review the Director treatment and run `atom factory approve-treatment <run-id>`.",
+            "awaiting_storyboard_approval": "Review the storyboard and run `atom factory approve-storyboard <run-id>`.",
+            "awaiting_asset_approval": "Review the image board and run `atom factory approve-assets <run-id>`.",
+            "awaiting_scene_review": "Complete the scene review template in the scene preview folder.",
+            "awaiting_sequence_review": "Complete the first cut review template in the sequence preview folder.",
+            "awaiting_release_approval": "Review the delivery contents and run `atom factory approve-release <run-id>`.",
+        }
+        next_action = gate_actions.get(str(run_record.get("status")), current["action"] if current else "Open the delivery folder and review the final package.")
+        next_action = next_action.replace("<run-id>", run_id)
+        usage_path = self.store.run_dir(run_id) / "evidence" / "remote-usage.json"
+        self._write_json(usage_path, self._remote_usage_summary(run_id))
+        phase_lines = []
+        for phase, rows in sorted(groups.items(), key=lambda item: int(item[0].split("-", 1)[0])):
+            phase_id, _, phase_slug = phase.partition("-")
+            phase_name = phase_slug.replace("-", " ").title()
+            phase_lines.extend([f"## {phase_id}. {phase_name}", ""])
+            for row in rows:
+                outputs = ", ".join(f"`{item}`" for item in row["outputs"]) or "No file output"
+                gate = row["gate"] if isinstance(row["gate"], dict) else {}
+                gate_text = f". Approval: `{gate.get('evidence')}`" if gate else ""
+                phase_lines.append(f"- **{row['name']}** · {row['status']} · [Open stage]({row['folder']}/) · Output: {outputs}{gate_text}")
+            phase_lines.append("")
+        board = [
+            f"# {self.line.id} production board", "",
+            f"Run: `{run_id}`  ", f"Status: **{run_record.get('status', 'unknown')}**  ",
+            f"Line version: `{self.line.version}`", "",
+            f"**Next action:** {next_action}", "",
+            "Each folder contains `input/`, `output/`, and `evidence/`. Artifact files link to the Run's canonical copies.", "",
+            *phase_lines,
+            "## Execution record", "",
+            "- Open [`trace.json`](trace.json) for the OTLP/JSON trace.",
+            "- Open [`remote-usage.json`](../evidence/remote-usage.json) for server, renderer, GPU, and timing evidence.",
+            "- Open `evidence/` and `attempts/` in the Run root for approvals and execution records.",
+            "",
+        ]
+        (root / "production-board.md").write_text("\n".join(board), encoding="utf-8")
+        folder_tree = [f"# {self.line.id}", "", "Open [production-board.md](production-board.md) for stage status, review links, and the next action.", "", "## Stage folders", ""]
+        folder_tree.extend(
+            f"- [{row['phase_number']}. {row['phase_name']} · {row['name']}]({row['folder']}/)"
+            for row in sorted(stage_rows, key=lambda item: int(item["phase_number"]))
+        )
+        folder_tree.extend(["", "`trace.json` uses OTLP/JSON. `evidence/` and `attempts/` preserve decisions and previous work.", ""])
+        (root / "README.md").write_text("\n".join(folder_tree), encoding="utf-8")
+        run_readme = self.store.run_dir(run_id) / "README.md"
+        run_readme.write_text(
+            f"# Newsletter video Run\n\nStatus: **{run_record.get('status', 'unknown')}**  \n"
+            f"Line: `{self.line.id}` v`{self.line.version}`  \nRun ID: `{run_id}`\n\n"
+            f"**Next action:** {next_action}\n\n"
+            f"- [Production board]({self.line.id}/production-board.md)\n"
+            f"- [Delivery](delivery/)\n- [Execution trace]({self.line.id}/trace.json)\n"
+            "- `artifacts/` contains canonical output files.\n- `evidence/` and `attempts/` retain reviews and execution history.\n",
+            encoding="utf-8",
+        )
 
     def _artifact_ref(self, run_id: str, instance: ArtifactInstance) -> dict[str, str]:
         path = (self.store.run_dir(run_id) / instance.location).resolve()
@@ -183,6 +277,69 @@ class StageView:
             "path": str(path),
             "sha256": instance.sha256,
             "status": str(instance.validation.get("status", "unknown")),
+        }
+
+    def _remote_usage_summary(self, run_id: str) -> dict[str, Any]:
+        """Summarize remote service use using fields reported by the provider."""
+        remote_stages = {"assets.produce", "scene.preview", "sequence.preview", "video.render"}
+        operations: list[dict[str, Any]] = []
+        for path in sorted((self.store.run_dir(run_id) / "attempts").glob("*.json")):
+            try:
+                record = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                continue
+            attempt = record.get("attempt", {}) if isinstance(record, dict) else {}
+            payload = record.get("payload", {}) if isinstance(record, dict) else {}
+            stage_id = str(attempt.get("stage", "")) if isinstance(attempt, dict) else ""
+            if stage_id not in remote_stages or not isinstance(payload, dict):
+                continue
+            skill_rows = payload.get("skill_attempts", [])
+            skill_evidence = {}
+            if isinstance(skill_rows, list) and skill_rows:
+                first = skill_rows[0]
+                skill_evidence = first.get("evidence", {}) if isinstance(first, dict) else {}
+            skill_evidence = skill_evidence if isinstance(skill_evidence, dict) else {}
+            output: dict[str, Any] = {}
+            stdout = skill_evidence.get("stdout")
+            if isinstance(stdout, str):
+                try:
+                    decoded = json.loads(stdout)
+                    output = decoded if isinstance(decoded, dict) else {}
+                except json.JSONDecodeError:
+                    output = {}
+            execution = output.get("execution") if isinstance(output.get("execution"), dict) else {}
+            started = skill_evidence.get("start_time_unix_nano")
+            ended = skill_evidence.get("end_time_unix_nano")
+            elapsed_ms = None
+            if isinstance(started, str) and isinstance(ended, str):
+                try:
+                    elapsed_ms = max(0, round((int(ended) - int(started)) / 1_000_000))
+                except ValueError:
+                    pass
+            generated = output.get("generated")
+            operations.append({
+                "stage": stage_id,
+                "status": attempt.get("status", "unknown") if isinstance(attempt, dict) else "unknown",
+                "provider": output.get("provider", execution.get("provider")),
+                "server_version": output.get("server_version", execution.get("server_version")),
+                "renderer_version": output.get("renderer_version", execution.get("renderer_version")),
+                "gpu_evidence": {key: execution[key] for key in ("browser_gpu", "browser_renderer", "gpu", "video_encoder", "gpu_encoding") if key in execution},
+                "elapsed_ms": elapsed_ms,
+                "generated_assets": generated if isinstance(generated, int) else None,
+                "transferred_bytes": output.get("transferred_bytes"),
+                "input_artifacts": payload.get("input_artifacts", []),
+                "output_artifacts": payload.get("artifacts", []),
+            })
+        elapsed = [item["elapsed_ms"] for item in operations if isinstance(item["elapsed_ms"], int)]
+        return {
+            "schema": "atom.factory-remote-usage/v1",
+            "measurement_note": "Values appear only when the Atom Server or remote renderer reports them. Atom records only measurements reported by the remote provider.",
+            "remote_operations": len(operations),
+            "completed_operations": sum(item["status"] == "done" for item in operations),
+            "failed_operations": sum(item["status"] == "failed" for item in operations),
+            "elapsed_ms": sum(elapsed) if elapsed else None,
+            "transferred_bytes": None,
+            "operations": operations,
         }
 
     def _write_trace(self, run: Run) -> None:
@@ -213,6 +370,8 @@ class StageView:
                     self._kv("atom.factory.id", run.factory),
                     self._kv("atom.factory.line", self.line.id),
                     self._kv("atom.factory.stage", stage_id),
+                    self._kv("atom.production.phase", self.definitions.stage(stage_id, self.line.factory).get("production_phase", "")),
+                    self._kv("atom.production.stage.name", self.definitions.stage(stage_id, self.line.factory).get("display_name", stage_id)),
                     self._kv("gen_ai.operation.name", "factory.stage.execute"),
                     self._kv("atom.stage.attempt", int(payload.get("attempt", 1))),
                     self._kv("atom.stage.status", payload.get("status", "unknown")),
@@ -247,6 +406,8 @@ class StageView:
                                 self._kv("atom.factory.id", run.factory),
                                 self._kv("atom.factory.line", self.line.id),
                                 self._kv("atom.factory.stage", stage_id),
+                                self._kv("atom.production.phase", self.definitions.stage(stage_id, self.line.factory).get("production_phase", "")),
+                                self._kv("atom.production.stage.name", self.definitions.stage(stage_id, self.line.factory).get("display_name", stage_id)),
                                 self._kv("atom.skill.id", skill_id),
                                 self._kv("atom.factory.skill", skill.get("factory_skill", "unknown")),
                                 self._kv("atom.skill.status", skill.get("status", "unknown")),
@@ -254,6 +415,18 @@ class StageView:
                             ]
                             stdout = evidence.get("stdout")
                             stderr = evidence.get("stderr")
+                            if isinstance(stdout, str):
+                                try:
+                                    decoded = json.loads(stdout)
+                                except json.JSONDecodeError:
+                                    decoded = {}
+                                if isinstance(decoded, dict):
+                                    remote_execution = decoded.get("execution", {})
+                                    remote_execution = remote_execution if isinstance(remote_execution, dict) else {}
+                                    for key in ("provider", "server_version", "renderer_version", "browser_gpu", "browser_renderer", "gpu", "video_encoder", "gpu_encoding", "elapsed_ms", "transferred_bytes", "request_id"):
+                                        value = decoded.get(key, remote_execution.get(key))
+                                        if value is not None:
+                                            skill_attrs.append(self._kv(f"atom.remote.{key}", value))
                             if isinstance(stdout, str) and stdout:
                                 skill_attrs.append(self._kv("atom.skill.output.preview", stdout[:4096]))
                             if isinstance(stderr, str) and stderr:
@@ -313,6 +486,7 @@ class StageView:
 
     def refresh_trace(self, run: Run) -> None:
         self._write_trace(run)
+        self.refresh_index(run)
 
     @staticmethod
     def _kv(key: str, value: Any) -> dict[str, Any]:

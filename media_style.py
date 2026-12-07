@@ -127,6 +127,32 @@ def load_style_profile(profile: str | Path) -> dict[str, Any]:
         typography = editorial_system.get("typography", {})
         if not isinstance(typography, dict) or not isinstance(typography.get("max_headline_lines"), int) or typography["max_headline_lines"] not in range(1, 6):
             raise StyleError("editorial_system.typography.max_headline_lines must be from 1 to 5")
+        role_tokens = typography.get("roles", {})
+        required_roles = {"headline", "supporting_line", "body", "metric", "source_label", "caption", "closing_action"}
+        if role_tokens:
+            if not isinstance(role_tokens, dict) or not required_roles.issubset(role_tokens):
+                raise StyleError("editorial_system.typography.roles must define headline, supporting_line, body, metric, source_label, caption, and closing_action")
+            for role_name in required_roles:
+                role = role_tokens[role_name]
+                if not isinstance(role, dict):
+                    raise StyleError(f"editorial_system.typography.roles.{role_name} must be an object")
+                if role.get("font") not in {"display", "body", "mono"}:
+                    raise StyleError(f"editorial_system.typography.roles.{role_name}.font must be display, body, or mono")
+                scale_name = role.get("scale")
+                if scale_name not in scale or not isinstance(role.get("weight"), int):
+                    raise StyleError(f"editorial_system.typography.roles.{role_name} needs a known scale and integer weight")
+                minimum, maximum = role.get("min_size"), role.get("max_size")
+                if not isinstance(minimum, int) or not isinstance(maximum, int) or minimum < 24 or maximum < minimum or maximum > 240:
+                    raise StyleError(f"editorial_system.typography.roles.{role_name} has an invalid size range")
+                line_height = role.get("line_height")
+                if not isinstance(line_height, (int, float)) or isinstance(line_height, bool) or not 0.8 <= line_height <= 1.6:
+                    raise StyleError(f"editorial_system.typography.roles.{role_name}.line_height must be from 0.8 through 1.6")
+                width, lines = role.get("max_width_percent"), role.get("max_lines")
+                if not isinstance(width, int) or not 50 <= width <= 100 or not isinstance(lines, int) or not 1 <= lines <= 8:
+                    raise StyleError(f"editorial_system.typography.roles.{role_name} needs a width from 50 to 100 and 1 to 8 lines")
+                contrast = role.get("minimum_contrast")
+                if not isinstance(contrast, (int, float)) or isinstance(contrast, bool) or not 1 <= contrast <= 21:
+                    raise StyleError(f"editorial_system.typography.roles.{role_name}.minimum_contrast must be from 1 through 21")
         layout = editorial_system.get("layout", {})
         if not isinstance(layout, dict) or not isinstance(layout.get("headline_max_width_percent"), int) or not 50 <= layout["headline_max_width_percent"] <= 100:
             raise StyleError("editorial_system.layout.headline_max_width_percent must be from 50 to 100")

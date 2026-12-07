@@ -1,6 +1,13 @@
 id: timeline.compose
 version: 1.0.0
 objective: Compose a production timeline from an approved blueprint and assets.
+display_name: First cut
+production_phase: 09-first-cut
+folder_name: first-cut
+purpose: Assemble the approved scenes into a timed sequence.
+owner: Editor
+producer_action: Check story order, duration, narration, and captions.
+review_output: First-cut timeline
 inputs:
   - video-blueprint
   - approved-asset-set

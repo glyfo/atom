@@ -75,12 +75,12 @@ class DefinitionValidationTests(unittest.TestCase):
 
     def test_newsletter_to_video_is_one_profile_driven_production_line(self) -> None:
         line = VALIDATOR.parse_yaml((ROOT / "factories/media/lines/newsletter-to-video.yaml").read_text(encoding="utf-8"))
-        self.assertEqual(line["version"], "4.1.0")
+        self.assertEqual(line["version"], "4.3.0")
         self.assertEqual(line["target_duration_seconds"], 35)
         self.assertEqual(line["inputs"], ["newsletter", "brand-profile", "composition-profile", "format-profile", "quality-profile"])
         self.assertEqual(line["outputs"], ["video", "thumbnail", "subtitles", "video-package"])
         self.assertEqual(line["stages"], [
-            "profile.resolve", "content.extract", "video.blueprint.design", "scene.plan", "voice.generate",
+            "profile.resolve", "content.extract", "video.blueprint.design", "voice.generate", "scene.plan",
             "assets.produce", "assets.review", "scene.component.build", "scene.preview", "scene.review",
             "timeline.compose", "motion.design", "quality.evaluate", "sequence.preview", "sequence.review",
             "video.render", "motion.evaluate", "audio.mix", "audio.evaluate", "thumbnail.generate",

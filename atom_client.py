@@ -68,7 +68,7 @@ DEFAULT_PORT = 9077
 DEFAULT_RUNTIME = "llama.cpp"
 DEFAULT_MODEL = "lfm3-1.7b"
 CLIENT_PACKAGE = "atom-cli"
-CLIENT_VERSION = "0.5.41"
+CLIENT_VERSION = "0.5.42"
 MIN_SERVER_VERSION = "0.4.26"
 HYPERFRAMES_GPU_MIN_SERVER_VERSION = "0.4.34"
 READY_TIMEOUT_SECONDS = 7200
@@ -2446,6 +2446,8 @@ def main(argv: Optional[list[str]] = None) -> int:
     factory_run.add_argument("--music", type=Path, help="Optional licensed music, mixed below --voice")
     for command, help_text in (
         ("status", "Show a local Factory Run"),
+        ("approve-treatment", "Approve the current editorial treatment"),
+        ("approve-storyboard", "Approve the current storyboard and shot list"),
         ("approve-assets", "Record review approval for generated assets"),
         ("approve-release", "Record final review approval for delivery"),
         ("submit-scene-review", "Submit scene-by-scene review decisions"),
@@ -2815,6 +2817,12 @@ def main(argv: Optional[list[str]] = None) -> int:
             else:
                 runner = factory_runner(runs_root=args.output_dir)
                 if args.factory_command == "status":
+                    output = runner.status(args.run_id)
+                elif args.factory_command == "approve-treatment":
+                    runner.approve_treatment(args.run_id)
+                    output = runner.status(args.run_id)
+                elif args.factory_command == "approve-storyboard":
+                    runner.approve_storyboard(args.run_id)
                     output = runner.status(args.run_id)
                 elif args.factory_command == "approve-assets":
                     runner.approve_assets(args.run_id)

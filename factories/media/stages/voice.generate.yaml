@@ -1,6 +1,13 @@
 id: voice.generate
-version: 1.0.0
+version: 1.2.0
 objective: Generate or record the narration that matches the approved video narrative.
+display_name: Script and timing
+production_phase: 04-script-and-timing
+folder_name: script-and-timing
+purpose: Prepare narration against the approved story and target duration.
+owner: Script editor
+producer_action: Check spoken copy, timing, opening, and closing lines.
+review_output: Timed narration
 inputs:
   - narrative
   - resolved-media-profile
@@ -12,6 +19,10 @@ skills:
   - voice.generate
 depends_on:
   - video.blueprint.design
+gate:
+  kind: human-approval
+  evidence: treatment-approval
+  artifact: directorial-treatment
 acceptance:
   - audio-integrity
   - narrative-consistency

@@ -1,6 +1,13 @@
 id: captions.verify
 version: 1.0.0
 objective: Verify subtitle cue timing against the final video duration.
+display_name: Quality control
+production_phase: 12-quality-control
+folder_name: quality-control
+purpose: Check subtitle timing against the final video duration.
+owner: Quality editor
+producer_action: Resolve out-of-range or empty cues.
+review_output: Caption QC report
 inputs:
   - subtitles
   - video

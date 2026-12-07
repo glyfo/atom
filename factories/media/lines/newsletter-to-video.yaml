@@ -1,5 +1,5 @@
 id: newsletter-to-video
-version: 4.1.0
+version: 4.3.0
 target_duration_seconds: 35
 inputs:
   - newsletter
@@ -16,8 +16,8 @@ stages:
   - profile.resolve
   - content.extract
   - video.blueprint.design
-  - scene.plan
   - voice.generate
+  - scene.plan
   - assets.produce
   - assets.review
   - scene.component.build

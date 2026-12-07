@@ -1,6 +1,13 @@
 id: subtitles.generate
 version: 1.0.0
 objective: Transcribe the final mixed audio into timed subtitles.
+display_name: Quality control
+production_phase: 12-quality-control
+folder_name: quality-control
+purpose: Create timed subtitles from the final mixed audio.
+owner: Caption editor
+producer_action: Check subtitle text and timing.
+review_output: Subtitle file
 inputs:
   - video
   - resolved-media-profile

@@ -1,6 +1,13 @@
 id: assets.produce
 version: 1.0.0
 objective: Produce the visual assets required by an approved video blueprint.
+display_name: Visual assets
+production_phase: 06-visual-assets
+folder_name: visual-assets
+purpose: Generate or prepare the images and graphics required by the approved storyboard.
+owner: Art director
+producer_action: Check source relevance, rights notes, crop, and continuity.
+review_output: Asset board with provenance
 inputs:
   - video-blueprint
   - scene-plan
@@ -14,6 +21,11 @@ skills:
   - brand.composition
 depends_on:
   - scene.plan
+  - voice.generate
+gate:
+  kind: human-approval
+  evidence: storyboard-approval
+  artifact: storyboard
 acceptance:
   - asset-completeness
   - brand-consistency

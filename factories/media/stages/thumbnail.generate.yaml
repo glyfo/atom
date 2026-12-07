@@ -1,6 +1,13 @@
 id: thumbnail.generate
 version: 1.0.0
 objective: Produce a promotional still image for a rendered video.
+display_name: Delivery
+production_phase: 13-delivery
+folder_name: delivery
+purpose: Create a thumbnail from the approved master and brand profile.
+owner: Designer
+producer_action: Check crop, title, and brand style.
+review_output: Thumbnail
 inputs:
   - video
   - brand-profile

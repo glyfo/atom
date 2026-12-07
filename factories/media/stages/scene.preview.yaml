@@ -1,6 +1,13 @@
 id: scene.preview
 version: 1.0.0
 objective: Render the scene components on the remote GPU and produce labelled frame previews for review.
+display_name: Scene assembly
+production_phase: 07-scene-assembly
+folder_name: scene-assembly
+purpose: Render labeled previews for every scene on the remote Atom Server.
+owner: Motion designer
+producer_action: Check framing, typography, and asset presence in each preview.
+review_output: Labeled scene previews
 inputs:
   - scene-components
 outputs:

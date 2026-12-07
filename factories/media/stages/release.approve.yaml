@@ -1,6 +1,13 @@
 id: release.approve
 version: 1.0.0
 objective: Record the operator's release approval after the reviewed delivery package is available.
+display_name: Delivery
+production_phase: 13-delivery
+folder_name: delivery
+purpose: Record the release decision and final package hashes.
+owner: Producer
+producer_action: Confirm the package contents and release status.
+review_output: Release record
 inputs:
   - video-package
   - resolved-media-profile

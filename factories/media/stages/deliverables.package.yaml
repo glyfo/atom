@@ -1,6 +1,13 @@
 id: deliverables.package
 version: 1.0.0
 objective: Request operator approval after the final video, audio, captions, and thumbnail pass checks; package only after approval.
+display_name: Delivery
+production_phase: 13-delivery
+folder_name: delivery
+purpose: Package the approved video, thumbnail, subtitles, and provenance.
+owner: Producer
+producer_action: Approve the exact video hash before packaging.
+review_output: Delivery package
 inputs:
   - video
   - thumbnail
@@ -25,6 +32,7 @@ depends_on:
 gate:
   kind: human-approval
   evidence: release-approval
+  artifact: video
 acceptance:
   - package-completeness
   - release-evidence-recorded

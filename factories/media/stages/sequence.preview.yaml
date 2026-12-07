@@ -1,6 +1,13 @@
 id: sequence.preview
 version: 1.0.0
 objective: Render a low-quality full-sequence preview on the remote GPU before the final master.
+display_name: First cut
+production_phase: 09-first-cut
+folder_name: first-cut
+purpose: Render the complete review copy on the remote Atom Server.
+owner: Editor
+producer_action: Review the full story, sound, pacing, and ending.
+review_output: Review video
 inputs:
   - timeline
   - motion-plan

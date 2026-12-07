@@ -12,6 +12,8 @@ from uuid import uuid4
 RunStatus = Literal[
     "requested",
     "running",
+    "awaiting_treatment_approval",
+    "awaiting_storyboard_approval",
     "awaiting_asset_approval",
     "awaiting_scene_review",
     "awaiting_sequence_review",

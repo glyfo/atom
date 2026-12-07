@@ -1,6 +1,13 @@
 id: video.review
 version: 1.0.0
 objective: Review the exact final MP4 and record visual evidence before packaging.
+display_name: Quality control
+production_phase: 12-quality-control
+folder_name: quality-control
+purpose: Review sampled frames from the exact final video.
+owner: Producer
+producer_action: Check the final master for visual defects before packaging.
+review_output: Final visual review
 inputs:
   - video
   - timeline

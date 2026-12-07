@@ -1,7 +1,7 @@
 {
   "factory": "media",
   "line": "newsletter-to-video",
-  "line_version": "4.1.0",
+  "line_version": "4.3.0",
   "stages": {
     "profile.resolve": {
       "command": "profile-resolve", "collector": "resolved-media-profile",

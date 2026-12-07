@@ -62,7 +62,8 @@ def _write_review(project: Path, storyboard: dict[str, Any], assets: list[dict[s
         cards.append(
             "<article><img src=\"" + html.escape(item["path"], quote=True) + "\"><h2>" + html.escape(item["scene_id"]) + " · " + html.escape(scene["on_screen_text"]) + "</h2>"
             "<p>" + html.escape(scene["visual_direction"]) + "</p><details><summary>Image prompt</summary><pre>" + html.escape(item["prompt"]) + "</pre></details>"
-            "<p class=\"meta\">" + html.escape(item.get("model") or "model reported by Atom") + " · " + str(item["width"]) + " × " + str(item["height"]) + " · sha256 " + item["sha256"] + "</p></article>"
+            "<p class=\"meta\">" + html.escape(item.get("model") or "model reported by Atom") + " · " + str(item["width"]) + " × " + str(item["height"]) + " · sha256 " + item["sha256"] + "</p>"
+            "<p class=\"meta\">Rights: " + html.escape(str(item.get("rights", {}).get("status", "unknown"))) + ". Check the model terms before publishing.</p></article>"
         )
     message = "No generated scene images are registered. Add visual_mode=generated_image with image_prompt to selected scenes." if not cards else "Review every image for source relevance, crop, visual continuity, and any invented text before recomposing."
     document = "<!doctype html><html><head><meta charset=\"utf-8\"><title>Atom scene asset review</title><style>body{font:16px system-ui;max-width:1100px;margin:32px auto;padding:0 20px;color:#17212b}h1{font-size:28px}section{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:24px}article{border:1px solid #d5dbe2;padding:14px;border-radius:14px}img{width:100%;aspect-ratio:16/10;object-fit:cover;background:#e8edf2;border-radius:8px}h2{font-size:19px;margin:12px 0 6px}pre{white-space:pre-wrap;overflow-wrap:anywhere}.meta{font:12px ui-monospace,monospace;color:#53606b}</style></head><body><h1>Scene image review</h1><p>" + html.escape(message) + "</p><section>" + "".join(cards) + "</section></body></html>"
@@ -218,7 +219,15 @@ def build_scene_assets(project_dir: Path, *, generate_missing: bool, scene_ids: 
             except SceneAssetError:
                 target.unlink(missing_ok=True)
                 raise
-        record = {"scene_id": scene_id, "path": str(target.relative_to(project)), "prompt": full_prompt, "model": generated.get("profile"), "width": actual_width, "height": actual_height, "bytes": target.stat().st_size, "sha256": _digest(target), "elapsed_ms": elapsed, "runtime": "connected-image-endpoint"}
+        record = {
+            "scene_id": scene_id, "path": str(target.relative_to(project)), "prompt": full_prompt,
+            "model": generated.get("profile"), "width": actual_width, "height": actual_height,
+            "bytes": target.stat().st_size, "sha256": _digest(target), "elapsed_ms": elapsed,
+            "runtime": "connected-image-endpoint",
+            "provenance": {"kind": "model-generated", "provider": "Atom Server"},
+            "rights": {"status": "model-terms-not-verified", "review_required": True},
+            "rights_review_status": "not_reviewed",
+        }
         for key in ("seed", "resolved_seed"):
             if isinstance(generated.get(key), int):
                 record[key] = generated[key]
@@ -251,6 +260,14 @@ def mark_scene_assets_reviewed(project_dir: Path) -> dict[str, Any]:
     missing = [item.get("path") for item in plan["assets"] if not isinstance(item, dict) or not item.get("path") or not (project / item["path"]).is_file()]
     if missing:
         raise SceneAssetError("Cannot approve missing image asset(s): " + ", ".join(str(item) for item in missing))
+    for item in plan["assets"]:
+        if not isinstance(item, dict):
+            raise SceneAssetError("Asset plan contains an invalid rights record")
+        rights = item.get("rights")
+        if not isinstance(rights, dict):
+            item["rights"] = {"status": "unknown", "review_required": True}
+        item["rights_review_status"] = "reviewed_by_operator"
+        item["rights_review_note"] = "The operator reviewed applicable source and model terms. Atom does not assert a license grant."
     if _uses_premium_quality_profile(project):
         storyboard = _read_storyboard(project)
         assets_by_scene = {item.get("scene_id"): item for item in plan["assets"] if isinstance(item, dict)}

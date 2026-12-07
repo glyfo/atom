@@ -48,12 +48,16 @@ The Run preflight checks the source hash, director's complete opening-to-conclus
 
 The editorial composition profile defines hierarchy, narrative roles, image direction, and continuity. The format profile sets safe areas and text limits. The quality profile sets measurable thresholds. The brand profile supplies colors, typefaces, voice tone, and brand constraints. The resolved tokens are stored with the Run and consumed by the scene planner and renderer.
 
-These gates catch incomplete inputs and measurable layout risks before costly work. They do not prove aesthetic quality; scene and sequence previews still require visual review. See [the preflight plan](superpowers/plans/2026-12-07-newsletter-to-video-preflight-v2.md) for the full sequence and current remote/local execution boundary.
+These gates catch incomplete inputs and measurable layout risks before image generation and rendering. They do not prove aesthetic quality; scene and sequence previews still require visual review. See [the preflight plan](superpowers/plans/2026-12-07-newsletter-to-video-preflight-v2.md) for the full sequence and current remote/local execution boundary.
+
+Open `README.md` in the Run folder for its status and next action. Open `newsletter-to-video/production-board.md` to review the thirteen producer-facing stages, their technical steps, outputs, and evidence. Stage folders keep stable technical IDs in their evidence and trace, with readable names in Finder.
 
 Use the returned Run ID to inspect and advance the work:
 
 ```bash
 atom factory status RUN_ID --output-dir /tmp/atom-media-run
+atom factory approve-treatment RUN_ID --output-dir /tmp/atom-media-run
+atom factory approve-storyboard RUN_ID --output-dir /tmp/atom-media-run
 atom factory approve-assets RUN_ID --output-dir /tmp/atom-media-run
 atom factory resume RUN_ID --output-dir /tmp/atom-media-run
 atom factory submit-scene-review RUN_ID --input PATH_TO_SCENE_REVIEW_JSON --output-dir /tmp/atom-media-run
@@ -62,28 +66,38 @@ atom factory approve-release RUN_ID --output-dir /tmp/atom-media-run
 atom factory resume RUN_ID --output-dir /tmp/atom-media-run
 ```
 
-When a Run pauses with `awaiting_scene_review`, open `workspace/project/scene-previews/` inside the Run and edit its `review-template.json`. Mark every scene `passed` or `revise`; each revision needs a concrete `requested_changes` entry and a structured `patch` using `narration`, `on_screen_text`, `layout`, or `diagram_steps`. Submit the file with `atom factory submit-scene-review`. Atom validates the patch against the storyboard and source, then replays planning and downstream checks. Prior attempts remain in the Run, and content-addressed component hashes remain stable for unchanged scenes.
+When a Run pauses with `awaiting_treatment_approval`, review the treatment Artifact linked from the production board. Approve its current hash with `atom factory approve-treatment RUN_ID`. If the direction needs a change, edit the source or storyboard input and start a new Run so the original record stays intact.
+
+When a Run pauses with `awaiting_storyboard_approval`, review the storyboard and shot list. Approve its current hash with `atom factory approve-storyboard RUN_ID`. This approval must happen before narration and image generation.
+
+When a Run pauses with `awaiting_scene_review`, open `workspace/project/scene-previews/` inside the Run and edit its `review-template.json`. Mark every scene `passed` or `revise`; each revision needs a concrete `requested_changes` entry and a structured `patch` using `narration`, `on_screen_text`, `layout`, or `diagram_steps`. Submit the file with `atom factory submit-scene-review`. Atom validates that the submission names the current preview hash, applies the patches, and reruns scene components and downstream checks. Prior attempts remain in the Run, and content-addressed component hashes remain stable for unchanged scenes.
 
 When a Run pauses with `awaiting_sequence_review`, watch `sequence-preview.mp4`, edit its `review-template.json`, and submit it with `atom factory submit-sequence-review`. A revision must name affected scene IDs and include a nonempty `scene_patches` entry for every affected scene. Atom validates and applies those fields, then replays planning and downstream checks before rendering the master. Each review records the exact preview hash, reviewer, findings, and revision targets.
 
-Open the `newsletter-to-video/` folder inside that Run to follow the production in order: source extraction → directorial treatment → scene plan → assets → scene components and previews → scene review → timeline and motion → sequence preview and review → final master. Each numbered Stage has `input/`, `output/`, and `evidence/`; its `artifact.json` shows the type, checksum, validation state, and producing Stage. Components are content-addressed per scene, so unchanged scenes keep their hashes. The sequence preview is a review render; `video.render` produces the publishable master only after the sequence report passes.
+Open `newsletter-to-video/` inside the Run to follow the production in order. Each stage folder has `input/`, `output/`, and `evidence/`. Its `artifact.json` shows the type, checksum, validation state, and producing Stage. The first-cut preview is for review. Atom renders the master only after the sequence review passes.
+
+The production terms have fixed meanings. The brief states the assignment and constraints. The treatment sets the editorial direction. The script contains spoken copy and timing. The storyboard maps the story to scenes and shots. A scene is one visual beat. The first cut is the complete review video. The master is the approved full-quality render. Delivery contains the publishable files and their provenance.
 
 The folder includes `trace.json`, exported as OTLP/JSON OpenTelemetry. It contains a parent span per Run, a span per Stage attempt, and child spans for each Atom Skill invocation, with timing, status, response preview, and Artifact references. This trace can be loaded into an OpenTelemetry-compatible viewer; the linked Stage Artifacts remain available for human and agent review.
 
 ```text
 RUN_ID/
+  README.md
   newsletter-to-video/
-    01-profile.resolve/{input,output,evidence}/
-    02-content.extract/{input,output,evidence}/
-    03-video.blueprint.design/{input,output,evidence}/
-    04-scene.plan/{input,output,evidence}/
-    09-scene.preview/{input,output,evidence}/
-    10-scene.review/{input,output,evidence}/
-    13-sequence.preview/{input,output,evidence}/
-    14-sequence.review/{input,output,evidence}/
+    production-board.md
+    README.md
+    01-project-setup--project-setup/{input,output,evidence}/
+    02-source-and-fact-check--source-and-fact-check/{input,output,evidence}/
+    03-editorial-treatment--editorial-treatment--video-blueprint-design/{input,output,evidence}/
+    04-script-and-timing--script-and-timing--script-write/{input,output,evidence}/
+    05-storyboard-and-shot-list--storyboard-and-shot-list--scene-plan/{input,output,evidence}/
     ...
     trace.json
-    README.md
+  artifacts/
+  attempts/
+  evidence/
+  delivery/
+  workspace/
 ```
 
 The old `--profile cinematic-editorial`, `--profile data-newsroom`, and `--profile cinematic-premium-v2` flags remain as migration aliases. New runs should choose `--composition`, `--format`, and `--quality` separately.

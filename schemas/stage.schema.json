@@ -7,6 +7,13 @@
     "id": {"type": "string", "pattern": "^[a-z][a-z0-9.]*$"},
     "version": {"type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+$"},
     "objective": {"type": "string", "minLength": 1},
+    "display_name": {"type": "string", "minLength": 1},
+    "production_phase": {"type": "string", "pattern": "^\\d{2}-[a-z0-9-]+$"},
+    "folder_name": {"type": "string", "pattern": "^[a-z0-9-]+$"},
+    "purpose": {"type": "string", "minLength": 1},
+    "owner": {"type": "string", "minLength": 1},
+    "producer_action": {"type": "string", "minLength": 1},
+    "review_output": {"type": "string", "minLength": 1},
     "inputs": {"type": "array", "items": {"type": "string"}},
     "outputs": {"type": "array", "minItems": 1, "items": {"type": "string"}},
     "execution": {"type": "object", "required": ["mode"], "properties": {"mode": {"enum": ["exploratory", "adaptive", "guided", "deterministic"]}}, "additionalProperties": false},
@@ -18,7 +25,8 @@
       "required": ["kind", "evidence"],
       "properties": {
         "kind": {"enum": ["human-approval", "review-submission"]},
-        "evidence": {"type": "string", "pattern": "^[a-z][a-z0-9-]*$"}
+        "evidence": {"type": "string", "pattern": "^[a-z][a-z0-9-]*$"},
+        "artifact": {"type": "string", "pattern": "^[a-z][a-z0-9-]*$"}
       },
       "additionalProperties": false
     },
