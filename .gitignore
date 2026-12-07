@@ -10,6 +10,7 @@ atom-skills-test/
 newsletter-video/
 atom-output/
 **/node_modules/
+.cache/
 hyperframes/.atom-renders/
 hyperframes/renders/
 hyperframes/public/assets/
