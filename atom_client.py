@@ -68,11 +68,12 @@ DEFAULT_PORT = 9077
 DEFAULT_RUNTIME = "llama.cpp"
 DEFAULT_MODEL = "lfm3-1.7b"
 CLIENT_PACKAGE = "atom-cli"
-CLIENT_VERSION = "0.5.42"
+CLIENT_VERSION = "0.5.43"
 MIN_SERVER_VERSION = "0.4.26"
-HYPERFRAMES_GPU_MIN_SERVER_VERSION = "0.4.34"
+HYPERFRAMES_GPU_MIN_SERVER_VERSION = "0.4.35"
 READY_TIMEOUT_SECONDS = 7200
-MEDIA_RESPONSE_LIMIT = 96 * 1024 * 1024
+MEDIA_RESPONSE_LIMIT = 384 * 1024 * 1024
+HYPERFRAMES_OUTPUT_LIMIT = 256 * 1024 * 1024
 TEST_PROFILES = {
     "quick": {
         "description": "small text and image checks; no GPU video generation",
@@ -1562,7 +1563,21 @@ def require_hyperframes_gpu_server(status: dict[str, Any]) -> None:
         raise AtomClientError(f"Atom Server returned an invalid version: {server_version!r}") from error
     if installed < required:
         raise AtomClientError(
-            f"Remote GPU rendering needs Atom Server {HYPERFRAMES_GPU_MIN_SERVER_VERSION} or later for the validated screenshot capture path; this node reports {server_version or 'unknown'}. Reinstall the server on Windows and run `atom start`."
+            f"Remote GPU rendering needs Atom Server {HYPERFRAMES_GPU_MIN_SERVER_VERSION} or later for large HyperFrames artifacts and the validated screenshot capture path; this node reports {server_version or 'unknown'}. Reinstall the server on Windows and run `atom start`."
+        )
+
+
+def require_hyperframes_render_server(status: dict[str, Any], provider: str) -> None:
+    """Require the server release that supports production-sized render transfers."""
+    server_version = str((status.get("server") or {}).get("version", ""))
+    try:
+        installed = tuple(int(part) for part in server_version.split("."))
+        required = tuple(int(part) for part in HYPERFRAMES_GPU_MIN_SERVER_VERSION.split("."))
+    except ValueError as error:
+        raise AtomClientError(f"Atom Server returned an invalid version: {server_version!r}") from error
+    if installed < required:
+        raise AtomClientError(
+            f"{provider} HyperFrames rendering needs Atom Server {HYPERFRAMES_GPU_MIN_SERVER_VERSION} or later for production-sized video transfers; this node reports {server_version or 'unknown'}. Reinstall the server on Windows and run `atom start`."
         )
 
 
@@ -1574,8 +1589,7 @@ def remote_hyperframes_render(
     project_zip = _zip_hyperframes_project(project_dir)
     client = client_for(name)
     try:
-        if provider == "remote.gpu":
-            require_hyperframes_gpu_server(client.require("GET", "/status"))
+        require_hyperframes_render_server(client.require("GET", "/status"), provider)
         response = client.require("POST", "/skills/run", {"skill": "hyperframes.render", "input": {
             "provider": provider, "project_zip_b64": base64.b64encode(project_zip).decode("ascii"),
             "entry_file": "index.html", "fps": fps, "quality": quality, "max_render_ms": max_render_ms,
@@ -1590,8 +1604,12 @@ def remote_hyperframes_render(
         video_bytes = base64.b64decode(encoded, validate=True)
     except (ValueError, TypeError) as error:
         raise AtomClientError("Atom Server returned an invalid video artifact") from error
-    if not video_bytes or len(video_bytes) > 64 * 1024 * 1024:
-        raise AtomClientError("Rendered video is empty or exceeds the 64 MB transfer limit")
+    if not video_bytes:
+        raise AtomClientError("Atom Server returned an empty rendered video")
+    if len(video_bytes) > HYPERFRAMES_OUTPUT_LIMIT:
+        actual_mib = len(video_bytes) / (1024 * 1024)
+        limit_mib = HYPERFRAMES_OUTPUT_LIMIT / (1024 * 1024)
+        raise AtomClientError(f"Rendered video is {actual_mib:.1f} MiB; the Atom HyperFrames transfer limit is {limit_mib:.0f} MiB")
     server_hash = response.get("manifest", {}).get("output_sha256") if isinstance(response.get("manifest"), dict) else None
     if isinstance(server_hash, str) and hashlib.sha256(video_bytes).hexdigest() != server_hash:
         raise AtomClientError("Rendered video failed its transfer checksum")

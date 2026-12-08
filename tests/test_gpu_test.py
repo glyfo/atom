@@ -9,9 +9,14 @@ import atom_client
 
 class GpuResponseArchiveTest(unittest.TestCase):
     def test_remote_gpu_render_requires_capture_fix_server_release(self):
-        with self.assertRaisesRegex(atom_client.AtomClientError, "needs Atom Server 0.4.34"):
-            atom_client.require_hyperframes_gpu_server({"server": {"version": "0.4.33"}})
-        atom_client.require_hyperframes_gpu_server({"server": {"version": "0.4.34"}})
+        with self.assertRaisesRegex(atom_client.AtomClientError, "needs Atom Server 0.4.35"):
+            atom_client.require_hyperframes_gpu_server({"server": {"version": "0.4.34"}})
+        atom_client.require_hyperframes_gpu_server({"server": {"version": "0.4.35"}})
+
+    def test_remote_cpu_render_requires_large_artifact_server_release(self):
+        with self.assertRaisesRegex(atom_client.AtomClientError, "remote.cpu HyperFrames rendering needs Atom Server 0.4.35"):
+            atom_client.require_hyperframes_render_server({"server": {"version": "0.4.34"}}, "remote.cpu")
+        atom_client.require_hyperframes_render_server({"server": {"version": "0.4.35"}}, "remote.cpu")
 
     def test_response_record_preserves_text_and_usage(self):
         record = atom_client.gpu_response_record(

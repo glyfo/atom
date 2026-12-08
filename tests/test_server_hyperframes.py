@@ -10,6 +10,20 @@ from server_hyperframes import HyperFramesServiceError, HyperFramesServiceManage
 
 
 class HyperFramesEncoderSelectionTest(unittest.TestCase):
+    def test_production_mp4_transfer_limit_is_256_mib(self):
+        self.assertEqual(server_hyperframes.MAX_OUTPUT_BYTES, 256 * 1024 * 1024)
+
+    def test_output_size_error_reports_actual_and_allowed_size(self):
+        with self.assertRaises(HyperFramesServiceError) as raised:
+            server_hyperframes._validate_output_size(257 * 1024 * 1024)
+        self.assertEqual(raised.exception.code, "render_output_too_large")
+        self.assertIn("257.0 MiB", str(raised.exception))
+        self.assertIn("256 MiB", str(raised.exception))
+
+    def test_empty_rendered_mp4_has_specific_error(self):
+        with self.assertRaisesRegex(HyperFramesServiceError, "empty MP4"):
+            server_hyperframes._validate_output_size(0)
+
     def test_gpu_render_forces_screenshot_capture_without_disabling_gpu_encoding(self):
         body = _producer_render_body("gpu", Path("project"), Path("output.mp4"), entry_file="index.html", fps=30, quality="high", render_ms=5000, gpu_encoding=True)
         self.assertTrue(body["forceScreenshot"])

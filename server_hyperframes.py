@@ -26,7 +26,9 @@ from typing import Any
 MAX_ARCHIVE_BYTES = 64 * 1024 * 1024
 MAX_EXPANDED_BYTES = 256 * 1024 * 1024
 MAX_PROJECT_FILES = 512
-MAX_OUTPUT_BYTES = 64 * 1024 * 1024
+# HyperFrames returns MP4s through the Atom JSON API as base64. Keep this
+# limit high enough for production masters while bounding memory use.
+MAX_OUTPUT_BYTES = 256 * 1024 * 1024
 MAX_RENDER_MS = 4 * 60 * 60 * 1000
 START_TIMEOUT_SECONDS = 30
 SERVICE_PORTS = {"cpu": 9187, "gpu": 9189}
@@ -241,6 +243,19 @@ def _probe_mp4(path: Path) -> dict[str, Any]:
     if result.returncode or not video or path.stat().st_size < 256 or duration <= 0:
         raise HyperFramesServiceError("HyperFrames did not produce a decodable video with a valid duration", "render_output_invalid", 502)
     return {"codec": video.get("codec_name"), "width": video.get("width"), "height": video.get("height"), "frame_rate": video.get("avg_frame_rate"), "duration_seconds": round(duration, 3), "bytes": path.stat().st_size}
+
+
+def _validate_output_size(size: int) -> None:
+    if size <= 0:
+        raise HyperFramesServiceError("HyperFrames produced an empty MP4", "render_output_invalid", 502)
+    if size > MAX_OUTPUT_BYTES:
+        actual_mib = size / (1024 * 1024)
+        limit_mib = MAX_OUTPUT_BYTES / (1024 * 1024)
+        raise HyperFramesServiceError(
+            f"Rendered MP4 is {actual_mib:.1f} MiB; the Atom Server transfer limit is {limit_mib:.0f} MiB. "
+            "Reduce the video dimensions or duration, or raise the configured transfer limit.",
+            "render_output_too_large", 413,
+        )
 
 
 def stop_hyperframes_processes(workspace: Path) -> tuple[bool, str | None]:
@@ -532,6 +547,9 @@ class HyperFramesServiceManager:
             )
             if render_status >= 300 or rendered.get("success") is not True:
                 raise HyperFramesServiceError(str(rendered.get("error", "HyperFrames render failed"))[:1000], "render_failed", 502)
+            expected_size = output_path.stat().st_size
+            _validate_output_size(expected_size)
+            metadata = _probe_mp4(output_path)
             output_url = rendered.get("outputUrl")
             if not isinstance(output_url, str) or not re.fullmatch(r"/outputs/[A-Za-z0-9-]+", output_url):
                 raise HyperFramesServiceError("HyperFrames Producer returned an invalid output reference", "render_output_invalid", 502)
@@ -541,9 +559,12 @@ class HyperFramesServiceManager:
                     output_bytes = response.read(MAX_OUTPUT_BYTES + 1)
             except (urllib.error.URLError, OSError) as error:
                 raise HyperFramesServiceError(f"Could not retrieve the HyperFrames output: {error}", "render_output_unavailable", 502) from error
-            if not output_bytes or len(output_bytes) > MAX_OUTPUT_BYTES:
-                raise HyperFramesServiceError("HyperFrames MP4 is empty or exceeds the 64 MB result limit", "render_output_invalid", 502)
-            metadata = _probe_mp4(output_path)
+            _validate_output_size(len(output_bytes))
+            if len(output_bytes) != expected_size:
+                raise HyperFramesServiceError(
+                    f"HyperFrames artifact transfer was incomplete: expected {expected_size} bytes, received {len(output_bytes)}.",
+                    "render_transfer_incomplete", 502,
+                )
             execution = {
                 "provider": provider, "host": "atom-server", "platform": "windows",
                 "browser_gpu": "hardware" if mode == "gpu" else "software",
