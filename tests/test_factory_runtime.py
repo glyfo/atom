@@ -431,7 +431,7 @@ class LocalRunnerTests(unittest.TestCase):
             self.assertEqual(f"run-{UUID(run.id.removeprefix('run-'))}", run.id)
             usage = json.loads((runner.store.runtime_dir(run.id) / "evidence/remote-usage.json").read_text())
             self.assertNotIn("cost", json.dumps(usage).casefold())
-            self.assertEqual({".runtime", "stages", "trace.json"}, {path.name for path in run_root.iterdir()})
+            self.assertEqual({".runtime", "stages", "trace.json", "trace.html"}, {path.name for path in run_root.iterdir()})
             treatment_dir = line_root / "stages/03-video-blueprint-design"
             self.assertTrue((treatment_dir / "output/directorial-treatment/artifact.json").is_file())
             stage_record = json.loads((treatment_dir / "evidence/stage.json").read_text())
