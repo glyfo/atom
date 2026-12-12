@@ -4,4 +4,4 @@ It depends on the Python standard library only. Everything specific to a Factory
 composition root is the only place that imports both. A test keeps these rules.
 """
 
-CORE_VERSION = "0.7.17"
+CORE_VERSION = "0.7.18"

@@ -1,8 +1,8 @@
 {
-  "core_tag": null,
-  "core_commit": "5099cff7d6c24aa73c8e181d372e841a3a7d167e",
-  "published": false,
-  "note": "Draft: the record schemas come from an unpublished branch of AI Factory Core (release/0.7.18). Before this merges to main, publish that release, set core_tag to its tag and published to true.",
+  "core_tag": "v0.7.18",
+  "core_commit": "cbbb20970c1593c5a6a232839548872e803b5dba",
+  "published": true,
+  "note": "Schemas copied from AI Factory Core at this tag. Replace them only with the files of another tag, and update this lock.",
   "files": {
     "aifact-manifest.schema.json": "d873eb808144575fce4c99125a5e2c6d64d32c9c2de03bf86c43b706e11aac40",
     "artifact-instance.schema.json": "86cdbe5f68fe698919d88a248533e3348544199a5b1fe0f3794154cb5d8ed01d",
