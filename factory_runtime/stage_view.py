@@ -324,7 +324,8 @@ class StageView:
         )
         write_text_atomic(stage_root / "README.md", stage_readme)
         if attempt_root != stage_root:
-            (attempt_root / "README.md").write_text(
+            write_text_atomic(
+                attempt_root / "README.md",
                 f"# {display_name} — {attempt_label}\n\n"
                 f"- Stage: `{stage_id}` v`{stage_version}`\n"
                 f"- Line: `{self.line.id}` v`{self.line.version}`\n"
@@ -333,7 +334,6 @@ class StageView:
                 f"- Declared outputs: {output_names}\n\n"
                 "Open `input/` to see the Artifacts consumed and `output/` to see the Artifacts produced. "
                 "Open `evidence/` for the execution record and validation evidence. The complete ordered trace is at `../../../../trace.json` from this attempt folder.\n",
-                encoding="utf-8",
             )
         evidence_readme = (
             f"# Evidence — {display_name}, {attempt_label}\n\n"

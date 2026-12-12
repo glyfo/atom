@@ -14,7 +14,7 @@ from datetime import datetime, timezone
 from typing import Callable
 
 from .artifacts import ArtifactRegistry
-from .safety import read_json_object, validate_identifier, write_text_atomic
+from .safety import CorruptRecordError, read_json_object, validate_identifier, write_text_atomic
 from .atom_executor import AtomCommandError, AtomExecutor, CommandResult
 from .bindings import AtomLocalBinding
 from .contracts import Run, SkillAttempt, StageAttempt
@@ -136,6 +136,8 @@ class LocalRunner:
                 return replace(run, status=status)  # type: ignore[arg-type]
             try:
                 self._run_stage(run, stage_id)
+            except CorruptRecordError:
+                raise  # a damaged record is an operator problem and is never reported as a failure of the Stage
             except Exception as error:  # noqa: BLE001 - this is the boundary: any failure must end the attempt and the Run
                 reason = str(error) if isinstance(error, EXPECTED_STAGE_FAILURES) else f"unexpected {type(error).__name__}: {error}"
                 failed_execution = self._failed_execution(run.id, stage_id, error)

@@ -14,6 +14,7 @@ from factory_runtime.contracts import Run, StageAttempt
 from factory_runtime.run_store import RunStore
 from factory_runtime.safety import CorruptRecordError, InvalidIdentifierError, validate_identifier, write_text_atomic
 
+from factory_runtime.runner import LocalRunner
 from tests.test_factory_runtime import make_runner, write_inputs
 
 
@@ -153,3 +154,55 @@ class CommandLimitTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ProcessGroupAndPermissionTests(unittest.TestCase):
+    def test_a_timeout_stops_the_processes_the_command_started(self) -> None:
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            marker = root / "grandchild-ran"
+            script = root / "client.py"
+            script.write_text(
+                "import subprocess, sys, time\n"
+                f"subprocess.Popen([sys.executable, '-c', \"import time; time.sleep(4); open({str(marker)!r}, 'w').write('x')\"])\n"
+                "time.sleep(60)\n", encoding="utf-8")
+            executor = AtomExecutor(sys.executable, script, timeout_seconds=1)
+            with self.assertRaises(AtomCommandError):
+                executor.run(["go"], cwd=root)
+            import time
+            time.sleep(5)
+            self.assertFalse(marker.exists(), "a process started by the command kept running after the timeout")
+
+    def test_a_very_noisy_command_is_handled_and_its_output_is_bounded(self) -> None:
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            script = root / "client.py"
+            script.write_text("import sys\nfor _ in range(200):\n    sys.stdout.write('y' * 100000)\n    sys.stderr.write('z' * 100000)\n", encoding="utf-8")
+            result = AtomExecutor(sys.executable, script, max_output_bytes=2000).run(["noisy"], cwd=root)
+            self.assertLess(len(result.stdout), 4000)
+            self.assertIn("truncated", result.stdout)
+            self.assertIn("truncated", result.stderr)
+
+    def test_written_records_get_the_permissions_the_umask_allows(self) -> None:
+        import os
+        with TemporaryDirectory() as temporary:
+            target = Path(temporary) / "record.json"
+            previous = os.umask(0o022)
+            try:
+                write_text_atomic(target, "{}")
+            finally:
+                os.umask(previous)
+            self.assertEqual(target.stat().st_mode & 0o777, 0o644)
+
+    def test_a_damaged_record_inside_a_stage_is_raised_and_not_reported_as_a_stage_failure(self) -> None:
+        class Damaged(LocalRunner):
+            def _run_stage(self, run: Run, stage_id: str) -> None:
+                raise CorruptRecordError("a record is damaged")
+
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            base = make_runner(root)
+            runner = Damaged(base.definitions, base.line, base.binding, base.store, base.artifacts, base.atom)
+            with self.assertRaises(CorruptRecordError):
+                runner.start(inputs=write_inputs(root))
+            self.assertEqual(list((base.store.root).rglob("attempts/*-content.extract.json")) and [path for path in base.store.root.rglob("attempts/*.json") if json.loads(path.read_text(encoding="utf-8"))["attempt"]["status"] == "failed"], [])

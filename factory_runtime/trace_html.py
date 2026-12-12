@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import Any
 
 from .safety import write_text_atomic
-from typing import Any
 
 
 def write_trace_html(destination: Path, trace: dict[str, Any]) -> None:

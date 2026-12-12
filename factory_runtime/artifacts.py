@@ -7,10 +7,10 @@ import json
 from pathlib import Path
 import shutil
 
-from .safety import read_json_object, write_text_atomic
 from .contracts import ArtifactInstance, Run, ValidationStatus
 from .definitions import DefinitionRepository
 from .run_store import RunStore
+from .safety import read_json_object, write_text_atomic
 
 
 class ArtifactContractError(ValueError):
