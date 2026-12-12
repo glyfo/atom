@@ -15,9 +15,11 @@ atom (CLI, server)                composition root: wires ports to implementatio
   |
   +-- factory_core/               generic runtime, standard library only, no domain names
   |     definitions/              load, validate against the pinned Core schemas, hash a snapshot
+  |     aifact/                   safe reader and validator of .aifact packages (Core holds none)
   |     records/                  Run, Stage execution, Attempt, Artifact instance, Evidence; append-only store
-  |     scheduler/                ready Stages from the Artifacts they need; gates; recovery policy
-  |     skills/                   resolve a Skill from skill.yaml; run it through an executor port
+  |     scheduler/                ready Stages from the Artifacts they need; gates; recovery policy; cache keys
+  |     context/                  per-task workspace: inputs read only, one writable outputs directory
+  |     executors/                command, agent (Codex or Claude Code headless) and human
   |     acceptance/               what a consumer checks before it takes an instance (OPS-009)
   |     ports.py                  Protocols: SkillExecutor, AgentExecutor, HumanGate, ArtifactStore, Clock
   |
@@ -56,22 +58,31 @@ The Stage names its output Artifacts, so the core collects them by id and no per
 
 The core writes each record as a document validated against the Core schema at the moment it is written. History is append-only: a new Attempt, a new instance and a new evidence record are new files, and a status change is a new revision of the record. A Run stores the hash of the Line and Stage definitions it started with. A Run is `running` with a `wait_reason` while it waits for a person.
 
+## Version pins
+
+The runtime is built against a tagged release of Core and not against a moving checkout. The implementation manifest records the Core tag, the version of every loaded definition and a checksum of the snapshot. Today the pin is `v0.7.17`: its definitions equal those of `v0.7.16`, and only the package tool was removed. Core holds no package implementation, so `factory_core/aifact` implements PKG-001 to PKG-014 itself, with the hostile-archive cases as tests, and it may start from the tool of the `v0.7.16` tag as history. Production code never imports a script from a sibling checkout.
+
 ## Delivery
 
 Strangler approach: `factory_core` is built next to `factory_runtime`, the Factories move over one at a time, and `factory_runtime` is deleted when the last one has moved. Atom keeps working at every step.
 
 | Phase | Content | Exit criteria |
 | --- | --- | --- |
-| 0. Baseline | Isolated worktree from `origin/main`. Run the Factory tests. Record the result. | The baseline is written down. (Done: 41 tests pass on `origin/main`.) |
+| 0. Baseline | Isolated worktree from `origin/main`. Run the Factory tests. Fix what fails. Pin the Core tag. | All Factory tests pass. (Open: on `origin/main` at `6330f9c`, 49 of 51 Factory tests pass. One test still expects a run directory without `trace.html`, and the Skill `skills/media/content.adapt/skill.yaml` has the fields `inputs`, `outputs` and `execution`, which the definition validator rejects.) |
 | 1. Make the current runtime safe | Fix the exception boundary of `resume`, typed errors for corrupt records, validation of run and stage ids, one atomic writer, a timeout for the subprocess. Small, reversible, with a test for each. | Each failure path has a test, and nothing else changes. |
 | 2. Core skeleton | Ports, record types, the pinned Core schemas, the append-only store, the definition snapshot, the scheduler, acceptance. Proven with a small deterministic toy Factory kept as a test fixture. | The toy Factory runs end to end. The import-boundary test passes. |
-| 3. Skills | Skill resolver from `skill.yaml`, subprocess executor with timeout and bounded output, `AgentExecutor` port with a headless CLI adapter and an explicit refusal when none is configured, `executor` and `mode` honoured. The MCP client waits for a Factory that needs it. | Executable, hybrid and instructional Skills each have a test, and the agent adapter is tested with a fake CLI. |
+| 3a. Packages | `factory_core/aifact`: ingestion with path, size and ratio limits, first `mimetype` entry, manifest schema, complete inventory and digests, embedded contract against the expected version, provenance, acceptance. | Hostile and malformed archives are rejected, and the Core example packages are accepted. |
+| 3b. Skills | Skill resolver from `skill.yaml`, subprocess executor with timeout and bounded output, `AgentExecutor` port with a headless CLI adapter and an explicit refusal when none is configured, `executor` and `mode` honoured. The MCP client waits for a Factory that needs it. | Executable, hybrid and instructional Skills each have a test, and the agent adapter is tested with a fake CLI. |
 | 4. Gates and recovery | `wait_reason`, one `approve(run, gate)` bound to the artifact digest, a recovery policy with automatic attempts, review loops as a gate result. | The lifecycle tests of the toy Factory cover waiting, retry, failure and stale input. |
 | 5. Brand | Definitions to the Core format. Brand adapter. | The Core validator passes on Brand. The Brand tests pass on the new core. |
 | 6. Media | Definitions to the Core format. Media adapter takes over the argument tables, collectors, profile resolution and review invalidation of `runner.py`. | The Core validator passes on Media. A golden run with the fake Atom produces the same Artifacts as before. |
-| 7. Second domain | A Web Factory definition from the Core reference, and one more Factory, run with fake Skills. Artifacts move between Factories by instance reference. | They run with no change to `factory_core`. This is the acceptance test. |
+| 7. Second domain | The Web Line `presence-development` from the Core reference runs through `release-candidate`, with a Codex executor in an isolated workspace for the reasoning work and an allowlisted command executor for build and checks. The gate `presence.review` stays human. Artifacts move between Factories by instance reference. Publication is out of scope. | It runs with no change to `factory_core`. This is the acceptance test. Before it, the input contracts of the Web Line are fixed (see below). |
 | 8. Retire the old runtime | Delete `factory_runtime`, the legacy run-store migration and the media defaults. Update the documents. | One runtime remains. |
 | 9. Findings | A list of what Core does not cover or covers badly, with a proposal for each. Each approved item is a 0.7.x release of Core. | The list is delivered. |
+
+## Open decision for the Web run
+
+The Web Line `presence-development` takes `positioning-statement`, `capability-profile` and `brand-profile`. A brief that supplies other Artifact types (a brand strategy, an experience strategy) does not match those contracts, and the resolver must not treat them as aliases. Choose before the run: the producer supplies the existing contracts, or the Web definition is evolved and versioned to consume the new ones. The first is the smaller. Neutral example packages are test fixtures and never business input.
 
 ## Quality bar
 
