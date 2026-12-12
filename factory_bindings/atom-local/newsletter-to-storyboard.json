@@ -1,7 +1,7 @@
 {
   "factory": "media",
   "line": "newsletter-to-storyboard",
-  "line_version": "1.0.0",
+  "line_version": "1.1.0",
   "stages": {
     "profile.resolve": {
       "command": "profile-resolve", "collector": "resolved-media-profile",

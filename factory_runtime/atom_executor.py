@@ -21,6 +21,10 @@ class CommandResult:
 class AtomCommandError(RuntimeError):
     """An Atom command exited unsuccessfully."""
 
+    def __init__(self, message: str, result: CommandResult | None = None) -> None:
+        super().__init__(message)
+        self.result = result
+
 
 class AtomExecutor:
     """Execute an existing atom_client.py command in a supplied workspace."""
@@ -42,5 +46,5 @@ class AtomExecutor:
         result = CommandResult(tuple(str(item) for item in completed.args), completed.returncode, completed.stdout, completed.stderr, started, ended)
         if result.returncode != 0:
             message = result.stderr.strip() or result.stdout.strip() or "Atom command failed"
-            raise AtomCommandError(message)
+            raise AtomCommandError(message, result)
         return result

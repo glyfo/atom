@@ -31,6 +31,31 @@ def _digest(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def _fit_cta_headline(headline: str, max_characters: int, max_words: int, max_lines: int) -> str:
+    """Shorten an overlong CTA at a clause boundary before dropping words."""
+    def fits(value: str) -> bool:
+        return (
+            len(value) <= max_characters
+            and len(value.split()) <= max_words
+            and len([line for line in value.splitlines() if line.strip()]) <= max_lines
+        )
+
+    if fits(headline):
+        return headline
+    candidates = re.split(r"\s+(?:without|while|but|although|whereas|and)\s+|[;:!?]\s+", headline, maxsplit=1, flags=re.IGNORECASE)
+    for candidate in candidates:
+        candidate = candidate.strip(" .,:;!?—–-")
+        if candidate and fits(candidate):
+            return candidate
+    words = headline.split()
+    while words:
+        words.pop()
+        candidate = " ".join(words).rstrip(" .,:;!?—–-")
+        if candidate and fits(candidate):
+            return candidate
+    raise ValueError("CTA headline cannot fit the selected format's text limits")
+
+
 def build_scene_plan(project: Path, *, target_duration_seconds: int) -> dict[str, Any]:
     project = project.expanduser().resolve()
     storyboard = _read(project / "storyboard.json")
@@ -39,6 +64,7 @@ def build_scene_plan(project: Path, *, target_duration_seconds: int) -> dict[str
     blueprint = _read(project / "video-blueprint.json")
     treatment = _read(project / "directorial-treatment.json")
     style = _read(project / "render-style.json")
+    storyboard.setdefault("visual_style", str(style.get("style_id") or "editorial"))
     claims = brief.get("claims", [])
     if not isinstance(claims, list):
         raise ValueError("Content brief claims must be a list")
@@ -68,6 +94,9 @@ def build_scene_plan(project: Path, *, target_duration_seconds: int) -> dict[str
         str(scene.get("id")): scene for scene in storyboard.get("scenes", [])
         if isinstance(scene, dict) and scene.get("id")
     }
+    bookend_by_id = storyboard.get("bookend_assets", {})
+    if not isinstance(bookend_by_id, dict):
+        raise ValueError("Storyboard bookend_assets must be an object")
     timeline_scenes = timeline.get("scenes")
     if not isinstance(timeline_scenes, list) or len(timeline_scenes) < 3:
         raise ValueError("Composed project has no scenes")
@@ -129,9 +158,14 @@ def build_scene_plan(project: Path, *, target_duration_seconds: int) -> dict[str
     minimum_layouts = int(quality_policy.get("minimum_distinct_layouts", 0))
     maximum_layout_repetitions = int(quality_policy.get("maximum_layout_repetitions", len(timeline_scenes)))
     maximum_typography_scenes = int(quality_policy.get("maximum_typography_scenes", len(timeline_scenes)))
+    opening_layout = str(quality_policy.get("required_hook_layout", "hero-image"))
+    closing_layout = str(quality_policy.get("required_closing_layout", "closing-frame"))
     required_images = 0
+    planned_image_sources = 0
     typography_scenes = 0
     output_scenes: list[dict[str, Any]] = []
+    headline_normalizations: list[dict[str, str]] = []
+    layout_normalizations: list[dict[str, str]] = []
     cursor = 0.0
     for item in timeline_scenes:
         if not isinstance(item, dict):
@@ -143,7 +177,9 @@ def build_scene_plan(project: Path, *, target_duration_seconds: int) -> dict[str
         duration = item.get("duration_seconds")
         if not scene_id or not isinstance(duration, (int, float)) or duration <= 0:
             raise ValueError("Every scene needs an ID and positive duration")
-        story = story_by_id.get(scene_id, {})
+        story = story_by_id.get(scene_id, bookend_by_id.get(scene_id, {}))
+        if not isinstance(story, dict):
+            story = {}
         scene_text_parts = [str(story.get(key, "")) for key in ("narration", "on_screen_text", "screen_support", "headline")]
         scene_text_parts.extend(str(item.get(key, "")) for key in ("headline", "body"))
         quotes = story.get("source_quotes", [])
@@ -159,13 +195,24 @@ def build_scene_plan(project: Path, *, target_duration_seconds: int) -> dict[str
             and isinstance(claim.get("evidence_excerpt"), str)
             and (claim["evidence_excerpt"] in scene_text or str(claim.get("text", "")) in scene_text)
         ]
-        if not matched and scene_id not in {"hook", "cta"}:
+        direct_source_quotes = [
+            str(quote).strip() for quote in quotes
+            if isinstance(quote, str) and quote.strip() and quote.strip() in source
+        ] if isinstance(quotes, list) else []
+        if not matched and not direct_source_quotes and scene_id not in {"hook", "cta"}:
             raise ValueError(f"Scene '{scene_id}' has no exact source evidence; revise it before generating assets")
         headline = str(item.get("headline", "")).strip()
+        if scene_id == "cta" and (len(headline) > max_chars or len(headline.split()) > max_words
+                or len([line for line in headline.splitlines() if line.strip()]) > max_lines):
+            shortened = _fit_cta_headline(headline, max_chars, max_words, max_lines)
+            headline_normalizations.append({"scene_id": scene_id, "original": headline, "normalized": shortened, "reason": "format text limits"})
+            headline = shortened
         if (len(headline) > max_chars or len(headline.split()) > max_words
                 or len([line for line in headline.splitlines() if line.strip()]) > max_lines):
             raise ValueError(f"Scene '{scene_id}' headline exceeds the selected format's text limits")
         asset_required = bool(story.get("asset_required", False))
+        if asset_required or bool(item.get("image")) or bool(story.get("image_path")):
+            planned_image_sources += 1
         if asset_required:
             if (story.get("visual_mode") != "generated_image"
                     or not str(story.get("image_prompt", "")).strip()
@@ -175,10 +222,29 @@ def build_scene_plan(project: Path, *, target_duration_seconds: int) -> dict[str
         if story.get("visual_mode") == "typography":
             typography_scenes += 1
         has_image = bool(item.get("image")) or bool(story.get("image_path"))
+        layout = str(item.get("layout") or story.get("layout") or "editorial-copy")
+        if scene_id not in {"hook", "cta"}:
+            if re.search(r"\b\d+(?:\.\d+)?%", headline):
+                if layout != "evidence-card":
+                    layout_normalizations.append({"scene_id": scene_id, "original": layout, "normalized": "evidence-card", "reason": "source-backed metric headline"})
+                layout = "evidence-card"
+            elif layout in {opening_layout, closing_layout}:
+                layout_normalizations.append({"scene_id": scene_id, "original": layout, "normalized": "split-editorial", "reason": "reserve image-led bookend layouts for opening and close"})
+                layout = "split-editorial"
         blocks = item.get("design_blocks")
         if not isinstance(blocks, list) or not blocks:
-            blocks = resolve_scene_blocks(item, str(item.get("kind", "content")), has_image=has_image)
-        layout = str(item.get("layout") or story.get("layout") or "editorial-copy")
+            block_input = dict(item)
+            block_input["layout"] = layout
+            blocks = resolve_scene_blocks(block_input, str(item.get("kind", "content")), has_image=has_image)
+        elif any(isinstance(block, dict) and block.get("layer") == "layout" for block in blocks):
+            blocks = [dict(block) if isinstance(block, dict) else block for block in blocks]
+            for block in blocks:
+                if isinstance(block, dict) and block.get("layer") == "layout":
+                    block["id"] = layout
+                    block["role"] = {
+                        "evidence-card": "source-backed metric with direct editorial labels",
+                        "split-editorial": "asymmetric image and copy composition",
+                    }.get(layout, block.get("role", "editorial scene layout"))
         is_3d_layout = any(isinstance(block, dict) and block.get("id") == "root-zone-cutaway-3d" for block in blocks)
         canvas = timeline.get("canvas", {}) if isinstance(timeline.get("canvas"), dict) else {}
         canvas_width = int(canvas.get("width", 1080))
@@ -209,11 +275,12 @@ def build_scene_plan(project: Path, *, target_duration_seconds: int) -> dict[str
             "purpose": str(story.get("purpose") or direction.get("purpose") or direction.get("role") or item.get("kind") or "story beat"),
             "directorial_role": str(direction.get("role") or "story beat"),
             "narration": str(story.get("narration") or storyboard.get("hook" if scene_id == "hook" else "closing_cta" if scene_id == "cta" else "title", "")),
-            "on_screen_text": str(item.get("headline", "")),
+            "on_screen_text": headline,
             "supporting_text": str(item.get("body", "")),
             "duration_seconds": round(float(duration), 3),
             "start_seconds": round(cursor, 3),
             "source_refs": matched,
+            "direct_source_quotes": direct_source_quotes,
             "layout": layout,
             "visual_motifs": [str(motif) for motif in direction.get("visual_motifs", []) if isinstance(motif, str)] if isinstance(direction.get("visual_motifs"), list) else [str(motif) for motif in treatment.get("visual_motifs", []) if isinstance(motif, str)],
             "design_blocks": blocks,
@@ -246,12 +313,14 @@ def build_scene_plan(project: Path, *, target_duration_seconds: int) -> dict[str
     overused_layouts = {layout: count for layout, count in layout_counts.items() if count > maximum_layout_repetitions}
     if overused_layouts:
         raise ValueError(f"Premium policy limits layout repetition to {maximum_layout_repetitions}: {overused_layouts}")
-    if required_images < minimum_images:
-        raise ValueError(f"Premium policy requires {minimum_images} image-led story scenes; the storyboard plans {required_images}")
+    # Legacy storyboards without explicit bookend briefs borrow the first and
+    # last story stills. Premium storyboards now plan dedicated bookend assets.
+    explicit_bookends = all(scene_id in bookend_by_id for scene_id in ("hook", "cta"))
+    image_led_scenes = planned_image_sources if explicit_bookends else planned_image_sources + (2 if planned_image_sources else 0)
+    if image_led_scenes < minimum_images:
+        raise ValueError(f"Premium policy requires {minimum_images} image-led scenes; the composition contains {image_led_scenes}")
     if typography_scenes > maximum_typography_scenes:
         raise ValueError(f"Premium policy allows at most {maximum_typography_scenes} typography-only scenes; the storyboard plans {typography_scenes}")
-    opening_layout = str(quality_policy.get("required_hook_layout", "hero-image"))
-    closing_layout = str(quality_policy.get("required_closing_layout", "closing-frame"))
     if output_scenes[0]["layout"] != opening_layout or output_scenes[-1]["layout"] != closing_layout:
         raise ValueError(f"Premium policy requires {opening_layout} opening and {closing_layout} closing layouts")
     result = {
@@ -270,16 +339,19 @@ def build_scene_plan(project: Path, *, target_duration_seconds: int) -> dict[str
                 "bookend_layouts": "passed", "target_duration": "passed", "resolved_editorial_style": "passed",
                 "asset_rights": "review_required_before_scene_assembly",
             },
-            "metrics": {"narration_words": words, "estimated_narration_seconds": round(estimated_seconds, 2), "planned_image_scenes": required_images, "distinct_layouts": len(layouts), "layout_counts": layout_counts},
+            "metrics": {"narration_words": words, "estimated_narration_seconds": round(estimated_seconds, 2), "planned_image_scenes": image_led_scenes, "generated_image_assets": required_images, "distinct_layouts": len(layouts), "layout_counts": layout_counts},
         },
         "duration_seconds": target_duration_seconds,
         "fps": int(timeline.get("fps", 30)),
+        "headline_normalizations": headline_normalizations,
+        "layout_normalizations": layout_normalizations,
         "scenes": output_scenes,
     }
     ids = [scene["scene_id"] for scene in output_scenes]
     if len(ids) != len(set(ids)):
         raise ValueError("Scene IDs must be unique")
     _write(project / "scene-plan.json", result)
+    _write(project / "storyboard.json", storyboard)
     return {"status": "succeeded", "skill": "scene-plan", "output": str(project / "scene-plan.json"), "scenes": len(output_scenes), "duration_seconds": cursor}
 
 
@@ -291,15 +363,19 @@ def build_scene_components(project: Path) -> dict[str, Any]:
     timeline_by_id = {str(item.get("id")): item for item in timeline_scenes if isinstance(item, dict)}
     storyboard = _read(project / "storyboard.json")
     storyboard_by_id = {str(item.get("id")): item for item in storyboard.get("scenes", []) if isinstance(item, dict)}
+    bookend_assets = storyboard.get("bookend_assets", {})
+    if isinstance(bookend_assets, dict):
+        storyboard_by_id.update({str(key): value for key, value in bookend_assets.items() if key in {"hook", "cta"} and isinstance(value, dict)})
     asset_plan = _read(project / "asset-plan.json")
     if asset_plan.get("review_status") != "approved_by_operator":
         raise ValueError("Scene assembly requires an approved asset board")
     assets_for_review = asset_plan.get("assets", [])
-    if not isinstance(assets_for_review, list) or any(
-        isinstance(item, dict) and item.get("rights_review_status") != "reviewed_by_operator"
-        for item in assets_for_review
-    ):
-        raise ValueError("Scene assembly requires an operator review of each asset's usage terms")
+    if not isinstance(assets_for_review, list):
+        raise ValueError("Asset plan assets must be a list")
+    rights_pending = [
+        str(item.get("scene_id", "unknown")) for item in assets_for_review
+        if isinstance(item, dict) and item.get("rights_review_status") != "reviewed_by_operator"
+    ]
     manifest = _read(project / "manifest.json")
     style = manifest.get("style", {})
     style_id = style.get("id") if isinstance(style, dict) else None
@@ -341,5 +417,10 @@ def build_scene_components(project: Path) -> dict[str, Any]:
         folder.mkdir(parents=True, exist_ok=True)
         _write(folder / "component.json", component)
         components.append({"scene_id": scene_id, "path": folder.name, "sha256": digest, "duration_seconds": scene["duration_seconds"], "design_blocks": [f"{block.get('layer')}.{block.get('id')}" for block in planned_scene["design_blocks"] if isinstance(block, dict)]})
-    _write(target / "manifest.json", {"schema": "atom.scene-components/v1", "plan_sha256": _digest(project / "scene-plan.json"), "components": components})
+    _write(target / "manifest.json", {
+        "schema": "atom.scene-components/v1", "plan_sha256": _digest(project / "scene-plan.json"),
+        "components": components,
+        "publication_clearance": "pending_rights_review" if rights_pending else "cleared_by_operator",
+        "rights_review_pending_scenes": rights_pending,
+    })
     return {"status": "succeeded", "skill": "scene-components", "output_dir": str(target), "components": len(components)}

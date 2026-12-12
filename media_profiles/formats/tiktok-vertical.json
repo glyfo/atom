@@ -1,0 +1,16 @@
+{
+  "id": "tiktok-vertical",
+  "version": "1.0.0",
+  "description": "Vertical TikTok video with protected interface and caption areas.",
+  "channel": {"id": "tiktok", "placement": "for-you-feed", "audience": "Viewers watching short vertical videos on TikTok."},
+  "target_duration_seconds": 45,
+  "canvas": {"width": 1080, "height": 1920, "fps": 30},
+  "safe_area": {"left": 96, "right": 96, "top": 176, "bottom": 352},
+  "screen_text": {
+    "max_characters": 48,
+    "max_words": 8,
+    "max_lines": 3,
+    "instruction": "Use one concise on-screen thought per scene. Keep titles and captions inside the safe area. Let narration carry supporting detail. Preserve source meaning and figures."
+  },
+  "export": {"container": "mp4", "video_codec": "h264", "pixel_format": "yuv420p"}
+}

@@ -44,7 +44,7 @@ def _numeric_tokens(text: str) -> list[str]:
     return re.findall(r"(?<![\w])\d+(?:[,.]\d+)?(?:%|x|×)?", text)
 
 
-def deterministic_review(project_dir: Path) -> dict[str, Any]:
+def deterministic_review(project_dir: Path, *, quality_scope: str | None = None) -> dict[str, Any]:
     project_dir = project_dir.expanduser().resolve()
     scene_file, manifest_file, storyboard_file, source_file = (project_dir / name for name in ("scene.json", "manifest.json", "storyboard.json", "source.md"))
     project, manifest, storyboard = _read_json(scene_file), _read_json(manifest_file), _read_json(storyboard_file)
@@ -105,7 +105,7 @@ def deterministic_review(project_dir: Path) -> dict[str, Any]:
         "checks": checks, "result": "passed" if all(item["passed"] for item in checks) else "needs_review",
         "human_review_required": ["whether each selected image is relevant and correctly framed", "whether the story is faithful beyond exact source-string checks", "whether narration, pacing, and transitions feel coherent", "whether captions are readable and synchronized"],
     }
-    premium = premium_quality_report(project_dir)
+    premium = premium_quality_report(project_dir, scope=quality_scope)
     if premium["applicable"]:
         report["premium_quality"] = premium
         report["checks"].extend(premium["checks"])
@@ -200,11 +200,11 @@ def _write_premium_contact_sheet(frames: list[dict[str, Any]], target: Path) -> 
         raise MediaReviewError(f"Could not create premium contact sheet: {result.stderr[-1000:]}")
 
 
-def scene_review(project_dir: Path, *, output_dir: Path | None = None, video_path: Path | None = None) -> dict[str, Any]:
+def scene_review(project_dir: Path, *, output_dir: Path | None = None, video_path: Path | None = None, quality_scope: str | None = None) -> dict[str, Any]:
     project_dir = project_dir.expanduser().resolve()
     review_dir = output_dir.expanduser().resolve() if output_dir else project_dir / "review"
     review_dir.mkdir(parents=True, exist_ok=True)
-    report = deterministic_review(project_dir)
+    report = deterministic_review(project_dir, quality_scope=quality_scope)
     project = _read_json(project_dir / "scene.json")
     scenes = project["scenes"]
     frames: list[dict[str, Any]] = []

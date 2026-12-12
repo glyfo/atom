@@ -55,10 +55,10 @@ class NewsletterFactorySceneComponentsTest(unittest.TestCase):
                 "fps": 30, "canvas": {"width": 1080, "height": 1920},
                 "scenes": [
                     {"id": "hook", "duration_seconds": 4, "headline": "Reduced water use by 18 percent", "layout": "hero-image", "design_blocks": []},
-                    {"id": "scene-1", "duration_seconds": 7, "headline": "18% less water", "layout": "split-editorial", "design_blocks": []},
-                    {"id": "scene-2", "duration_seconds": 7, "headline": "Same yield", "layout": "metric-highlight", "design_blocks": []},
+                    {"id": "scene-1", "duration_seconds": 7, "headline": "Sensors guide irrigation", "layout": "hero-image", "design_blocks": []},
+                    {"id": "scene-2", "duration_seconds": 7, "headline": "18% less water", "layout": "split-editorial", "design_blocks": []},
                     {"id": "scene-3", "duration_seconds": 7, "headline": "Cycles follow soil conditions", "layout": "editorial-copy", "design_blocks": []},
-                    {"id": "cta", "duration_seconds": 10, "headline": "What could better sensing change?", "layout": "closing-frame", "design_blocks": []},
+                    {"id": "cta", "duration_seconds": 10, "headline": "Learn how sensor timing saves water without hurting yield", "layout": "closing-frame", "design_blocks": []},
                 ],
             }), encoding="utf-8")
             (project / "video-blueprint.json").write_text(json.dumps({"narrative": {"thesis": "Measured water savings"}}), encoding="utf-8")
@@ -89,6 +89,13 @@ class NewsletterFactorySceneComponentsTest(unittest.TestCase):
             self.assertEqual(plan["scenes"][0]["directorial_role"], "opening")
             self.assertEqual(plan["scenes"][1]["visual_motifs"], ["water-line"])
             self.assertEqual(plan["preflight"]["result"], "passed")
+            self.assertEqual(plan["scenes"][1]["layout"], "split-editorial")
+            self.assertEqual(plan["scenes"][2]["layout"], "evidence-card")
+            self.assertTrue(plan["layout_normalizations"])
+            self.assertEqual(json.loads((project / "storyboard.json").read_text())["visual_style"], "brand-editorial")
+            cta = next(scene for scene in plan["scenes"] if scene["scene_id"] == "cta")
+            self.assertEqual(cta["on_screen_text"], "Learn how sensor timing saves water")
+            self.assertEqual(plan["headline_normalizations"][0]["reason"], "format text limits")
 
     def test_builds_hashed_scene_component_from_timeline(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -103,6 +110,18 @@ class NewsletterFactorySceneComponentsTest(unittest.TestCase):
             unsigned = {key: value for key, value in component.items() if key != "sha256"}
             digest = hashlib.sha256(json.dumps(unsigned, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
             self.assertEqual(component["sha256"], digest)
+
+    def test_scene_assembly_keeps_unverified_rights_visible_without_fabricating_clearance(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            project = self._project(Path(temporary))
+            (project / "asset-plan.json").write_text(json.dumps({
+                "blueprint": "video-blueprint.json", "review_status": "approved_by_operator",
+                "assets": [{"scene_id": "hook", "path": "assets/generated/hook.png", "rights_review_status": "not_reviewed", "rights": {"status": "model-terms-not-verified"}}],
+            }), encoding="utf-8")
+            build_scene_components(project)
+            manifest = json.loads((project / "scene-components/manifest.json").read_text())
+            self.assertEqual("pending_rights_review", manifest["publication_clearance"])
+            self.assertEqual(["hook"], manifest["rights_review_pending_scenes"])
 
     def test_hyperframes_renderer_rejects_tampered_component(self):
         with tempfile.TemporaryDirectory() as temporary:

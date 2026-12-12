@@ -1,5 +1,5 @@
 id: newsletter-to-video
-version: 4.3.0
+version: 4.5.0
 target_duration_seconds: 35
 inputs:
   - newsletter
@@ -12,10 +12,12 @@ outputs:
   - thumbnail
   - subtitles
   - video-package
+  - content-deliverables
 stages:
   - profile.resolve
   - content.extract
   - video.blueprint.design
+  - content.adapt
   - voice.generate
   - scene.plan
   - assets.produce

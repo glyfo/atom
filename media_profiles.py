@@ -172,10 +172,39 @@ def resolve_media_profile(
     safe = output_format.get("safe_area")
     if not isinstance(canvas, dict) or not all(isinstance(canvas.get(key), int) and canvas[key] > 0 for key in ("width", "height", "fps")):
         raise MediaProfileError("Format profile canvas must define positive width, height, and fps")
+    if canvas != {"width": 1080, "height": 1920, "fps": 30}:
+        raise MediaProfileError("The current Media Line supports vertical 1080x1920 video at 30 fps")
     if not isinstance(safe, dict) or not all(isinstance(safe.get(key), int) and safe[key] >= 0 for key in ("left", "right", "top", "bottom")):
         raise MediaProfileError("Format safe_area must define nonnegative left, right, top, and bottom")
     if safe["left"] + safe["right"] >= canvas["width"] or safe["top"] + safe["bottom"] >= canvas["height"]:
         raise MediaProfileError("Format safe areas leave no content area")
+    channel = output_format.get("channel")
+    if channel is not None and (
+        not isinstance(channel, dict)
+        or not isinstance(channel.get("id"), str)
+        or not channel["id"].strip()
+        or not isinstance(channel.get("placement"), str)
+        or not channel["placement"].strip()
+        or ("audience" in channel and (not isinstance(channel["audience"], str) or not channel["audience"].strip()))
+    ):
+        raise MediaProfileError("Format channel must define nonempty id and placement")
+    target_duration = output_format.get("target_duration_seconds")
+    if target_duration is not None and (
+        not isinstance(target_duration, int) or isinstance(target_duration, bool) or not 30 <= target_duration <= 60
+    ):
+        raise MediaProfileError("Format target_duration_seconds must be an integer from 30 through 60")
+    screen_text = output_format.get("screen_text", {})
+    if not isinstance(screen_text, dict):
+        raise MediaProfileError("Format screen_text must be an object")
+    for key, default in (("max_characters", 56), ("max_words", 9), ("max_lines", 4)):
+        limit = screen_text.get(key, default)
+        if not isinstance(limit, int) or isinstance(limit, bool) or limit < 1:
+            raise MediaProfileError(f"Format screen_text.{key} must be a positive integer")
+    if "instruction" in screen_text and (not isinstance(screen_text["instruction"], str) or not screen_text["instruction"].strip()):
+        raise MediaProfileError("Format screen_text.instruction must be nonempty text")
+    export = output_format.get("export", {"container": "mp4", "video_codec": "h264", "pixel_format": "yuv420p"})
+    if not isinstance(export, dict) or export != {"container": "mp4", "video_codec": "h264", "pixel_format": "yuv420p"}:
+        raise MediaProfileError("The current Media Line exports H.264 MP4 with yuv420p pixel format")
 
     palette = _brand_palette(brand)
     fonts, type_scale = _brand_typography(brand)
@@ -238,7 +267,11 @@ def resolve_media_profile(
         "schema": "atom.resolved-media-profile/v1",
         "brand": {"id": brand_id, "version": brand_version, "sha256": _sha(brand_path)},
         "composition": {"id": composition_id, "version": composition["version"], "sha256": _sha(composition_source)},
-        "format": {"id": format_id, "version": output_format["version"], "sha256": _sha(format_source)},
+        "format": {
+            "id": format_id, "version": output_format["version"], "sha256": _sha(format_source),
+            **({"channel": channel} if isinstance(channel, dict) else {}),
+            **({"target_duration_seconds": target_duration} if target_duration is not None else {}),
+        },
         "quality": {"id": quality_id, "version": quality["version"], "sha256": _sha(quality_source)},
         "palette": palette,
         "fonts": fonts,

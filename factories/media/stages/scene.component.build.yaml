@@ -17,6 +17,7 @@ outputs:
 execution:
   mode: deterministic
 skills:
+  - video.compose
   - scene.component.build
 depends_on:
   - assets.review

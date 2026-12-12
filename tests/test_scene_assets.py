@@ -94,6 +94,31 @@ class SceneAssetsTest(unittest.TestCase):
             self.assertEqual(result["generated"], 1)
             self.assertEqual(calls, [(1024, 1536)])
 
+    def test_regeneration_keeps_previous_image_and_rewrites_infographic_as_photo(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            project = Path(temporary) / "project"
+            story = self.make_project(project)
+            story["scenes"][0]["image_prompt"] = "Close-up of soil sensor device on vine row, with digital display."
+            story["scenes"][0]["image_path"] = "assets/generated/scene-1.png"
+            old_image = project / "assets/generated/scene-1.png"
+            old_image.parent.mkdir(parents=True)
+            old_image.write_bytes(png_fixture())
+            (project / "storyboard.json").write_text(json.dumps(story))
+            (project / "asset-plan.json").write_text(json.dumps({"assets": [{
+                "scene_id": "scene-1", "path": "assets/generated/scene-1.png", "sha256": "prior",
+            }]}))
+            prompts = []
+            def fake_image(prompt, output, width, height, steps):
+                prompts.append(prompt)
+                output.write_bytes(png_fixture())
+                return {"profile": "test-image-model"}
+            result = build_scene_assets(project, generate_missing=True, scene_ids=None, force=True, generate=fake_image)
+            self.assertEqual(1, result["generated"])
+            self.assertTrue(old_image.is_file())
+            self.assertNotEqual("assets/generated/scene-1.png", result["assets"][0]["path"])
+            self.assertIn("no screen or display", prompts[0])
+            self.assertIn("prompt_rewrite", result["assets"][0])
+
     def test_premium_approval_rejects_landscape_or_missing_required_assets(self):
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary) / "project"

@@ -24,6 +24,7 @@ class FactoryCliTests(unittest.TestCase):
         self.assertIn("approve-storyboard", help_text)
         self.assertIn("submit-scene-review", help_text)
         self.assertIn("submit-sequence-review", help_text)
+        self.assertIn("retry-stage", help_text)
 
     def test_factory_runner_uses_the_in_process_atom_skill_registry(self) -> None:
         runner = atom_client.factory_runner()

@@ -1,0 +1,15 @@
+id: content.adapt
+version: 1.0.0
+description: Produce source-grounded social copy, blog articles, and email editions from a shared editorial direction.
+inputs:
+  - deliverable-request
+  - content-brief
+  - directorial-treatment
+outputs:
+  - content-deliverables
+execution:
+  provider: atom-server.text
+  deterministic: false
+implementation:
+  type: executable
+  entrypoint: atom skill content-adapt

@@ -50,7 +50,7 @@ The Windows node owns model downloads, runtimes, and CUDA dependencies. Macs con
 
 A Skill receives an input and returns an output. Server Skills run on the Windows node; local Skills run on the Mac. `prompt-to-image` uses CUDA through stable-diffusion.cpp. `motion-image` renders a deterministic frame sequence with Chromium WebGL2/ANGLE on the Windows GPU and reports the renderer in its manifest. It does not generate or encode video. GPU video generation remains deferred. Use `atom skill list` to see each Skill's execution location.
 
-`scene-compose` turns newsletter text into an editable, source-linked storyboard. In a Factory Run, the selected Brand Profile, composition, format, and quality inputs are resolved before composition starts. The brand controls palette, typography, voice, and image direction; composition selects scene order, graphics, effects, and motion; format sets canvas and safe areas; quality sets measurable acceptance checks. A profile is reusable across compatible Lines. The current renderer supports 1080 × 1920 at 30 fps. Premium runs use the pinned HyperFrames renderer and must pass the selected quality checks. Still images are generated only for scenes marked `generated_image`; they use the connected Windows image endpoint and never request GPU video. The Media Factory pauses for image review and final release approval. See [Create a LinkedIn video from a newsletter](docs/newsletter-video-workflow.md) for the workflow and [HyperFrames in Atom](docs/hyperframes.md) for runtime and compatibility details.
+`scene-compose` turns newsletter text into an editable, source-linked storyboard. In a Factory Run, the selected Brand Profile, composition, format, and quality inputs are resolved before composition starts. The brand controls palette, typography, voice, and image direction; composition selects scene order, graphics, effects, and motion; format sets channel, canvas, safe areas, text limits, and target duration; quality sets measurable acceptance checks. A profile is reusable across compatible Lines. The current renderer supports vertical 1080 × 1920 at 30 fps. Premium runs use the pinned HyperFrames renderer and must pass the selected quality checks. Still images are generated only for scenes marked `generated_image`; they use the connected Windows image endpoint and never request GPU video. The Media Factory pauses for image review and final release approval. See [Create channel videos from a newsletter](docs/newsletter-video-workflow.md) for the workflow and [HyperFrames in Atom](docs/hyperframes.md) for runtime and compatibility details.
 
 `script-to-captions`, `linkedin-render-plan`, `audio-inspect`, and `video-validate` run on the Mac. `script-to-captions` reads a JSON object with a `cues` array. Each cue has `start_seconds`, `end_seconds`, and `text`. `linkedin-render-plan` reads a `scenes` array. Each scene has `video` and `duration_seconds`. It writes a 1080 × 1920 plan at 30 fps with safe areas. `image-to-motion`, `audio-inspect`, `video-validate`, and `scene-render` require FFmpeg. Install it with `brew install ffmpeg`.
 
@@ -86,7 +86,7 @@ The Media Factory selects brand identity, composition, output format, and qualit
 
 Use `newsletter-to-storyboard` to create only the source-grounded narrative and editable storyboard from the same inputs. This Line can be used to review the creative plan before choosing a rendering workflow.
 
-List the installed shared options with `atom factory profiles`. Each selector accepts a catalog ID or a JSON profile path, so a team can add its own composition, format, or quality contract without editing the Factory Line or Atom binding. Composition profiles must choose a scene pattern and effects recipe supported by the installed renderer. The `newsletter-to-video` Line targets 35 seconds by default; this is separate from the selected profiles.
+List the installed shared options with `atom factory profiles`. Each selector accepts a catalog ID or a JSON profile path, so a team can add its own composition, format, or quality contract without editing the Factory Line or Atom binding. Composition profiles must choose a scene pattern and effects recipe supported by the installed renderer. The format profile sets the target duration; the Line's 35-second duration remains the fallback for older format profiles.
 
 To keep one execution isolated from the definition repository and other Runs, create a dedicated output root. Atom creates a unique Run-ID folder inside it. The default remains Atom's application support directory.
 
@@ -105,8 +105,11 @@ atom factory run media newsletter-to-video \
   --composition editorial \
   --format linkedin-vertical \
   --quality premium \
+  --deliverables examples/media-factory-smoke/deliverables.json \
   --output-dir "$OUTPUT_ROOT"
 ```
+
+`--format` selects the Run's video master. `--deliverables` adds any requested social copy, blog article, or email to the same Run. The shared source facts and editorial direction run once. The current Line renders one video master per Run; the request can create distinct written adaptations for Instagram, TikTok, YouTube Shorts, LinkedIn, a blog, and email.
 
 The Factory generates narration from the approved script by default. Pass `--voice narration.wav` to use a reviewed recording; pass `--music music.wav` to add licensed music below the narration. Atom mixes the audio, transcribes the final voice track, and validates the video, audio, and captions. The Run pauses for release approval. After approval, Atom creates the delivery package.
 

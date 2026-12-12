@@ -6,6 +6,7 @@ from dataclasses import dataclass, replace
 import hashlib
 import json
 from pathlib import Path
+import re
 import shutil
 import sys
 import time
@@ -21,6 +22,7 @@ from .run_store import RunStore
 from .stage_view import StageView
 from atom_skill_registry import AtomSkillRegistry, AtomSkillRegistryError, SkillRequest
 from media_profiles import MediaProfileError, resolve_media_profile
+from media_content import ContentAdaptError, load_request
 
 
 class RunError(RuntimeError):
@@ -57,12 +59,17 @@ class LocalRunner:
 
     def start(self, *, inputs: dict[str, Path]) -> Run:
         expected = set(self.line.inputs)
-        optional_inputs = {"voice-audio", "music-audio", "storyboard-seed"}
+        optional_inputs = {"voice-audio", "music-audio", "storyboard-seed", "deliverable-request"}
         if not expected.issubset(inputs) or set(inputs) - expected - optional_inputs:
             accepted = sorted(expected | optional_inputs)
             raise RunError(f"Run inputs must include {sorted(expected)} and may include {accepted}")
         if "music-audio" in inputs and "voice-audio" not in inputs:
             raise RunError("music-audio requires voice-audio because Atom mixes music beneath narration")
+        if "deliverable-request" in inputs:
+            try:
+                load_request(inputs["deliverable-request"])
+            except ContentAdaptError as error:
+                raise RunError(str(error)) from error
         run = self.store.create(Run.create(self.line.factory, self.line.id, self.line.version))
         workspace = self._workspace(run.id)
         for artifact_type, source in inputs.items():
@@ -73,6 +80,8 @@ class LocalRunner:
                 shutil.copytree(source.parent / "assets", copied.parent / "assets", dirs_exist_ok=True)
             if artifact_type in expected:
                 self.artifacts.register_file(run, artifact_type, self.definitions.artifact_version(artifact_type), "input", copied)
+            elif artifact_type == "deliverable-request":
+                self.artifacts.register_file(run, artifact_type, self.definitions.artifact_version(artifact_type), "input", copied)
         selectors: dict[str, object] = {}
         for artifact_type in ("composition-profile", "format-profile", "quality-profile"):
             payload = json.loads(inputs[artifact_type].read_text(encoding="utf-8"))
@@ -80,12 +89,23 @@ class LocalRunner:
             selectors[f"{artifact_type.replace('-profile', '_profile')}_path"] = str(
                 (workspace / "inputs" / f"{artifact_type}-{inputs[artifact_type].name}").relative_to(workspace)
             )
+            if artifact_type == "format-profile" and payload.get("target_duration_seconds") is not None:
+                selectors["target_duration_seconds"] = payload["target_duration_seconds"]
+            if artifact_type == "format-profile" and isinstance(payload.get("channel"), dict):
+                selectors["channel"] = payload["channel"]
         seed = inputs.get("storyboard-seed")
         seed_evidence = None
         if seed is not None:
             seed_copy = workspace / "inputs" / f"storyboard-seed-{seed.name}"
             seed_evidence = {"path": str(seed_copy.relative_to(workspace)), "sha256": hashlib.sha256(seed_copy.read_bytes()).hexdigest()}
-        self.store.write_evidence(run.id, "execution.json", {**selectors, "project_dir": "workspace/project", "storyboard_seed": seed_evidence})
+        request_path = next((workspace / "inputs").glob("deliverable-request-*"), None)
+        request = load_request(request_path)
+        request_evidence = None if request_path is None else {
+            "path": str(request_path.relative_to(workspace)),
+            "sha256": hashlib.sha256(request_path.read_bytes()).hexdigest(),
+            "items": request["items"],
+        }
+        self.store.write_evidence(run.id, "execution.json", {**selectors, "project_dir": "workspace/project", "storyboard_seed": seed_evidence, "deliverable_request": request_evidence})
         self.store.set_status(run.id, "running")
         return self.resume(run.id)
 
@@ -113,11 +133,12 @@ class LocalRunner:
             try:
                 self._run_stage(run, stage_id)
             except (AtomCommandError, AtomSkillRegistryError, FileNotFoundError, RunError, ValueError) as error:
-                self._write_failed_attempt(run, stage_id, str(error))
+                failed_execution = self._failed_execution(run.id, stage_id, error)
+                self._write_failed_attempt(run, stage_id, str(error), failed_execution)
                 stage_view = StageView(
                     store=self.store, artifacts=self.artifacts, definitions=self.definitions, line=self.line,
                 )
-                stage_view.fail(run, stage_id, self._attempt_number(run.id, stage_id) - 1, str(error))
+                stage_view.fail(run, stage_id, self._attempt_number(run.id, stage_id) - 1, str(error), failed_execution)
                 self.store.set_status(run_id, "failed")
                 self._refresh_trace(replace(run, status="failed"))
                 return replace(run, status="failed")
@@ -132,6 +153,195 @@ class LocalRunner:
         self.store.set_status(run_id, "done")
         self._refresh_trace(replace(run, status="done"))
         return replace(run, status="done")
+
+    def retry_stage(self, run_id: str, stage_id: str, reason: str) -> Run:
+        """Retry one failed or rejected Stage in place, preserving its prior attempt."""
+        if stage_id not in self.line.stages:
+            raise RunError(f"Unknown Stage '{stage_id}' in Line '{self.line.id}'")
+        if not reason.strip():
+            raise RunError("A Stage retry requires a reason")
+        record = self.store.load(run_id)
+        if record.get("status") not in {"awaiting_asset_approval", "awaiting_scene_review", "awaiting_sequence_review", "awaiting_release_approval", "failed"}:
+            raise RunError(f"Run '{run_id}' is not paused at a retryable review or failure state")
+        stage_attempt_paths = sorted((self.store.runtime_dir(run_id) / "attempts").glob(f"*-{stage_id}.json"))
+        if not stage_attempt_paths:
+            raise RunError(f"Stage '{stage_id}' has no recorded attempt to retry")
+        latest_payload = json.loads(stage_attempt_paths[-1].read_text(encoding="utf-8"))
+        latest_status = latest_payload.get("attempt", {}).get("status") if isinstance(latest_payload, dict) else None
+        if latest_status not in {"done", "failed"}:
+            raise RunError(f"Stage '{stage_id}' latest attempt is {latest_status or 'unknown'} and cannot be retried")
+        failed_retry = latest_status == "failed"
+        if failed_retry and record.get("status") != "failed":
+            raise RunError(f"Failed Stage '{stage_id}' can only be retried while its Run is failed")
+        if failed_retry and not self._dependencies_done(run_id, stage_id):
+            raise RunError(f"Stage '{stage_id}' cannot be retried because one or more upstream Stages are incomplete")
+        index = self.line.stages.index(stage_id)
+        downstream = self.line.stages[index + 1:]
+        for later in downstream:
+            self.store.supersede_stage_attempt(run_id, later, f"downstream of retried Stage {stage_id}")
+        if not failed_retry:
+            self.store.supersede_stage_attempt(run_id, stage_id, reason)
+        if stage_id == "assets.produce":
+            (self.store.runtime_dir(run_id) / "evidence" / "asset-approval.json").unlink(missing_ok=True)
+        self.store.write_evidence(run_id, f"stage-retry-{stage_id.replace('.', '-')}.json", {
+            "schema": "atom.factory-stage-retry/v1", "run_id": run_id, "stage": stage_id,
+            "reason": reason.strip(), "requested_at": datetime.now(timezone.utc).isoformat(),
+            "prior_attempt_retained": True,
+        })
+        self.store.set_status(run_id, "running")
+        return self.resume(run_id)
+
+    def export_regression_case(self, run_id: str, stage_id: str, output_dir: Path) -> dict[str, object]:
+        """Export a portable, input-bearing case for a specific Stage attempt."""
+        if stage_id not in self.line.stages:
+            raise RunError(f"Unknown Stage '{stage_id}' in Line '{self.line.id}'")
+        run_directory = self.store.run_dir(run_id)
+        matches = sorted((self.store.runtime_dir(run_id) / "attempts").glob(f"*-{stage_id}.json"))
+        if not matches:
+            raise RunError(f"Run '{run_id}' has no attempt for Stage '{stage_id}'")
+        attempt_path = matches[-1]
+        attempt_record = json.loads(attempt_path.read_text(encoding="utf-8"))
+        attempt = attempt_record.get("attempt", {}) if isinstance(attempt_record, dict) else {}
+        attempt_number = int(attempt.get("number", 1)) if isinstance(attempt, dict) else 1
+        stage_root = self._stage_root(run_id, stage_id)
+        attempt_root = stage_root if attempt_number == 1 else stage_root / "attempts" / f"attempt-{attempt_number:03d}"
+        source_inputs = attempt_root / "input"
+        if not source_inputs.is_dir():
+            raise RunError(f"Stage input snapshots are missing: {source_inputs}")
+        destination = output_dir.expanduser().resolve()
+        if destination.exists() and any(destination.iterdir()):
+            raise RunError(f"Regression case output directory must be empty: {destination}")
+        destination.mkdir(parents=True, exist_ok=True)
+        copied_inputs = destination / "inputs"
+        shutil.copytree(source_inputs, copied_inputs, dirs_exist_ok=True, symlinks=False)
+        input_files: list[dict[str, object]] = []
+        for path in sorted(copied_inputs.rglob("*")):
+            if not path.is_file():
+                continue
+            if path.name == "artifact.json":
+                try:
+                    metadata = json.loads(path.read_text(encoding="utf-8"))
+                except (OSError, json.JSONDecodeError):
+                    continue
+                if isinstance(metadata, dict):
+                    metadata.pop("path", None)
+                    metadata.pop("uri", None)
+                    metadata["case_snapshot"] = str(path.parent.relative_to(destination))
+                    RunStore._write_json(path, metadata)
+            relative = str(path.relative_to(destination))
+            digest = hashlib.sha256(path.read_bytes()).hexdigest()
+            input_files.append({"path": relative, "sha256": digest, "bytes": path.stat().st_size})
+        stage_record_path = attempt_root / "evidence" / "stage.json"
+        try:
+            stage_record = json.loads(stage_record_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            stage_record = {}
+        try:
+            evaluation = json.loads((attempt_root / "evidence" / "evaluation.json").read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            evaluation = {"result": "incomplete", "criteria": []}
+        definition = self.definitions.stage(stage_id, self.line.factory)
+        payload = attempt_record.get("payload", {}) if isinstance(attempt_record, dict) else {}
+        payload = payload if isinstance(payload, dict) else {}
+        failure_reason = payload.get("error", stage_record.get("error", ""))
+        executor_records = payload.get("skill_attempts", [])
+        generation_attempts = payload.get("generation_attempts", [])
+        if failure_reason and not executor_records:
+            command_match = re.search(r"Atom Skill '([^']+)' failed", str(failure_reason))
+            if command_match:
+                executor_records = [{
+                    "atom_skill": command_match.group(1), "factory_skills": definition.get("skills", []),
+                    "status": "failed", "evidence": {"stderr": str(failure_reason)},
+                    "timing_note": "Command-level timing was not recorded for this historical attempt.",
+                }]
+        if failure_reason and not generation_attempts:
+            draft_path = self._workspace(run_id) / "project" / "draft.json"
+            try:
+                draft = json.loads(draft_path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                draft = {}
+            raw_attempts = draft.get("generation_attempts", []) if isinstance(draft, dict) else []
+            if isinstance(raw_attempts, list):
+                generation_attempts = []
+                for generation in raw_attempts:
+                    if not isinstance(generation, dict):
+                        continue
+                    usage = generation.get("usage", {})
+                    usage = usage if isinstance(usage, dict) else {}
+                    generation_attempts.append({
+                        "attempt": generation.get("attempt"), "elapsed_ms": generation.get("elapsed_ms"),
+                        "validation_error": generation.get("validation_error"),
+                        "prompt_tokens": usage.get("prompt_tokens"), "completion_tokens": usage.get("completion_tokens"),
+                        "total_tokens": usage.get("total_tokens"), "performance": usage.get("performance"),
+                    })
+        case = {
+            "schema": "atom.factory-regression-case/v1",
+            "case_id": f"{run_id}-{stage_id}-attempt-{attempt_number:03d}",
+            "created_at": datetime.now(timezone.utc).isoformat(),
+            "source": {
+                "run_id": run_id, "run_status": self.store.load(run_id).get("status"),
+                "factory": self.line.factory, "line": self.line.id, "line_version": self.line.version,
+                "stage": stage_id, "stage_version": definition.get("version"), "attempt": attempt_number,
+                "status": attempt.get("status") if isinstance(attempt, dict) else None,
+                "trace": str((run_directory / "trace.json").resolve()),
+            },
+            "stage_contract": {
+                "display_name": definition.get("display_name", stage_id), "objective": definition.get("objective", ""),
+                "purpose": definition.get("purpose", ""), "skills": definition.get("skills", []),
+                "acceptance": definition.get("acceptance", []), "inputs": definition.get("inputs", []),
+                "outputs": definition.get("outputs", []),
+            },
+            "failure": {
+                "reason": failure_reason,
+                "executors": executor_records,
+                "generation_attempts": generation_attempts,
+            },
+            "evaluation": evaluation,
+            "input_snapshot": {"directory": "inputs/", "files": input_files},
+            "reproduction": {
+                "same_run_retry": f"atom factory retry-stage {run_id} {stage_id} --reason '<correction to apply>'",
+                "note": "The copied input snapshot is portable. The same-Run retry uses the original immutable Artifact references and retains all attempts in trace.json.",
+            },
+        }
+        case_path = destination / "case.json"
+        RunStore._write_json(case_path, case)
+        readme = (
+            f"# Regression case: {stage_id}\n\n"
+            f"- Source Run: `{run_id}`\n- Stage attempt: `{attempt_number}` ({attempt.get('status', 'unknown')})\n"
+            f"- Stage version: `{definition.get('version', 'unknown')}`\n- Evaluation: `{evaluation.get('result', 'incomplete')}`\n\n"
+            "`inputs/` contains portable copies of the immutable inputs consumed by this Stage. `case.json` records the source trace, failure, Stage contract, criterion evaluations, and hashes. It omits full prompts and raw model responses; those remain in the original Run's local diagnostics.\n\n"
+            f"To iterate on the original Run without restarting the Line: `atom factory retry-stage {run_id} {stage_id} --reason '<correction to apply>'`.\n"
+        )
+        (destination / "README.md").write_text(readme, encoding="utf-8")
+        return {"status": "exported", "case": str(case_path), "inputs": str(copied_inputs), "files": len(input_files), "evaluation": evaluation.get("result", "incomplete")}
+
+    def annotate_stage(
+        self, run_id: str, stage_id: str, *, criterion_id: str, result: str, source: str,
+        actor: str, comment: str = "", attempt_number: int | None = None,
+        evidence_path: Path | None = None,
+    ) -> dict[str, object]:
+        if stage_id not in self.line.stages:
+            raise RunError(f"Unknown Stage '{stage_id}' in Line '{self.line.id}'")
+        paths = sorted((self.store.runtime_dir(run_id) / "attempts").glob(f"*-{stage_id}.json"))
+        if not paths:
+            raise RunError(f"Run '{run_id}' has no attempt for Stage '{stage_id}'")
+        latest = json.loads(paths[-1].read_text(encoding="utf-8"))
+        latest_number = int(latest.get("attempt", {}).get("number", 1))
+        selected = attempt_number or latest_number
+        if selected < 1 or selected > latest_number:
+            raise RunError(f"Stage attempt must be between 1 and {latest_number}")
+        view = StageView(store=self.store, artifacts=self.artifacts, definitions=self.definitions, line=self.line)
+        evaluation = view.annotate_criterion(
+            self._run_from_record(self.store.load(run_id)), stage_id, selected,
+            criterion_id=criterion_id, result=result, source=source, actor=actor,
+            comment=comment, evidence_path=evidence_path,
+        )
+        return {"run_id": run_id, "stage": stage_id, "attempt": selected, "evaluation": evaluation, "trace": str(self.store.run_dir(run_id) / "trace.html")}
+
+    def _stage_root(self, run_id: str, stage_id: str) -> Path:
+        index = self.line.stages.index(stage_id) + 1
+        slug = stage_id.strip().lower().replace(".", "-").replace("_", "-")
+        return self.store.run_dir(run_id) / "stages" / f"{index:02d}-{slug}"
 
     def approve_treatment(self, run_id: str) -> None:
         self._approve(run_id, "awaiting_treatment_approval", "treatment-approval", "directorial-treatment")
@@ -198,8 +408,8 @@ class LocalRunner:
             pending[0] if pending else None,
         )
         value["run_dir"] = str(self.store.run_dir(run_id))
-        value["line_output_dir"] = str(self.store.run_dir(run_id) / self.line.id)
-        value["trace_file"] = str(self.store.run_dir(run_id) / self.line.id / "trace.json")
+        value["line_output_dir"] = str(self.store.run_dir(run_id))
+        value["trace_file"] = str(self.store.run_dir(run_id) / "trace.json")
         next_stage = value.get("next_stage")
         if isinstance(next_stage, str):
             definition = self.definitions.stage(next_stage, self.line.factory)
@@ -228,6 +438,9 @@ class LocalRunner:
             "skill_attempts": [item.to_dict() for item in self._skill_attempts(stage_id, results)],
             "artifacts": [item.id for item in instances],
         }
+        retry_path = self.store.runtime_dir(run.id) / "evidence" / f"stage-retry-{stage_id.replace('.', '-')}.json"
+        if retry_path.is_file():
+            attempt_payload["retry_context"] = json.loads(retry_path.read_text(encoding="utf-8"))
         self.store.write_attempt(replace(attempt, status="done"), attempt_payload)
         stage_view.complete(run, stage_id, attempt.number, instances, {
             "attempt": replace(attempt, status="done").to_dict(), "payload": attempt_payload,
@@ -300,45 +513,55 @@ class LocalRunner:
         project = workspace / "project"
         newsletter = next((workspace / "inputs").glob("newsletter-*"), workspace / "inputs" / "newsletter.md")
         if command == "scene-compose":
-            run_id = workspace.parent.name
+            run_id = self._run_id_for_workspace(workspace)
             resolved = self._resolved_style(run_id)
             composition_rules = resolved.get("composition_rules", {})
             voice = resolved.get("voice", {})
+            format_profile = resolved.get("format", {})
+            channel = format_profile.get("channel", {}) if isinstance(format_profile, dict) else {}
+            audience = channel.get("audience", "the intended audience for this channel") if isinstance(channel, dict) else "the intended audience for this channel"
             return {
                 "newsletter": newsletter if stage == "video.blueprint.design" and not any((workspace / "inputs").glob("storyboard-seed-*")) else None,
                 "storyboard": next((workspace / "inputs").glob("storyboard-seed-*"), None) if stage == "video.blueprint.design" else project / "storyboard.json",
-                "source": newsletter if stage == "video.blueprint.design" and any((workspace / "inputs").glob("storyboard-seed-*")) else None, "source_url": None, "duration": self.line.target_duration_seconds,
-                "audience": "LinkedIn professionals", "tone": voice.get("tone", "clear, informed, and conversational") if isinstance(voice, dict) else "clear, informed, and conversational",
+                "scene_plan": project / "scene-plan.json" if stage != "video.blueprint.design" else None,
+                "source": newsletter if stage == "video.blueprint.design" and any((workspace / "inputs").glob("storyboard-seed-*")) else None, "source_url": None, "duration": self._target_duration(self._run_id_for_workspace(workspace)),
+                "audience": audience, "tone": voice.get("tone", "clear, informed, and conversational") if isinstance(voice, dict) else "clear, informed, and conversational",
                 "model": "lfm3-1.7b", "pattern": composition_rules.get("pattern", "hook-story-cta") if isinstance(composition_rules, dict) else "hook-story-cta", "style": style,
                 "output_dir": project, "name": None, "factory_stage": stage,
             }
         if command == "content-extract":
             return {"newsletter": newsletter, "output": project / "content-brief.json", "name": None}
+        if command == "content-adapt":
+            request_path = next((workspace / "inputs").glob("deliverable-request-*"), None)
+            return {
+                "request": request_path, "source": newsletter, "content_brief": project / "content-brief.json",
+                "treatment": project / "directorial-treatment.json", "output_dir": workspace / "delivery" / "content-deliverables",
+            }
         if command == "scene-plan":
-            return {"project_dir": project, "duration": self.line.target_duration_seconds}
+            return {"project_dir": project, "duration": self._target_duration(self._run_id_for_workspace(workspace))}
         if command == "scene-components":
             return {"project_dir": project}
         if command in {"scene-preview", "sequence-preview"}:
             return {
                 "project_dir": project,
                 "output_dir": project / ("scene-previews" if command == "scene-preview" else "sequence-preview"),
-                "provider": "remote.gpu", "quality": "low", "name": None,
+                "provider": "remote.gpu", "quality": "draft", "name": None,
             }
         if command in {"scene-review-submit", "sequence-review-submit"}:
             kind = "scene" if command == "scene-review-submit" else "sequence"
             evidence = "scene-review-submission.json" if kind == "scene" else "sequence-review-submission.json"
             return {
                 "project_dir": project,
-                "evidence_path": self.store.run_dir(workspace.parent.name) / "evidence" / evidence,
+                "evidence_path": self.store.runtime_dir(self._run_id_for_workspace(workspace)) / "evidence" / evidence,
                 "output": project / "review" / ("scene-review-report.json" if kind == "scene" else "sequence-review-report.json"),
                 "kind": kind,
             }
         if command == "scene-assets":
-            imagery = self._resolved_style(workspace.parent.name).get("imagery", {})
+            imagery = self._resolved_style(self._run_id_for_workspace(workspace)).get("imagery", {})
             return {
                 "input_dir": project, "generate_missing": "--generate-missing" in binding_args,
                 "scene": None, "mark_reviewed": "--mark-reviewed" in binding_args,
-                "force": False,
+                "force": stage == "assets.produce" and (self.store.runtime_dir(self._run_id_for_workspace(workspace)) / "evidence" / "stage-retry-assets-produce.json").is_file(),
                 "width": int(imagery.get("minimum_width", 1024)) if isinstance(imagery, dict) else 1024,
                 "height": int(imagery.get("minimum_height", 1536)) if isinstance(imagery, dict) else 1536,
                 "steps": 12, "name": None,
@@ -404,13 +627,22 @@ class LocalRunner:
         if command == "scene-compose":
             input_storyboard = next(inputs.glob("storyboard-seed-*"), None)
             stage_args = ["--factory-stage", stage] if stage == "video.blueprint.design" else []
+            duration = str(self._target_duration(self._run_id_for_workspace(workspace)))
+            if stage != "video.blueprint.design":
+                return ["skill", command, "--storyboard", str(project / "storyboard.json"), "--scene-plan", str(project / "scene-plan.json"), "--duration", duration, "--style", style, "--pattern", pattern, "--output-dir", str(project)]
             if input_storyboard is not None:
-                return ["skill", command, "--storyboard", str(input_storyboard), "--source", str(newsletter), "--duration", str(self.line.target_duration_seconds), "--style", style, "--pattern", pattern, "--output-dir", str(project), *stage_args]
-            return ["skill", command, "--newsletter", str(newsletter), "--duration", str(self.line.target_duration_seconds), "--style", style, "--pattern", pattern, "--output-dir", str(project), *stage_args]
+                return ["skill", command, "--storyboard", str(input_storyboard), "--source", str(newsletter), "--duration", duration, "--style", style, "--pattern", pattern, "--output-dir", str(project), *stage_args]
+            return ["skill", command, "--newsletter", str(newsletter), "--duration", duration, "--style", style, "--pattern", pattern, "--output-dir", str(project), *stage_args]
         if command == "content-extract":
             return ["skill", command, "--newsletter", str(newsletter), "--output", str(project / "content-brief.json")]
+        if command == "content-adapt":
+            request = next((inputs).glob("deliverable-request-*"), None)
+            arguments = ["skill", command, "--source", str(newsletter), "--content-brief", str(project / "content-brief.json"), "--treatment", str(project / "directorial-treatment.json"), "--output-dir", str(workspace / "delivery" / "content-deliverables")]
+            if request is not None:
+                arguments.extend(["--request", str(request)])
+            return arguments
         if command == "scene-plan":
-            return ["skill", command, "--project-dir", str(project), "--duration", str(self.line.target_duration_seconds)]
+            return ["skill", command, "--project-dir", str(project), "--duration", str(self._target_duration(self._run_id_for_workspace(workspace)))]
         if command == "scene-components":
             return ["skill", command, "--project-dir", str(project)]
         if command in {"scene-preview", "sequence-preview"}:
@@ -420,11 +652,11 @@ class LocalRunner:
             kind = "scene" if command == "scene-review-submit" else "sequence"
             evidence = "scene-review-submission.json" if kind == "scene" else "sequence-review-submission.json"
             output = project / "review" / ("scene-review-report.json" if kind == "scene" else "sequence-review-report.json")
-            return ["skill", command, "--project-dir", str(project), "--evidence-path", str(self.store.run_dir(workspace.parent.name) / "evidence" / evidence), "--output", str(output)]
+            return ["skill", command, "--project-dir", str(project), "--evidence-path", str(self.store.runtime_dir(self._run_id_for_workspace(workspace)) / "evidence" / evidence), "--output", str(output)]
         if command == "content-extract":
             return ["skill", command, "--newsletter", str(newsletter), "--output", str(project / "content-brief.json")]
         if command == "scene-plan":
-            return ["skill", command, "--project-dir", str(project), "--duration", str(self.line.target_duration_seconds)]
+            return ["skill", command, "--project-dir", str(project), "--duration", str(self._target_duration(self._run_id_for_workspace(workspace)))]
         if command == "scene-components":
             return ["skill", command, "--project-dir", str(project)]
         if command in {"scene-preview", "sequence-preview"}:
@@ -488,6 +720,7 @@ class LocalRunner:
         files: dict[str, Path] = {
             "resolved-media-profile": project / "resolved-media-profile.json",
             "content-brief": project / "content-brief.json",
+            "content-deliverables": workspace / "delivery" / "content-deliverables",
             "video-blueprint": project / "video-blueprint.json",
             "directorial-treatment": project / "directorial-treatment.json",
             "scene-plan": project / "scene-plan.json",
@@ -519,7 +752,7 @@ class LocalRunner:
         if collector == "video-package":
             source = workspace / "delivery" / "package"
             return [self.artifacts.register_directory(run, "video-package", self.definitions.artifact_version("video-package"), stage_id, source)]
-        if collector in {"scene-components", "scene-previews", "sequence-preview"}:
+        if collector in {"scene-components", "scene-previews", "sequence-preview", "content-deliverables"}:
             source = files[collector]
             return [self.artifacts.register_directory(run, collector, self.definitions.artifact_version(collector), stage_id, source)]
         source = files.get(collector)
@@ -591,7 +824,7 @@ class LocalRunner:
             ]
         return [primary]
 
-    def _write_failed_attempt(self, run: Run, stage_id: str, message: str) -> None:
+    def _write_failed_attempt(self, run: Run, stage_id: str, message: str, execution: dict[str, object] | None = None) -> None:
         skipped = {
             "scene.plan": ["assets.produce", "scene.preview", "sequence.preview", "video.render"],
             "quality.evaluate": ["sequence.preview", "video.render"],
@@ -607,7 +840,7 @@ class LocalRunner:
                 "remote_operations_skipped": True,
                 "created_at": datetime.now(timezone.utc).isoformat(),
             })
-        existing = sorted((self.store.run_dir(run.id) / "attempts").glob(f"*-{stage_id}.json"))
+        existing = sorted((self.store.runtime_dir(run.id) / "attempts").glob(f"*-{stage_id}.json"))
         if existing:
             record = json.loads(existing[-1].read_text(encoding="utf-8"))
             raw_attempt = record.get("attempt") if isinstance(record, dict) else None
@@ -616,24 +849,75 @@ class LocalRunner:
                     id=str(raw_attempt["id"]), run_id=run.id, stage=stage_id,
                     number=int(raw_attempt["number"]), status="failed",
                 )
-                self.store.write_attempt(attempt, {"status": "failed", "error": message})
+                self.store.write_attempt(attempt, {"status": "failed", "error": message, **(execution or {})})
                 return
         attempt = StageAttempt.pending(run.id, stage_id, self._attempt_number(run.id, stage_id))
-        self.store.write_attempt(replace(attempt, status="failed"), {"status": "failed", "error": message})
+        self.store.write_attempt(replace(attempt, status="failed"), {"status": "failed", "error": message, **(execution or {})})
+
+    def _failed_execution(self, run_id: str, stage_id: str, error: Exception) -> dict[str, object]:
+        """Retain the actual failed Atom command and its Factory Skill mapping."""
+        result = error.result if isinstance(error, AtomCommandError) else None
+        if result is None:
+            return {"commands": [], "skill_attempts": []}
+        command = result.argv[1] if len(result.argv) > 1 else result.argv[0]
+        implementations = self.binding.implementations_for_stage(stage_id, self.definitions.stage(stage_id, self.line.factory))
+        mapped = [item.factory_skill for item in implementations if item.atom_skill == command]
+        execution: dict[str, object] = {
+            "commands": [self._command_dict(result)],
+            "skill_attempts": [{
+                "factory_skills": mapped, "atom_skill": command, "status": "failed",
+                "evidence": self._command_dict(result),
+            }],
+        }
+        # Keep model retries inspectable without copying prompts and full model
+        # responses into the telemetry file. The linked local evidence file
+        # remains the source of truth for those potentially sensitive contents.
+        draft_path = self._workspace(run_id) / "project" / "draft.json"
+        if draft_path.is_file():
+            try:
+                draft = json.loads(draft_path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                draft = {}
+            attempts = draft.get("generation_attempts", []) if isinstance(draft, dict) else []
+            summaries: list[dict[str, object]] = []
+            if isinstance(attempts, list):
+                for item in attempts:
+                    if not isinstance(item, dict):
+                        continue
+                    usage = item.get("usage", {})
+                    usage = usage if isinstance(usage, dict) else {}
+                    summaries.append({
+                        "attempt": item.get("attempt"),
+                        "elapsed_ms": item.get("elapsed_ms"),
+                        "validation_error": item.get("validation_error"),
+                        "model": usage.get("model", item.get("model")),
+                        "prompt_tokens": usage.get("prompt_tokens"),
+                        "completion_tokens": usage.get("completion_tokens"),
+                        "total_tokens": usage.get("total_tokens"),
+                        "performance": usage.get("performance"),
+                    })
+            execution["generation_attempts"] = summaries
+            execution["diagnostics_path"] = str(draft_path.relative_to(self.store.run_dir(run_id)))
+        return execution
 
     def _workspace(self, run_id: str) -> Path:
-        path = self.store.run_dir(run_id) / "workspace"
+        path = self.store.runtime_dir(run_id) / "workspace"
         path.mkdir(parents=True, exist_ok=True)
         return path
 
+    @staticmethod
+    def _run_id_for_workspace(workspace: Path) -> str:
+        # workspace is <run>/.runtime/workspace after internal state was hidden.
+        return workspace.parent.parent.name
+
     def _selector(self, run_id: str, input_name: str) -> object:
         key = input_name.replace("-profile", "_profile")
-        evidence = json.loads((self.store.run_dir(run_id) / "evidence" / "execution.json").read_text(encoding="utf-8"))
+        evidence = json.loads((self.store.runtime_dir(run_id) / "evidence" / "execution.json").read_text(encoding="utf-8"))
         return evidence.get(key)
 
     def _selector_path(self, run_id: str, input_name: str) -> Path:
         key = f"{input_name.replace('-profile', '_profile')}_path"
-        evidence = json.loads((self.store.run_dir(run_id) / "evidence" / "execution.json").read_text(encoding="utf-8"))
+        evidence = json.loads((self.store.runtime_dir(run_id) / "evidence" / "execution.json").read_text(encoding="utf-8"))
         relative = evidence.get(key)
         if not isinstance(relative, str):
             raise RunError(f"Run is missing its {input_name} source path")
@@ -653,6 +937,19 @@ class LocalRunner:
         if not isinstance(value, dict):
             raise RunError("Resolved media profile is invalid")
         return value
+
+    def _target_duration(self, run_id: str) -> int:
+        path = self.store.runtime_dir(run_id) / "evidence" / "execution.json"
+        try:
+            value = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as error:
+            raise RunError("Run execution profile is unavailable") from error
+        duration = value.get("target_duration_seconds") if isinstance(value, dict) else None
+        if duration is None:
+            return self.line.target_duration_seconds
+        if not isinstance(duration, int) or isinstance(duration, bool) or not 30 <= duration <= 60:
+            raise RunError("Run target duration must be an integer from 30 through 60")
+        return duration
 
     @staticmethod
     def _audio_input(workspace: Path, artifact_type: str) -> Path | None:
@@ -690,13 +987,13 @@ class LocalRunner:
         return value
 
     def _archive_review_submission(self, run_id: str, evidence: str) -> None:
-        source = self.store.run_dir(run_id) / "evidence" / f"{evidence}.json"
+        source = self.store.runtime_dir(run_id) / "evidence" / f"{evidence}.json"
         if not source.is_file():
             return
         raw = json.loads(source.read_text(encoding="utf-8"))
         attempt = 1
         if isinstance(raw, dict) and isinstance(raw.get("review"), dict):
-            history = self.store.run_dir(run_id) / "evidence" / "reviews"
+            history = self.store.runtime_dir(run_id) / "evidence" / "reviews"
             history.mkdir(parents=True, exist_ok=True)
             existing = list(history.glob(f"{evidence}-*.json"))
             attempt = len(existing) + 1
@@ -736,7 +1033,7 @@ class LocalRunner:
         })
 
     def _stage_done(self, run_id: str, stage_id: str) -> bool:
-        paths = sorted((self.store.run_dir(run_id) / "attempts").glob(f"*-{stage_id}.json"))
+        paths = sorted((self.store.runtime_dir(run_id) / "attempts").glob(f"*-{stage_id}.json"))
         if not paths:
             return False
         return json.loads(paths[-1].read_text(encoding="utf-8"))["attempt"]["status"] == "done"
@@ -795,23 +1092,28 @@ class LocalRunner:
         implementations = self.binding.implementations_for_stage(stage_id, stage)
         by_command = {result.argv[1] if len(result.argv) > 1 else result.argv[0]: result for result in results}
         attempts: list[SkillAttempt] = []
+        grouped: dict[str, list[str]] = {}
         for implementation in implementations:
-            result = by_command.get(implementation.atom_skill)
+            grouped.setdefault(implementation.atom_skill, []).append(implementation.factory_skill)
+        for command, factory_skills in grouped.items():
+            result = by_command.get(command)
             if result is None:
-                raise RunError(f"Stage '{stage_id}' did not execute Atom Skill '{implementation.atom_skill}'")
+                raise RunError(f"Stage '{stage_id}' did not execute Atom Skill '{command}'")
+            evidence = self._command_dict(result)
+            evidence["factory_skills"] = factory_skills
             attempts.append(SkillAttempt(
-                factory_skill=implementation.factory_skill,
-                atom_skill=implementation.atom_skill,
+                factory_skill=factory_skills[0],
+                atom_skill=command,
                 status="done",
-                evidence=self._command_dict(result),
+                evidence=evidence,
             ))
         return attempts
 
     def _attempt_number(self, run_id: str, stage_id: str) -> int:
-        return 1 + sum(path.name.endswith(f"-{stage_id}.json") for path in (self.store.run_dir(run_id) / "attempts").glob("*.json"))
+        return 1 + sum(path.name.endswith(f"-{stage_id}.json") for path in (self.store.runtime_dir(run_id) / "attempts").glob("*.json"))
 
     def _approved(self, run_id: str, gate: dict[str, str]) -> bool:
-        path = self.store.run_dir(run_id) / "evidence" / f"{gate['evidence']}.json"
+        path = self.store.runtime_dir(run_id) / "evidence" / f"{gate['evidence']}.json"
         if not path.is_file():
             return False
         evidence = json.loads(path.read_text(encoding="utf-8"))

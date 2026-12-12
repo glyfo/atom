@@ -1,0 +1,59 @@
+{
+  "schema": "atom.deliverable-request/v1",
+  "items": [
+    {
+      "id": "instagram-caption",
+      "type": "social-post",
+      "destination": "instagram",
+      "audience": "Growers interested in practical water-saving methods.",
+      "objective": "Make the vineyard result easy to understand and save.",
+      "editorial_angle": "Lead with the measured water reduction and explain the sensor-triggered change.",
+      "call_to_action": "Read the full field report."
+    },
+    {
+      "id": "tiktok-caption",
+      "type": "social-post",
+      "destination": "tiktok",
+      "audience": "Agriculture practitioners watching short, direct explainers.",
+      "objective": "Prompt a quick conversation about irrigation routines.",
+      "editorial_angle": "Start with the old weekly schedule and contrast it with sensor-triggered cycles.",
+      "call_to_action": "What would you measure first?"
+    },
+    {
+      "id": "youtube-shorts-description",
+      "type": "social-post",
+      "destination": "youtube-shorts",
+      "audience": "Viewers looking for concise explanations of farm technology.",
+      "objective": "Summarize the demonstration and point to the source.",
+      "editorial_angle": "Explain the change from scheduled irrigation to sensor-triggered cycles.",
+      "call_to_action": "Read the linked source for the full method."
+    },
+    {
+      "id": "linkedin-caption",
+      "type": "social-post",
+      "destination": "linkedin",
+      "audience": "Agriculture leaders evaluating measurable operational changes.",
+      "objective": "Share a concise evidence-led professional takeaway.",
+      "editorial_angle": "Connect the measured result to a specific change in vineyard operations.",
+      "call_to_action": "How are you measuring irrigation decisions?"
+    },
+    {
+      "id": "field-report",
+      "type": "blog-article",
+      "destination": "blog",
+      "audience": "Growers and advisors who need context before applying the method.",
+      "objective": "Explain the reported result, process, and limits using only source evidence.",
+      "editorial_angle": "Structure the article around the operational change and its measured outcome.",
+      "call_to_action": "Review the cited field report before applying the approach."
+    },
+    {
+      "id": "editorial-email",
+      "type": "email",
+      "destination": "email",
+      "audience": "Subscribers who want one useful field insight in a short email.",
+      "objective": "Deliver the main result and send readers to the full source.",
+      "editorial_angle": "Use a direct, personal summary instead of repeating the blog article.",
+      "call_to_action": "Open the full field report."
+    }
+  ]
+}

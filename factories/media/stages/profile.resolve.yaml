@@ -1,5 +1,5 @@
 id: profile.resolve
-version: 1.0.0
+version: 1.1.0
 objective: Validate independent profile inputs and compile one immutable profile for this media run.
 display_name: Project setup
 production_phase: 01-project-setup

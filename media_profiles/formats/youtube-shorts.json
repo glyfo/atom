@@ -1,0 +1,16 @@
+{
+  "id": "youtube-shorts",
+  "version": "1.0.0",
+  "description": "Vertical short-form video with extra space for platform controls and captions.",
+  "channel": {"id": "youtube", "placement": "shorts", "audience": "Viewers watching short videos on YouTube."},
+  "target_duration_seconds": 45,
+  "canvas": {"width": 1080, "height": 1920, "fps": 30},
+  "safe_area": {"left": 96, "right": 96, "top": 176, "bottom": 352},
+  "screen_text": {
+    "max_characters": 48,
+    "max_words": 8,
+    "max_lines": 3,
+    "instruction": "Use one concise on-screen thought per scene. Keep titles and captions inside the safe area. Let narration carry supporting detail. Preserve source meaning and figures."
+  },
+  "export": {"container": "mp4", "video_codec": "h264", "pixel_format": "yuv420p"}
+}

@@ -1,141 +1,392 @@
 {
   "factory": "media",
   "line": "newsletter-to-video",
-  "line_version": "4.3.0",
+  "line_version": "4.5.0",
   "stages": {
     "profile.resolve": {
-      "command": "profile-resolve", "collector": "resolved-media-profile",
-      "skill_implementations": [{"factory_skill": "profile.resolve", "atom_skill": "profile-resolve", "collector": "resolved-media-profile"}]
+      "command": "profile-resolve",
+      "collector": "resolved-media-profile",
+      "skill_implementations": [
+        {
+          "factory_skill": "profile.resolve",
+          "atom_skill": "profile-resolve",
+          "collector": "resolved-media-profile"
+        }
+      ]
     },
     "content.extract": {
-      "command": "content-extract", "collector": "content-brief",
-      "skill_implementations": [{"factory_skill": "text.extract", "atom_skill": "content-extract", "collector": "content-brief"}]
+      "command": "content-extract",
+      "collector": "content-brief",
+      "skill_implementations": [
+        {
+          "factory_skill": "text.extract",
+          "atom_skill": "content-extract",
+          "collector": "content-brief"
+        }
+      ]
     },
     "video.blueprint.design": {
-      "command": "scene-compose", "collector": "video-blueprint",
+      "command": "scene-compose",
+      "collector": "video-blueprint",
       "skill_implementations": [
-        {"factory_skill": "narrative.design", "atom_skill": "scene-compose"},
-        {"factory_skill": "visual.storytelling", "atom_skill": "scene-compose", "collector": "video-blueprint"},
-        {"factory_skill": "brand.composition", "atom_skill": "scene-compose"}
+        {
+          "factory_skill": "narrative.design",
+          "atom_skill": "scene-compose"
+        },
+        {
+          "factory_skill": "visual.storytelling",
+          "atom_skill": "scene-compose",
+          "collector": "video-blueprint"
+        },
+        {
+          "factory_skill": "brand.composition",
+          "atom_skill": "scene-compose"
+        }
+      ]
+    },
+    "content.adapt": {
+      "command": "content-adapt",
+      "collector": "content-deliverables",
+      "skill_implementations": [
+        {
+          "factory_skill": "content.adapt",
+          "atom_skill": "content-adapt",
+          "collector": "content-deliverables"
+        }
       ]
     },
     "voice.generate": {
-      "command": "voice-generate", "collector": "voice-audio",
-      "skill_implementations": [{"factory_skill": "voice.generate", "atom_skill": "voice-generate", "collector": "voice-audio"}]
+      "command": "voice-generate",
+      "collector": "voice-audio",
+      "skill_implementations": [
+        {
+          "factory_skill": "voice.generate",
+          "atom_skill": "voice-generate",
+          "collector": "voice-audio"
+        }
+      ]
     },
     "assets.produce": {
-      "command": "scene-assets", "arguments": ["--generate-missing"], "collector": "asset-set",
+      "command": "scene-assets",
+      "arguments": [
+        "--generate-missing"
+      ],
+      "collector": "asset-set",
       "skill_implementations": [
-        {"factory_skill": "image.generate", "atom_skill": "scene-assets", "collector": "asset-set"},
-        {"factory_skill": "brand.composition", "atom_skill": "scene-assets"}
+        {
+          "factory_skill": "image.generate",
+          "atom_skill": "scene-assets",
+          "collector": "asset-set"
+        },
+        {
+          "factory_skill": "brand.composition",
+          "atom_skill": "scene-assets"
+        }
       ]
     },
     "assets.review": {
-      "command": "scene-assets", "arguments": ["--mark-reviewed"], "collector": "approved-asset-set",
-      "skill_implementations": [{"factory_skill": "asset.review", "atom_skill": "scene-assets", "collector": "approved-asset-set"}]
+      "command": "scene-assets",
+      "arguments": [
+        "--mark-reviewed"
+      ],
+      "collector": "approved-asset-set",
+      "skill_implementations": [
+        {
+          "factory_skill": "asset.review",
+          "atom_skill": "scene-assets",
+          "collector": "approved-asset-set"
+        }
+      ]
     },
     "timeline.compose": {
-      "commands": ["scene-compose", "scene-effects"], "collector": "timeline",
+      "commands": [
+        "scene-compose",
+        "scene-effects"
+      ],
+      "collector": "timeline",
       "skill_implementations": [
-        {"factory_skill": "video.compose", "atom_skill": "scene-compose"},
-        {"factory_skill": "video.compose", "atom_skill": "scene-effects", "collector": "timeline"}
+        {
+          "factory_skill": "video.compose",
+          "atom_skill": "scene-compose"
+        },
+        {
+          "factory_skill": "video.compose",
+          "atom_skill": "scene-effects",
+          "collector": "timeline"
+        }
       ]
     },
     "scene.plan": {
-      "command": "scene-plan", "collector": "scene-plan",
-      "skill_implementations": [{"factory_skill": "scene.plan", "atom_skill": "scene-plan", "collector": "scene-plan"}]
+      "command": "scene-plan",
+      "collector": "scene-plan",
+      "skill_implementations": [
+        {
+          "factory_skill": "scene.plan",
+          "atom_skill": "scene-plan",
+          "collector": "scene-plan"
+        }
+      ]
     },
     "scene.component.build": {
-      "command": "scene-components", "collector": "scene-components",
-      "skill_implementations": [{"factory_skill": "scene.component.build", "atom_skill": "scene-components", "collector": "scene-components"}]
+      "commands": [
+        "scene-compose",
+        "scene-components"
+      ],
+      "collector": "scene-components",
+      "skill_implementations": [
+        {
+          "factory_skill": "video.compose",
+          "atom_skill": "scene-compose"
+        },
+        {
+          "factory_skill": "scene.component.build",
+          "atom_skill": "scene-components",
+          "collector": "scene-components"
+        }
+      ]
     },
     "scene.preview": {
-      "command": "scene-preview", "collector": "scene-previews",
-      "arguments": ["--provider=remote.gpu"],
-      "skill_implementations": [{"factory_skill": "scene.preview", "atom_skill": "scene-preview", "collector": "scene-previews"}]
+      "command": "scene-preview",
+      "collector": "scene-previews",
+      "arguments": [
+        "--provider=remote.gpu"
+      ],
+      "skill_implementations": [
+        {
+          "factory_skill": "scene.preview",
+          "atom_skill": "scene-preview",
+          "collector": "scene-previews"
+        }
+      ]
     },
     "scene.review": {
-      "command": "scene-review-submit", "collector": "scene-review-report",
-      "skill_implementations": [{"factory_skill": "scene.review", "atom_skill": "scene-review-submit", "collector": "scene-review-report"}]
+      "command": "scene-review-submit",
+      "collector": "scene-review-report",
+      "skill_implementations": [
+        {
+          "factory_skill": "scene.review",
+          "atom_skill": "scene-review-submit",
+          "collector": "scene-review-report"
+        }
+      ]
     },
     "sequence.preview": {
-      "command": "sequence-preview", "collector": "sequence-preview",
-      "arguments": ["--provider=remote.gpu"],
-      "skill_implementations": [{"factory_skill": "sequence.preview", "atom_skill": "sequence-preview", "collector": "sequence-preview"}]
+      "command": "sequence-preview",
+      "collector": "sequence-preview",
+      "arguments": [
+        "--provider=remote.gpu"
+      ],
+      "skill_implementations": [
+        {
+          "factory_skill": "sequence.preview",
+          "atom_skill": "sequence-preview",
+          "collector": "sequence-preview"
+        }
+      ]
     },
     "sequence.review": {
-      "command": "sequence-review-submit", "collector": "sequence-review-report",
-      "skill_implementations": [{"factory_skill": "sequence.review", "atom_skill": "sequence-review-submit", "collector": "sequence-review-report"}]
+      "command": "sequence-review-submit",
+      "collector": "sequence-review-report",
+      "skill_implementations": [
+        {
+          "factory_skill": "sequence.review",
+          "atom_skill": "sequence-review-submit",
+          "collector": "sequence-review-report"
+        }
+      ]
     },
     "motion.design": {
       "commands": [
-        "motion-scene", "motion-composition", "motion-typography", "motion-camera", "motion-transition",
-        "motion-graphics", "motion-effects", "motion-synchronization", "motion-choreography"
+        "motion-scene",
+        "motion-composition",
+        "motion-typography",
+        "motion-camera",
+        "motion-transition",
+        "motion-graphics",
+        "motion-effects",
+        "motion-synchronization",
+        "motion-choreography"
       ],
       "collector": "motion-plan",
       "skill_implementations": [
-        {"factory_skill": "motion.scene", "atom_skill": "motion-scene"},
-        {"factory_skill": "motion.composition", "atom_skill": "motion-composition"},
-        {"factory_skill": "motion.typography", "atom_skill": "motion-typography"},
-        {"factory_skill": "motion.camera", "atom_skill": "motion-camera"},
-        {"factory_skill": "motion.transition", "atom_skill": "motion-transition"},
-        {"factory_skill": "motion.graphics", "atom_skill": "motion-graphics"},
-        {"factory_skill": "motion.effects", "atom_skill": "motion-effects"},
-        {"factory_skill": "motion.synchronization", "atom_skill": "motion-synchronization"},
-        {"factory_skill": "motion.choreography", "atom_skill": "motion-choreography", "collector": "motion-plan"}
+        {
+          "factory_skill": "motion.scene",
+          "atom_skill": "motion-scene"
+        },
+        {
+          "factory_skill": "motion.composition",
+          "atom_skill": "motion-composition"
+        },
+        {
+          "factory_skill": "motion.typography",
+          "atom_skill": "motion-typography"
+        },
+        {
+          "factory_skill": "motion.camera",
+          "atom_skill": "motion-camera"
+        },
+        {
+          "factory_skill": "motion.transition",
+          "atom_skill": "motion-transition"
+        },
+        {
+          "factory_skill": "motion.graphics",
+          "atom_skill": "motion-graphics"
+        },
+        {
+          "factory_skill": "motion.effects",
+          "atom_skill": "motion-effects"
+        },
+        {
+          "factory_skill": "motion.synchronization",
+          "atom_skill": "motion-synchronization"
+        },
+        {
+          "factory_skill": "motion.choreography",
+          "atom_skill": "motion-choreography",
+          "collector": "motion-plan"
+        }
       ]
     },
     "quality.evaluate": {
-      "command": "scene-review", "collector": "quality-report",
-      "skill_implementations": [{"factory_skill": "quality.evaluate", "atom_skill": "scene-review", "collector": "quality-report"}]
+      "command": "scene-review",
+      "collector": "quality-report",
+      "skill_implementations": [
+        {
+          "factory_skill": "quality.evaluate",
+          "atom_skill": "scene-review",
+          "collector": "quality-report"
+        }
+      ]
     },
     "video.render": {
-      "command": "scene-render", "collector": "rendered-video",
-      "arguments": ["--provider=remote.gpu"],
-      "skill_implementations": [{"factory_skill": "video.render", "atom_skill": "scene-render", "collector": "rendered-video"}]
+      "command": "scene-render",
+      "collector": "rendered-video",
+      "arguments": [
+        "--provider=remote.gpu",
+        "--quality=high"
+      ],
+      "skill_implementations": [
+        {
+          "factory_skill": "video.render",
+          "atom_skill": "scene-render",
+          "collector": "rendered-video"
+        }
+      ]
     },
     "motion.evaluate": {
-      "command": "motion-evaluate", "collector": "motion-report",
-      "skill_implementations": [{"factory_skill": "motion.evaluate", "atom_skill": "motion-evaluate", "collector": "motion-report"}]
+      "command": "motion-evaluate",
+      "collector": "motion-report",
+      "skill_implementations": [
+        {
+          "factory_skill": "motion.evaluate",
+          "atom_skill": "motion-evaluate",
+          "collector": "motion-report"
+        }
+      ]
     },
     "audio.mix": {
-      "command": "audio-mix", "collector": "video",
-      "skill_implementations": [{"factory_skill": "audio.mix", "atom_skill": "audio-mix", "collector": "video"}]
+      "command": "audio-mix",
+      "collector": "video",
+      "skill_implementations": [
+        {
+          "factory_skill": "audio.mix",
+          "atom_skill": "audio-mix",
+          "collector": "video"
+        }
+      ]
     },
     "audio.evaluate": {
-      "command": "audio-evaluate", "collector": "audio-report",
-      "skill_implementations": [{"factory_skill": "audio.evaluate", "atom_skill": "audio-evaluate", "collector": "audio-report"}]
+      "command": "audio-evaluate",
+      "collector": "audio-report",
+      "skill_implementations": [
+        {
+          "factory_skill": "audio.evaluate",
+          "atom_skill": "audio-evaluate",
+          "collector": "audio-report"
+        }
+      ]
     },
     "thumbnail.generate": {
-      "command": "thumbnail-generate", "collector": "thumbnail",
+      "command": "thumbnail-generate",
+      "collector": "thumbnail",
       "skill_implementations": [
-        {"factory_skill": "thumbnail.generate", "atom_skill": "thumbnail-generate", "collector": "thumbnail"},
-        {"factory_skill": "brand.composition", "atom_skill": "thumbnail-generate"}
+        {
+          "factory_skill": "thumbnail.generate",
+          "atom_skill": "thumbnail-generate",
+          "collector": "thumbnail"
+        },
+        {
+          "factory_skill": "brand.composition",
+          "atom_skill": "thumbnail-generate"
+        }
       ]
     },
     "subtitles.generate": {
-      "command": "audio-transcribe", "collector": "subtitles",
-      "skill_implementations": [{"factory_skill": "subtitles.generate", "atom_skill": "audio-transcribe", "collector": "subtitles"}]
+      "command": "audio-transcribe",
+      "collector": "subtitles",
+      "skill_implementations": [
+        {
+          "factory_skill": "subtitles.generate",
+          "atom_skill": "audio-transcribe",
+          "collector": "subtitles"
+        }
+      ]
     },
     "captions.verify": {
-      "command": "captions-verify", "collector": "caption-report",
-      "skill_implementations": [{"factory_skill": "captions.verify", "atom_skill": "captions-verify", "collector": "caption-report"}]
+      "command": "captions-verify",
+      "collector": "caption-report",
+      "skill_implementations": [
+        {
+          "factory_skill": "captions.verify",
+          "atom_skill": "captions-verify",
+          "collector": "caption-report"
+        }
+      ]
     },
     "video.validate": {
-      "command": "video-validate", "collector": "quality-report",
-      "skill_implementations": [{"factory_skill": "video.validate", "atom_skill": "video-validate", "collector": "quality-report"}]
+      "command": "video-validate",
+      "collector": "quality-report",
+      "skill_implementations": [
+        {
+          "factory_skill": "video.validate",
+          "atom_skill": "video-validate",
+          "collector": "quality-report"
+        }
+      ]
     },
     "video.review": {
-      "command": "scene-review", "collector": "quality-report",
-      "skill_implementations": [{"factory_skill": "quality.evaluate", "atom_skill": "scene-review", "collector": "quality-report"}]
+      "command": "scene-review",
+      "collector": "quality-report",
+      "skill_implementations": [
+        {
+          "factory_skill": "quality.evaluate",
+          "atom_skill": "scene-review",
+          "collector": "quality-report"
+        }
+      ]
     },
     "deliverables.package": {
-      "command": "video-package", "collector": "video-package",
-      "skill_implementations": [{"factory_skill": "deliverables.package", "atom_skill": "video-package", "collector": "video-package"}]
+      "command": "video-package",
+      "collector": "video-package",
+      "skill_implementations": [
+        {
+          "factory_skill": "deliverables.package",
+          "atom_skill": "video-package",
+          "collector": "video-package"
+        }
+      ]
     },
     "release.approve": {
-      "command": "release-record", "collector": "release-evidence",
-      "skill_implementations": [{"factory_skill": "release.record", "atom_skill": "release-record", "collector": "release-evidence"}]
+      "command": "release-record",
+      "collector": "release-evidence",
+      "skill_implementations": [
+        {
+          "factory_skill": "release.record",
+          "atom_skill": "release-record",
+          "collector": "release-evidence"
+        }
+      ]
     }
   }
 }

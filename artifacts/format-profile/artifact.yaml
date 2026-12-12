@@ -1,6 +1,6 @@
 id: format-profile
-version: 1.0.0
-description: Output dimensions, safe areas, frame rate, and delivery constraints.
+version: 1.1.0
+description: Channel, canvas, safe areas, text limits, target duration, and export constraints.
 format: json
 contract:
   required_fields:
@@ -8,3 +8,8 @@ contract:
     - version
     - canvas
     - safe_area
+  optional_fields:
+    - channel
+    - target_duration_seconds
+    - screen_text
+    - export

@@ -43,7 +43,7 @@ class Run:
     @classmethod
     def create(cls, factory: str, line: str, line_version: str) -> "Run":
         return cls(
-            id=f"run-{uuid4().hex}",
+            id=f"run-{uuid4()}",
             factory=factory,
             line=line,
             line_version=line_version,

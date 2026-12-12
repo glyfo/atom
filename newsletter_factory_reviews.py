@@ -142,11 +142,17 @@ def _apply_scene_patches(project: Path, rows: list[dict[str, Any]]) -> None:
     manifest = _read(project / "manifest.json")
     style = manifest.get("style", {})
     style_id = style.get("id") if isinstance(style, dict) else None
-    profile = load_style_profile(str(style_id)) if style_id else {}
+    profile_path = style.get("profile_path") if isinstance(style, dict) else None
+    profile_source = (project / str(profile_path)) if isinstance(profile_path, str) else style_id
+    if isinstance(profile_source, Path) and not profile_source.is_file():
+        profile_source = style_id
+    profile = load_style_profile(profile_source) if profile_source else {}
+    quality_profile = profile.get("quality_profile", {}) if isinstance(profile, dict) else {}
+    validation_style_id = "cinematic-premium-v2" if isinstance(quality_profile, dict) and quality_profile.get("id") == "premium" else style_id
     try:
         storyboard = validate_storyboard(
             storyboard, source, int(storyboard.get("target_duration_seconds", 35)),
-            storyboard.get("source_url"), str(style_id) if style_id else None,
+            storyboard.get("source_url"), str(validation_style_id) if validation_style_id else None,
             profile.get("screen_text", {}) if isinstance(profile, dict) else {},
         )
     except StoryboardError as error:
@@ -165,5 +171,5 @@ def _apply_scene_patches(project: Path, rows: list[dict[str, Any]]) -> None:
         compose_scene(
             storyboard, str(manifest.get("pattern", "hook-story-cta")), project,
             source_text=source, source_path=source_path, source_url=storyboard.get("source_url"),
-            generation=manifest.get("generation"), style_id=str(style_id) if style_id else None,
+            generation=manifest.get("generation"), style_id=str(profile_source) if profile_source else None,
         )

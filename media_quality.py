@@ -4,6 +4,7 @@
 """Quality policy checks for premium Atom scene projects."""
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 from typing import Any
@@ -71,7 +72,7 @@ def _profile_policy(project_dir: Path, style: dict[str, Any]) -> dict[str, Any]:
     return _read_json(candidate, required=False).get("quality_policy", {})
 
 
-def premium_quality_report(project_dir: Path) -> dict[str, Any]:
+def premium_quality_report(project_dir: Path, *, scope: str | None = None) -> dict[str, Any]:
     """Return deterministic premium visual-policy checks for a scene bundle."""
     project_dir = project_dir.expanduser().resolve()
     project = _read_json(project_dir / "scene.json")
@@ -115,18 +116,30 @@ def premium_quality_report(project_dir: Path) -> dict[str, Any]:
         scene_id for scene_id, scene in storyboard_scenes.items()
         if scene.get("asset_required") is True
     }
-    project_images = {str(scene.get("id")) for scene in scenes if scene.get("image")}
+    bookend_assets = storyboard.get("bookend_assets", {})
+    if isinstance(bookend_assets, dict):
+        required_asset_ids.update(
+            str(scene_id) for scene_id, scene in bookend_assets.items()
+            if scene_id in {"hook", "cta"} and isinstance(scene, dict) and scene.get("asset_required") is True
+        )
     approved_assets = {
         str(item.get("scene_id"))
         for item in asset_plan.get("approved_assets", [])
         if isinstance(item, dict) and item.get("scene_id")
     }
+    project_images = {str(scene.get("id")) for scene in scenes if scene.get("image")}
     plan_approved = asset_plan.get("review_status") == "approved_by_operator"
     required_missing = sorted(required_asset_ids - project_images)
     approved_required = required_asset_ids <= approved_assets if required_asset_ids else True
     # Count images that are present in the project and explicitly approved in
     # the asset plan, even when the storyboard does not require each image.
-    image_count = len(project_images.intersection(approved_assets))
+    image_count = sum(
+        1 for scene in scenes
+        if scene.get("image") and (
+            str(scene.get("id")) in approved_assets
+            or str(scene.get("image_source_scene_id", "")) in approved_assets
+        )
+    )
     minimum_images = int(policy["minimum_approved_image_assets"])
     checks = [
         _check(
@@ -136,6 +149,25 @@ def premium_quality_report(project_dir: Path) -> dict[str, Any]:
             minimum=minimum_images, missing_images=required_missing, review_status=asset_plan.get("review_status"),
         ),
     ]
+    if isinstance(bookend_assets, dict) and all(key in bookend_assets for key in ("hook", "cta")):
+        timeline_by_id = {str(scene.get("id")): scene for scene in scenes}
+        bookend_findings = []
+        content_fingerprints = {
+            hashlib.sha256(str(scene.get("image", "")).encode("utf-8")).hexdigest()
+            for scene in scenes if scene.get("kind") == "content" and scene.get("image")
+        }
+        bookend_fingerprints = []
+        for scene_id in ("hook", "cta"):
+            scene = timeline_by_id.get(scene_id, {})
+            image = scene.get("image")
+            fingerprint = hashlib.sha256(str(image or "").encode("utf-8")).hexdigest()
+            if not image or scene.get("image_source_scene_id") != scene_id or fingerprint in content_fingerprints:
+                bookend_findings.append({"scene_id": scene_id, "image_present": bool(image), "image_source_scene_id": scene.get("image_source_scene_id"), "reuses_story_image": fingerprint in content_fingerprints if image else None})
+            if image:
+                bookend_fingerprints.append(fingerprint)
+        if len(bookend_fingerprints) != len(set(bookend_fingerprints)):
+            bookend_findings.append({"scene_id": "hook/cta", "issue": "bookends reuse the same image"})
+        checks.append(_check("independent_bookend_images", not bookend_findings, findings=bookend_findings))
 
     content_storyboard = list(storyboard_scenes.values())
     screen_text_policy = style.get("screen_text", {}) if isinstance(style, dict) else {}
@@ -216,12 +248,16 @@ def premium_quality_report(project_dir: Path) -> dict[str, Any]:
         if transition is not None:
             transitions.append(str(transition))
     repeated_transitions = [transitions[index] for index in range(1, len(transitions)) if transitions[index] == transitions[index - 1]]
-    checks.append(_check(
+    motion_check = _check(
         "motion_and_transition_variety",
         not image_motion_missing and not image_treatment_missing and len(transitions) >= max(0, len(scenes) - 1) and not repeated_transitions,
         images_missing_motion=image_motion_missing, images_missing_treatment=image_treatment_missing,
         transitions=transitions, repeated_transitions=repeated_transitions,
-    ))
+    )
+    if scope == "scene-preview":
+        motion_check.update({"passed": True, "result": "deferred", "deferred": True,
+                             "reason": "Motion design and timeline transitions are produced by later Stages."})
+    checks.append(motion_check)
 
     quote_scene_ids = [str(scene.get("id")) for scene in scenes if "quote-card" in _scene_effects(scene)]
     invalid_quote_layouts = [scene_id for scene_id in quote_scene_ids if layouts.get(scene_id) != "evidence-card"]
@@ -241,9 +277,9 @@ def premium_quality_report(project_dir: Path) -> dict[str, Any]:
     }
 
 
-def require_premium_quality(project_dir: Path) -> None:
+def require_premium_quality(project_dir: Path, *, scope: str | None = None) -> None:
     """Raise when a premium project fails its deterministic visual policy."""
-    report = premium_quality_report(project_dir)
+    report = premium_quality_report(project_dir, scope=scope)
     if report["applicable"] and report["result"] != "passed":
         failed = [check["id"] for check in report["checks"] if not check["passed"]]
         raise PremiumQualityError("Premium quality failed: " + ", ".join(failed))

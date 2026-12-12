@@ -1,4 +1,4 @@
-# Create a LinkedIn video from a newsletter
+# Produce content from a newsletter
 
 Atom turns a newsletter into a directed, scene-based video production. The local Factory Run keeps the source, plans, scene evidence, review decisions, trace, and delivery together. Text inference, image generation, and HyperFrames previews and master renders call the connected Atom Server; the Line fails closed when a required remote service is unavailable. Deterministic scene and motion planning, voice synthesis, transcription, audio mixing, captions, and packaging currently run locally on CPU. The server returns rendered media to the Run and removes its temporary job files.
 
@@ -15,7 +15,58 @@ atom factory approve-brand-profile PATH_TO_CANDIDATE
 
 The Media Factory consumes that approved profile with independent composition, format, and quality inputs. It resolves them before any creative Skill runs and stores `resolved-media-profile.json` in the Run. `premium` means the output must pass premium quality checks. It does not bundle brand styling with one production workflow.
 
-Media Run outputs are stored outside the Factory definition tree. By default, Runs go to Atom's application support directory. Pass `--output-dir` to use a separate execution root; Atom creates one unique subfolder per Run. Pass that same directory to `status`, `approve-assets`, `approve-release`, and `resume` so they reopen the Run in the right place.
+## Request several deliverables in one Run
+
+`media/newsletter-to-video` keeps one shared source extraction and editorial direction per Run. The selected format profile controls the one video master. A deliverable request can add destination-specific social copy, a blog article, and an email. Each requested text piece has its own audience, objective, editorial angle, and call to action.
+
+The binding keeps the editorial job separate from the Atom implementation:
+
+| Factory Stage and Skill | Atom command | Shared or per Run |
+| --- | --- | --- |
+| `content.extract`: `text.extract` | `content-extract` | Shared source facts |
+| `video.blueprint.design`: `narrative.design`, `visual.storytelling`, `brand.composition` | `scene-compose` | Shared video direction |
+| `content.adapt`: `content.adapt` | `content-adapt` | One model request for all requested written pieces |
+| `scene.plan`: `scene.plan` | `scene-plan` | One selected video format |
+| `assets.produce`: `image.generate`, `brand.composition` | `scene-assets` | Shared video image assets |
+| `video.render`: `video.render` | `scene-render` | One selected video format |
+
+The Line runs fact extraction and video direction once. `content.adapt` uses both artifacts to create the requested text pieces. The video continues through the existing production stages.
+
+Pass `--format` to select the video master profile. Pass `--deliverables` to request additional written pieces. The request does not create a new Line for each destination.
+
+```bash
+atom factory profiles
+
+atom factory run media newsletter-to-video --format linkedin-vertical ...
+atom factory run media newsletter-to-video --format youtube-shorts ...
+atom factory run media newsletter-to-video --format instagram-reels ...
+atom factory run media newsletter-to-video --format tiktok-vertical ...
+```
+
+For example, request social copy for four destinations, plus a blog article and an email, in the same Run:
+
+```bash
+atom factory run media newsletter-to-video \
+  --newsletter newsletter.md \
+  --brand-profile PATH_TO_APPROVED_BRAND_PROFILE \
+  --composition editorial \
+  --format instagram-reels \
+  --quality premium \
+  --deliverables examples/media-factory-smoke/deliverables.json \
+  --output-dir /tmp/atom-media-run
+```
+
+The video master uses the single selected `--format`. The request creates destination-specific social copy, a blog article, and an email under `delivery/content-deliverables/`. It does not render a separate video edit for each social destination. The package includes `manifest.json` and `generation-trace.json`; the latter records the shared adaptation prompt, model response, and token usage when the server reports it.
+
+Each request item uses `type` `social-post`, `blog-article`, or `email`. Set `audience`, `objective`, `editorial_angle`, and `call_to_action` to control that piece. Atom validates the response shape, requested IDs, source claim references, and numeric claims before saving the output.
+
+All requested text pieces are produced in one adaptation Stage. A content revision still creates a new Run so its original inputs and decisions remain auditable. For a rejected or failed production Stage, use `atom factory retry-stage RUN_ID STAGE_ID --reason "..."`; Atom keeps the same Run, records another numbered attempt, and replays only that Stage and its downstream dependents. If a Stage failed during execution, `atom factory resume RUN_ID` retries the failed Stage and continues from there. Earlier Stages and their Artifacts are reused.
+
+The YouTube Shorts, Instagram Reels, and TikTok profiles target 45 seconds. The LinkedIn profile targets 35 seconds. The Run records the selected destination, profile version, and duration. The selected audience and screen-text limits reach the editorial and scene-planning Stages.
+
+The current renderer supports vertical output only. A landscape channel profile needs matching layout, safe-area, and render support before it can be added.
+
+Media Run outputs are stored outside the Factory definition tree. By default, Runs go to Atom's application support directory. Pass `--output-dir` to use a separate execution root; Atom creates one unique subfolder per Run. Pass that same directory to `status`, `approve-assets`, `approve-release`, `resume`, and `retry-stage` so they reopen the Run in the right place.
 
 Use `media/newsletter-to-storyboard` when you want the narrative and editable storyboard without rendering or generating images. It consumes the same Brand Profile and profile catalogs as `newsletter-to-video`.
 
@@ -50,7 +101,7 @@ The editorial composition profile defines hierarchy, narrative roles, image dire
 
 These gates catch incomplete inputs and measurable layout risks before image generation and rendering. They do not prove aesthetic quality; scene and sequence previews still require visual review. See [the preflight plan](superpowers/plans/2026-12-07-newsletter-to-video-preflight-v2.md) for the full sequence and current remote/local execution boundary.
 
-Open `README.md` in the Run folder for its status and next action. Open `newsletter-to-video/production-board.md` to review the thirteen producer-facing stages, their technical steps, outputs, and evidence. Stage folders keep stable technical IDs in their evidence and trace, with readable names in Finder.
+Open `stages/` in the Run folder to follow production in order. Each Stage README identifies its display name, technical Stage ID, and definition version. Use the single `trace.json` beside `stages/` for the Run timeline and Skill spans.
 
 Use the returned Run ID to inspect and advance the work:
 
@@ -64,6 +115,7 @@ atom factory approve-assets RUN_ID --output-dir /tmp/atom-media-run
 atom factory resume RUN_ID --output-dir /tmp/atom-media-run
 atom factory submit-scene-review RUN_ID --input PATH_TO_SCENE_REVIEW_JSON --output-dir /tmp/atom-media-run
 atom factory submit-sequence-review RUN_ID --input PATH_TO_SEQUENCE_REVIEW_JSON --output-dir /tmp/atom-media-run
+atom factory retry-stage RUN_ID assets.produce --reason "Review rejected generated image assets" --output-dir /tmp/atom-media-run
 atom factory approve-release RUN_ID --output-dir /tmp/atom-media-run
 atom factory resume RUN_ID --output-dir /tmp/atom-media-run
 ```
@@ -76,30 +128,35 @@ When a Run pauses with `awaiting_scene_review`, open `workspace/project/scene-pr
 
 When a Run pauses with `awaiting_sequence_review`, watch `sequence-preview.mp4`, edit its `review-template.json`, and submit it with `atom factory submit-sequence-review`. A revision must name affected scene IDs and include a nonempty `scene_patches` entry for every affected scene. Atom validates and applies those fields, then replays planning and downstream checks before rendering the master. Each review records the exact preview hash, reviewer, findings, and revision targets.
 
-Open `newsletter-to-video/` inside the Run to follow the production in order. Each stage folder has `input/`, `output/`, and `evidence/`. Its `artifact.json` shows the type, checksum, validation state, and producing Stage. The first-cut preview is for review. Atom renders the master only after the sequence review passes.
+When a review rejects a Stage output, retry just that Stage with `atom factory retry-stage RUN_ID STAGE_ID --reason "what failed and what must change"`. The prior attempt and Artifacts stay in the Run; the retry gets a new attempt number, and dependent Stages rerun against its new output. `resume` is the recovery path when the current Stage itself failed to execute, such as a temporary Atom Server disconnect.
+
+Open the Run's `stages/` folder to follow production in Stage order. Each numbered Stage folder now has a `README.md` with its Stage ID, Stage-definition version, Line version, objective, declared inputs and outputs, and current attempt status. `input/` shows the Artifacts consumed; `output/` shows the Artifacts produced. Every `artifact.json` gives the Artifact type, checksum, validation state, and producing Stage.
+
+`evidence/` contains records about the Stage execution and its checks, not the Artifact contents and not a second trace. `stage.json` records the Stage and Line definition versions, status, timestamps, and Artifact references. `attempt.json` records the execution result and Skill evidence when available. The generated `evidence/README.md` explains these files. When a Stage is retried, each numbered folder under `attempts/` contains that attempt's own inputs, outputs, and evidence. The one ordered Run → Stage → Skill timeline remains `trace.json` at the Run root.
+
+The requested written pieces appear in `delivery/content-deliverables/`. The folder contains one Markdown file per request, a manifest, and the prompt-response trace. The first-cut preview is for review. Atom renders the master only after the sequence review passes.
 
 The production terms have fixed meanings. The brief states the assignment and constraints. The treatment sets the editorial direction. The script contains spoken copy and timing. The storyboard maps the story to scenes and shots. A scene is one visual beat. The first cut is the complete review video. The master is the approved full-quality render. Delivery contains the publishable files and their provenance.
 
-The folder includes `trace.json`, exported as OTLP/JSON OpenTelemetry. It contains a parent span per Run, a span per Stage attempt, and child spans for each Atom Skill invocation, with timing, status, response preview, and Artifact references. This trace can be loaded into an OpenTelemetry-compatible viewer; the linked Stage Artifacts remain available for human and agent review.
+The Run contains `trace.json`, exported in OTLP/JSON shape, and `trace.html`, an offline visual viewer generated from that exact trace. The trace contains a parent span per Run, a span per Stage attempt, and child spans for each Atom Skill invocation, with timing, status, response preview, and Artifact references. The HTML viewer shows the span tree, attributes, statuses, and timeline. See the [visual trace guide](observability/factory-trace-guide.html) for the folder map, field meanings, and current conformance gaps.
 
 ```text
-RUN_ID/
-  README.md
+atom-run/
   newsletter-to-video/
-    production-board.md
-    README.md
-    01-project-setup--project-setup--profile-resolve/{input,output,evidence}/
-    02-source-and-fact-check--source-and-fact-check--content-extract/{input,output,evidence}/
-    03-editorial-treatment--editorial-treatment--video-blueprint-design/{input,output,evidence}/
-    04-script-and-timing--script-and-timing--voice-generate/{input,output,evidence}/
-    05-storyboard-and-shot-list--storyboard-and-shot-list--scene-plan/{input,output,evidence}/
-    ...
-    trace.json
-  artifacts/
-  attempts/
-  evidence/
-  delivery/
-  workspace/
+    <run-uuid>/
+      .runtime/                   # hidden state: canonical Artifacts, checkpoints, delivery, work files
+      stages/
+        01-profile-resolve/
+          README.md               # Stage ID/version, purpose, I/O, status
+          input/                  # Artifacts consumed
+          output/                 # Artifacts produced
+          evidence/
+            README.md             # Meaning of Stage evidence
+            stage.json            # Stage/Line versions and Artifact refs
+            attempt.json          # Skill execution evidence
+          attempts/                # Present only after a retry
+        ...
+      trace.json                  # one OTLP/JSON trace for this Run
 ```
 
 The old `--profile cinematic-editorial`, `--profile data-newsroom`, and `--profile cinematic-premium-v2` flags remain as migration aliases. New runs should choose `--composition`, `--format`, and `--quality` separately.

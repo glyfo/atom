@@ -1,0 +1,275 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="A visual guide to Atom Factory Run folders and their OpenTelemetry trace.">
+  <title>Reading an Atom Factory Run</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0b1220;
+      --panel: #111c2d;
+      --panel-2: #16243a;
+      --line: #263852;
+      --text: #e8eef8;
+      --muted: #9aabc1;
+      --cyan: #54d6c4;
+      --blue: #79aaff;
+      --amber: #ffbf69;
+      --red: #ff8585;
+      --green: #7fe0a2;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: radial-gradient(ellipse at 50% -20%, #203454 0, transparent 48%), var(--bg);
+      color: var(--text);
+      font: 16px/1.55 var(--sans);
+    }
+    a { color: var(--cyan); text-decoration-thickness: 1px; text-underline-offset: 3px; }
+    code, pre { font-family: var(--mono); }
+    code { color: #b9d4ff; }
+    .page { max-width: 1120px; margin: 0 auto; padding: 42px 24px 80px; }
+    .eyebrow { color: var(--cyan); font: 700 12px/1.2 var(--mono); letter-spacing: .13em; text-transform: uppercase; }
+    h1 { max-width: 780px; margin: 12px 0; font-size: clamp(36px, 6vw, 64px); line-height: 1.02; letter-spacing: -.045em; }
+    h2 { margin: 0 0 14px; font-size: 25px; letter-spacing: -.02em; }
+    h3 { margin: 0 0 8px; font-size: 16px; }
+    p { margin: 8px 0 14px; }
+    .lede { max-width: 790px; color: var(--muted); font-size: 19px; }
+    .summary {
+      display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 30px 0 26px;
+    }
+    .summary article, .panel, .callout, .standard-card {
+      background: linear-gradient(150deg, rgba(255,255,255,.035), transparent 55%), var(--panel);
+      border: 1px solid var(--line); border-radius: 15px;
+    }
+    .summary article { padding: 16px 18px; }
+    .summary b { display: block; color: var(--cyan); font-size: 13px; text-transform: uppercase; letter-spacing: .07em; }
+    .summary span { display: block; margin-top: 5px; color: var(--muted); font-size: 14px; }
+    .panel { margin: 18px 0; padding: 24px; }
+    .panel-head { display: flex; gap: 18px; align-items: start; justify-content: space-between; }
+    .panel-head p { max-width: 660px; color: var(--muted); margin-top: 0; }
+    .tag { flex: 0 0 auto; border: 1px solid #31506e; color: #bad1ed; border-radius: 999px; padding: 5px 9px; font: 12px var(--mono); }
+    .trace-tree { display: grid; justify-items: center; padding: 10px 0 2px; }
+    .node {
+      width: min(100%, 620px); padding: 13px 16px; border: 1px solid #31506e; border-radius: 12px;
+      background: var(--panel-2); text-align: left;
+    }
+    .node strong { display: block; font-size: 15px; }
+    .node small { color: var(--muted); font: 12px/1.5 var(--mono); }
+    .node.run { border-color: #378d83; box-shadow: inset 4px 0 var(--cyan); }
+    .node.stage { box-shadow: inset 4px 0 var(--blue); }
+    .node.skill { width: min(88%, 540px); box-shadow: inset 4px 0 var(--amber); }
+    .connector { width: 1px; height: 22px; background: #4b6586; }
+    .branch { width: min(84%, 520px); display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .branch .node { width: 100%; }
+    .tree-note { margin: 15px 0 0; max-width: 760px; color: var(--muted); text-align: center; font-size: 14px; }
+    .legend { display: flex; justify-content: center; flex-wrap: wrap; gap: 16px; margin-top: 16px; color: var(--muted); font-size: 13px; }
+    .dot { display: inline-block; width: 9px; height: 9px; margin-right: 6px; border-radius: 50%; background: var(--cyan); }
+    .dot.stage-dot { background: var(--blue); } .dot.skill-dot { background: var(--amber); }
+    .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+    .folder, .json {
+      overflow: auto; padding: 18px; border: 1px solid var(--line); border-radius: 12px;
+      background: #08101c; color: #c9d6e8; font: 13px/1.75 var(--mono); white-space: pre;
+    }
+    .folder .focus { color: var(--cyan); font-weight: 700; }
+    .folder .subtle { color: #7d92ae; }
+    .role-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 14px; }
+    .role-grid article { padding: 15px; background: var(--panel-2); border-radius: 11px; }
+    .role-grid article:nth-child(1) h3 { color: var(--blue); }
+    .role-grid article:nth-child(2) h3 { color: var(--green); }
+    .role-grid article:nth-child(3) h3 { color: var(--amber); }
+    .role-grid p { color: var(--muted); margin-bottom: 0; font-size: 14px; }
+    .callout { margin: 16px 0; padding: 16px 18px; border-left: 3px solid var(--amber); color: var(--muted); }
+    .callout strong { color: var(--text); }
+    .standards { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
+    .standard-card { padding: 17px; }
+    .standard-card p { color: var(--muted); font-size: 14px; }
+    .standard-card .state { display: inline-block; margin-top: 4px; padding: 3px 8px; border-radius: 999px; font: 11px var(--mono); }
+    .good { color: var(--green); background: #163524; }
+    .custom { color: var(--amber); background: #3a2c18; }
+    .gap { color: var(--red); background: #3b2025; }
+    .json-wrap { position: relative; }
+    .toggle {
+      cursor: pointer; color: var(--cyan); background: #102338; border: 1px solid #31506e;
+      border-radius: 8px; padding: 8px 11px; font: 12px var(--mono);
+    }
+    .json { display: none; max-height: 500px; margin-top: 12px; color: #d8e2f1; }
+    .json.open { display: block; }
+    .field-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+    .field-table th, .field-table td { padding: 11px 12px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); }
+    .field-table th { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .07em; }
+    .field-table td:first-child { white-space: nowrap; }
+    .status { display: inline-block; padding: 2px 8px; border-radius: 999px; font: 12px var(--mono); }
+    .status.ok { background: #163524; color: var(--green); }
+    .status.error { background: #3b2025; color: var(--red); }
+    .status.unset { background: #293648; color: #c0cede; }
+    footer { margin-top: 24px; padding: 20px 2px; color: var(--muted); font-size: 13px; }
+    footer ul { padding-left: 20px; }
+    @media (max-width: 760px) {
+      .summary, .two-col, .role-grid, .standards { grid-template-columns: 1fr; }
+      .panel { padding: 18px; }
+      .branch { width: 100%; grid-template-columns: 1fr; }
+      .node.skill { width: 94%; }
+      .field-table { display: block; overflow-x: auto; }
+      .panel-head { display: block; }
+      .tag { display: inline-block; margin-bottom: 12px; }
+    }
+  </style>
+</head>
+<body>
+  <main class="page">
+    <div class="eyebrow">Atom Factory · Trace guide</div>
+    <h1>Follow one Run through Stage traces</h1>
+    <p class="lede">A Run makes a product through ordered Stages. Each Stage execution attempt is a Trace record with its outcome and the executors that acted. The folders hold inputs, outputs, and supporting evidence. OpenTelemetry is the exchange format for the execution timeline.</p>
+
+    <section class="summary" aria-label="Three concepts">
+      <article><b>Artifact</b><span>The work product you open: a brief, storyboard, image, audio file, or video.</span></article>
+      <article><b>Stage evidence</b><span>Records showing what a Stage consumed, produced, checked, and how its attempt ended.</span></article>
+      <article><b>Trace</b><span>The time-oriented event tree: Run → Stage attempt → Skill invocation.</span></article>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head"><div><h2>1. The trace is a tree of work</h2><p>The Run span is the root. Each Stage attempt is a child of the Run. Skill spans are children of the Stage attempt that invoked them.</p></div><span class="tag">trace.json</span></div>
+      <div class="trace-tree" role="img" aria-label="Run contains Stage execution traces and their executors">
+        <div class="node run"><strong>Run · media.newsletter-to-video</strong><small>Run status · selected profiles · one exported OpenTelemetry trace</small></div>
+        <div class="connector"></div>
+        <div class="node stage"><strong>Stage Trace · video.blueprint.design · attempt 1</strong><small>Stage version = 1.1.0 · status · Artifact inputs and outputs</small></div>
+        <div class="connector"></div>
+        <div class="branch">
+          <div class="node skill"><strong>Executor · narrative.design</strong><small>invoked by this Stage · result = passed</small></div>
+          <div class="node skill"><strong>Executor · visual.storytelling</strong><small>invoked by this Stage · result = passed</small></div>
+        </div>
+        <p class="tree-note">The numbered Stage folders show production order. A retry creates another Trace record for that Stage. In the OpenTelemetry export, each such record is represented by a span; that is an implementation detail of the export format.</p>
+      </div>
+      <div class="legend"><span><i class="dot"></i>Run</span><span><i class="dot stage-dot"></i>Stage Trace / attempt</span><span><i class="dot skill-dot"></i>Executor evidence</span></div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head"><div><h2>2. The folders answer different questions</h2><p>Open a Stage README first. It names the Stage, shows its definition version and current status, and tells you what to inspect next.</p></div><span class="tag">Finder view</span></div>
+      <div class="two-col">
+        <div class="folder" aria-label="Run directory tree"><span class="focus">atom-run/newsletter-to-video/&lt;run-uuid&gt;/</span>
+├── .runtime/                 hidden canonical store and checkpoints
+├── <span class="focus">stages/</span>
+│   ├── <span class="focus">03-video-blueprint-design/</span>
+│   │   ├── README.md         Stage ID, versions, purpose, status
+│   │   ├── <span class="focus">input/</span>            Artifacts consumed
+│   │   ├── <span class="focus">output/</span>           Artifacts produced
+│   │   └── <span class="focus">evidence/</span>
+│   │       ├── README.md     what evidence means here
+│   │       ├── stage.json    status, versions, Artifact refs
+│   │       └── attempt.json  execution and Skill evidence
+│   └── 04-content-adapt/ ...
+└── <span class="focus">trace.json</span>                one Run trace
+
+Retry: stages/03-.../attempts/attempt-002/...</div>
+        <div>
+          <div class="role-grid">
+            <article><h3>input/ and output/</h3><p>Artifact files arranged by Artifact type. An adjacent <code>artifact.json</code> identifies the immutable Artifact, hash, validation state, and producer.</p></article>
+            <article><h3>evidence/</h3><p>Stage-specific proof and execution records. <code>stage.json</code> is a readable snapshot; <code>attempt.json</code> retains the execution result.</p></article>
+            <article><h3>trace.json</h3><p>Run-wide timeline with spans, timestamps, parent links, status, and attributes. It points to Artifact references; it is not the Artifact store.</p></article>
+          </div>
+          <div class="callout"><strong>Quick review path:</strong> Stage <code>README.md</code> → <code>output/</code> to judge the produced work → <code>evidence/</code> to understand checks → Run <code>trace.json</code> to inspect timing and execution hierarchy.</div>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head"><div><h2>3. How the JSON maps to OpenTelemetry</h2><p>Atom writes a JSON document using the OTLP trace JSON envelope. Each Factory Trace record maps to an OpenTelemetry span for interoperability. Click to inspect a representative excerpt.</p></div><span class="tag">OTLP/JSON</span></div>
+      <button class="toggle" id="jsonToggle" aria-expanded="false" aria-controls="traceExample">Show example trace JSON</button>
+      <div class="json-wrap"><pre class="json" id="traceExample">{
+  "resourceSpans": [{
+    "resource": {"attributes": [
+      {"key": "service.name", "value": {"stringValue": "atom-media-factory"}}
+    ]},
+    "scopeSpans": [{
+      "scope": {"name": "atom.factory.runtime", "version": "4.5.0"},
+      "spans": [{
+        "traceId": "0123456789abcdef0123456789abcdef",
+        "spanId": "89abcdef01234567",
+        "parentSpanId": "0123456789abcdef",
+        "name": "video.blueprint.design attempt 1",
+        "kind": "SPAN_KIND_INTERNAL",
+        "startTimeUnixNano": "1797000000000000000",
+        "endTimeUnixNano": "1797000004500000000",
+        "attributes": [
+          {"key": "atom.factory.stage", "value": {"stringValue": "video.blueprint.design"}},
+          {"key": "atom.factory.stage.version", "value": {"stringValue": "1.1.0"}},
+          {"key": "atom.factory.stage.order", "value": {"intValue": "3"}},
+          {"key": "atom.stage.attempt", "value": {"intValue": "1"}},
+          {"key": "atom.stage.status", "value": {"stringValue": "passed"}}
+        ],
+        "status": {"code": "STATUS_CODE_OK"}
+      }]
+    }]
+  }]
+}</pre></div>
+      <table class="field-table">
+        <thead><tr><th>OTLP field</th><th>What it means</th><th>Atom usage</th></tr></thead>
+        <tbody>
+          <tr><td><code>traceId</code></td><td>Groups all spans into one trace.</td><td>Derived from the Run ID; shared by its Run, Stage, and Skill spans.</td></tr>
+          <tr><td><code>spanId</code> / <code>parentSpanId</code></td><td>Unique operation ID and its causal parent.</td><td>Builds Run → Stage attempt → Skill hierarchy.</td></tr>
+          <tr><td><code>*TimeUnixNano</code></td><td>Span start and end time in Unix nanoseconds.</td><td>Subtract end from start for elapsed duration.</td></tr>
+          <tr><td><code>attributes</code></td><td>Typed key/value context attached to a span.</td><td>Atom adds Stage IDs/order/version, status, provider, GPU, and Artifact references when reported.</td></tr>
+          <tr><td><code>status.code</code></td><td>Operation outcome: OK, ERROR, or UNSET.</td><td>Failed attempts are ERROR; successful attempts are OK.</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head"><div><h2>4. Standard fields and Atom conventions</h2><p>OpenTelemetry defines the trace data model and OTLP encoding. It does not define Atom's business concepts such as Factory, Line, Stage, Artifact, or Skill; those are custom attributes layered on the standard envelope.</p></div><span class="tag">scope of conformance</span></div>
+      <div class="standards">
+        <article class="standard-card"><h3>Trace tree and span fields</h3><p>Uses standard concepts: trace ID, span ID, parent span ID, kind, timestamps, attributes, and status.</p><span class="state good">OTel model fields</span></article>
+        <article class="standard-card"><h3>OTLP JSON envelope</h3><p>Uses <code>resourceSpans</code>, <code>scopeSpans</code>, resource attributes, instrumentation scope, and spans.</p><span class="state good">OTLP-shaped export</span></article>
+        <article class="standard-card"><h3>Instrumentation scope version</h3><p>The current writer sets <code>scope.version</code> to the Line definition version. In OpenTelemetry this field identifies the instrumentation scope version; Atom already records the Line version separately as <code>atom.factory.line.version</code>.</p><span class="state gap">Field meaning should be corrected</span></article>
+        <article class="standard-card"><h3>Atom Factory attributes</h3><p><code>atom.factory.*</code>, <code>atom.stage.*</code>, Artifact references, GPU, and provider attributes describe Atom-specific data.</p><span class="state custom">Custom conventions</span></article>
+        <article class="standard-card"><h3>GenAI semantic convention</h3><p>The current writer puts values such as <code>factory.stage.execute</code> and <code>atom.skill.execute</code> in <code>gen_ai.operation.name</code>. These are Atom operation labels, not the well-known GenAI operation values.</p><span class="state gap">Convention cleanup needed</span></article>
+        <article class="standard-card"><h3>Attribute representation</h3><p>Artifact references are currently serialized as JSON strings inside attributes. A richer OTLP value can represent structured key/value data without stringifying it.</p><span class="state gap">Structured attributes could improve</span></article>
+        <article class="standard-card"><h3>Transport vs file</h3><p>This path writes <code>trace.json</code> to disk. A file in OTLP JSON shape is an export artifact; it does not by itself mean Atom sent spans to an OTLP Collector.</p><span class="state custom">Local JSON export</span></article>
+      </div>
+      <div class="callout"><strong>Privacy note:</strong> Skill output/error previews may be copied into span attributes. Treat traces as potentially sensitive and avoid sharing them without checking their contents.</div>
+    </section>
+
+    <section class="panel">
+      <h2>5. Current Run review checklist</h2>
+      <table class="field-table">
+        <thead><tr><th>Question</th><th>Look here</th><th>What confirms it</th></tr></thead>
+        <tbody>
+          <tr><td>Which Stage version ran?</td><td>Stage <code>README.md</code>, then <code>evidence/stage.json</code></td><td><code>stage_version</code> and <code>line_version</code>.</td></tr>
+          <tr><td>What did the Stage consume?</td><td><code>input/</code> and <code>evidence/stage.json</code></td><td>Artifact files plus immutable references and hashes.</td></tr>
+          <tr><td>What did it produce?</td><td><code>output/</code></td><td>Open the file itself; verify <code>artifact.json</code> for identity and validation state.</td></tr>
+          <tr><td>Why did it pass or fail?</td><td><code>evidence/</code></td><td>Stage outcome and attempt/validation evidence.</td></tr>
+          <tr><td>Which acceptance criteria passed?</td><td><code>evidence/evaluation.json</code> and the Stage detail in <code>trace.html</code></td><td>Each criterion has a result, evaluation source, actor, comment, and optional evidence hash. Unchecked criteria remain <code>not_evaluated</code>.</td></tr>
+          <tr><td>How can a failure become a reusable case?</td><td><code>atom factory export-case</code></td><td>Exports the Stage's input snapshots, definition versions, failure evidence, criterion evaluation, and SHA-256 hashes.</td></tr>
+          <tr><td>How long did each operation take?</td><td><code>trace.json</code></td><td>Subtract each span's end/start time; compare spans with parent timing.</td></tr>
+          <tr><td>Was remote GPU actually reported?</td><td>Skill span attributes in <code>trace.json</code></td><td>Provider, renderer, browser GPU, encoder, and server values when the service reports them.</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <footer>
+      <b>Official references</b>
+      <ul>
+        <li><a href="https://opentelemetry.io/docs/specs/otel/trace/data-model/">OpenTelemetry Trace Data Model</a></li>
+        <li><a href="https://opentelemetry.io/docs/specs/otel/trace/api/">OpenTelemetry Trace API and span hierarchy</a></li>
+        <li><a href="https://opentelemetry.io/docs/specs/otlp/">OTLP specification and JSON encoding</a></li>
+        <li><a href="https://opentelemetry.io/docs/specs/semconv/gen-ai/">OpenTelemetry GenAI semantic conventions</a></li>
+      </ul>
+      <p>Atom implementation reference: <code>factory_runtime/stage_view.py</code>, <code>factory_runtime/run_store.py</code>, and the generated Stage <code>README.md</code> / <code>evidence/</code> records.</p>
+      <p>See <a href="stage-evaluation-and-regression.md">Stage evaluation and regression cases</a> for CLI examples, feedback fields, and retry behavior.</p>
+    </footer>
+  </main>
+  <script>
+    const toggle = document.getElementById('jsonToggle');
+    const example = document.getElementById('traceExample');
+    toggle.addEventListener('click', () => {
+      const open = example.classList.toggle('open');
+      toggle.setAttribute('aria-expanded', String(open));
+      toggle.textContent = open ? 'Hide example trace JSON' : 'Show example trace JSON';
+    });
+  </script>
+</body>
+</html>

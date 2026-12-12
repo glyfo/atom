@@ -303,6 +303,9 @@ def apply_recipe(project: dict[str, Any], recipe: str) -> dict[str, Any]:
         raise MediaEffectsError("Scene project has no valid scenes")
     project["theme"] = dict(project.get("theme") or THEME_DEFAULTS)
     style = project.get("style_profile", {})
+    quality_policy = style.get("quality_policy", {}) if isinstance(style, dict) else {}
+    quote_card_limit = int(quality_policy.get("maximum_quote_cards", 1)) if isinstance(quality_policy, dict) else 1
+    quote_cards_added = 0
     transition_profile = style.get("transitions", {}) if isinstance(style, dict) else {}
     allowed_transitions = transition_profile.get("allowed", ["cut"])
     transition_mode = next((mode for mode in ("dissolve", "wipe", "push") if mode in allowed_transitions), "cut")
@@ -353,8 +356,9 @@ def apply_recipe(project: dict[str, Any], recipe: str) -> dict[str, Any]:
                 types = {effect.get("type") for effect in scene["effects"] if isinstance(effect, dict)}
                 quotes = scene.get("source_quotes")
                 panels = {"quote-card", "bar-chart", "line-chart", "flow-diagram", "stat-callout", "number-counter"}
-                if not scene.get("image") and not types.intersection(panels) and isinstance(quotes, list) and quotes and isinstance(quotes[0], str) and quotes[0].strip() and len(quotes[0]) <= 320:
+                if quote_cards_added < quote_card_limit and not scene.get("image") and not types.intersection(panels) and isinstance(quotes, list) and quotes and isinstance(quotes[0], str) and quotes[0].strip() and len(quotes[0]) <= 320:
                     additions.append({"type": "quote-card", "quote": quotes[0], "attribution": "SOURCE"})
+                    quote_cards_added += 1
             _merge_effects(scene, normalize_effects(additions))
     else:
         transition_modes = [mode for mode in ("push", "wipe", "cut") if mode in allowed_transitions]
@@ -399,10 +403,11 @@ def apply_recipe(project: dict[str, Any], recipe: str) -> dict[str, Any]:
                     {"type": "image-motion", "mode": "slow-push" if index % 2 == 0 else "horizontal-drift", "direction": "right" if index % 2 == 0 else "left"},
                     {"type": "image-treatment", "style": "cinematic"},
                 ])
-            if scene.get("layout") == "evidence-card":
+            if scene.get("layout") == "evidence-card" and quote_cards_added < quote_card_limit:
                 quotes = scene.get("source_quotes")
                 if isinstance(quotes, list) and quotes and isinstance(quotes[0], str) and quotes[0].strip():
                     additions.append({"type": "quote-card", "quote": quotes[0], "attribution": "SOURCE"})
+                    quote_cards_added += 1
             _merge_effects(scene, normalize_effects(additions))
     project["effect_recipe"] = recipe
     return project

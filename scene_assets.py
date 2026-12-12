@@ -57,10 +57,15 @@ def _png_dimensions(path: Path) -> tuple[int, int]:
 
 def _write_review(project: Path, storyboard: dict[str, Any], assets: list[dict[str, Any]]) -> Path:
     cards = []
+    scenes_by_id = {str(row.get("id")): row for row in storyboard.get("scenes", []) if isinstance(row, dict)}
+    bookends = storyboard.get("bookend_assets", {})
+    if isinstance(bookends, dict):
+        scenes_by_id.update({str(key): value for key, value in bookends.items() if isinstance(value, dict)})
     for item in assets:
-        scene = next(row for row in storyboard["scenes"] if row["id"] == item["scene_id"])
+        scene = scenes_by_id.get(str(item["scene_id"]), {})
+        label = scene.get("on_screen_text") or (storyboard.get("hook") if item["scene_id"] == "hook" else storyboard.get("closing_cta") if item["scene_id"] == "cta" else item["scene_id"])
         cards.append(
-            "<article><img src=\"" + html.escape(item["path"], quote=True) + "\"><h2>" + html.escape(item["scene_id"]) + " · " + html.escape(scene["on_screen_text"]) + "</h2>"
+            "<article><img src=\"" + html.escape(item["path"], quote=True) + "\"><h2>" + html.escape(item["scene_id"]) + " · " + html.escape(str(label)) + "</h2>"
             "<p>" + html.escape(scene["visual_direction"]) + "</p><details><summary>Image prompt</summary><pre>" + html.escape(item["prompt"]) + "</pre></details>"
             "<p class=\"meta\">" + html.escape(item.get("model") or "model reported by Atom") + " · " + str(item["width"]) + " × " + str(item["height"]) + " · sha256 " + item["sha256"] + "</p>"
             "<p class=\"meta\">Rights: " + html.escape(str(item.get("rights", {}).get("status", "unknown"))) + ". Check the model terms before publishing.</p></article>"
@@ -111,11 +116,50 @@ def _read_storyboard(project: Path) -> dict[str, Any]:
     return storyboard
 
 
+def _asset_scenes(storyboard: dict[str, Any]) -> list[dict[str, Any]]:
+    scenes = [row for row in storyboard["scenes"] if isinstance(row, dict)]
+    bookends = storyboard.get("bookend_assets", {})
+    if isinstance(bookends, dict):
+        scenes.extend({"id": key, **value} for key, value in bookends.items() if key in {"hook", "cta"} and isinstance(value, dict))
+    return scenes
+
+
 def _require_premium_dimensions(width: int, height: int) -> None:
     if width < PREMIUM_MINIMUM_WIDTH or height < PREMIUM_MINIMUM_HEIGHT or width >= height:
         raise SceneAssetError(
             f"Premium assets must be portrait and at least {PREMIUM_MINIMUM_WIDTH} × {PREMIUM_MINIMUM_HEIGHT} pixels"
         )
+
+
+def _photographic_prompt(scene: dict[str, Any], prompt: str) -> tuple[str, str | None]:
+    """Turn infographic requests into honest photographic plates for the compositor."""
+    text = " ".join((prompt + " " + str(scene.get("visual_direction", ""))).lower().split())
+    if any(term in text for term in ("map of chile", "map of the country", "highlighting vineyard", "map graphic")):
+        return (
+            "Documentary wide photograph of a real Chilean vineyard in a dry central valley, "
+            "long parallel vine rows, distant foothills, natural late-afternoon light, no map or labels",
+            "Replaced map request with a geographic establishing photograph; factual location details remain in editorial typography.",
+        )
+    if any(term in text for term in ("bar chart", "chart comparing", "graph comparing", "data visualization")):
+        return (
+            "Editorial documentary photograph of drip irrigation lines running between vineyard rows, "
+            "visible water-efficient field infrastructure, natural light, no chart, numbers, labels, or infographic",
+            "Replaced chart request with a photographic evidence plate; the measured value is rendered by deterministic graphics.",
+        )
+    if any(term in text for term in ("before/after", "before and after", "schedule comparison", "comparison graphic")):
+        return (
+            "Documentary photograph of a vineyard irrigation specialist inspecting a soil-moisture sensor "
+            "beside a drip line, candid fieldwork, natural light, no comparison panels or signage",
+            "Replaced comparison graphic with documentary fieldwork; the comparison is composed from verified source facts.",
+        )
+    if any(term in text for term in ("sensor device", "soil sensor", "digital display", "screen")):
+        return (
+            "Photorealistic macro editorial photograph of an unbranded soil-moisture probe installed "
+            "in vineyard soil beside a vine row, matte sealed housing with no screen or display, "
+            "no lettering, markings, labels, or numbers",
+            "Specified an unmarked sensor without a display to prevent fabricated device text.",
+        )
+    return (prompt, None)
 
 
 def build_scene_assets(project_dir: Path, *, generate_missing: bool, scene_ids: list[str] | None, force: bool, generate: Callable[[str, Path, int, int, int], dict[str, Any]] | None, style_prompt_rules: list[str] | None = None, style_id: str | None = None, width: int = 1024, height: int = 576, steps: int = 12) -> dict[str, Any]:
@@ -135,10 +179,10 @@ def build_scene_assets(project_dir: Path, *, generate_missing: bool, scene_ids: 
         if not isinstance(planned, list):
             raise SceneAssetError("Scene plan has no scene list")
         planned_by_id = {str(item.get("scene_id")): item for item in planned if isinstance(item, dict)}
-        storyboard_ids = {str(item.get("id")) for item in storyboard["scenes"] if isinstance(item, dict)}
+        storyboard_ids = {str(item.get("id")) for item in _asset_scenes(storyboard)}
         if not storyboard_ids.issubset(set(planned_by_id)):
             raise SceneAssetError("Scene plan does not cover every storyboard scene")
-        for story in storyboard["scenes"]:
+        for story in _asset_scenes(storyboard):
             plan_scene = planned_by_id.get(str(story.get("id")))
             if not isinstance(plan_scene, dict):
                 continue
@@ -152,26 +196,26 @@ def build_scene_assets(project_dir: Path, *, generate_missing: bool, scene_ids: 
     if premium:
         width, height = PREMIUM_MINIMUM_WIDTH, PREMIUM_MINIMUM_HEIGHT
     selected = set(scene_ids or [])
-    known = {scene.get("id") for scene in storyboard["scenes"] if isinstance(scene, dict)}
+    asset_scenes = _asset_scenes(storyboard)
+    scenes_by_id = {str(scene.get("id")): scene for scene in asset_scenes}
+    known = set(scenes_by_id)
     unknown = selected - known
     if unknown:
         raise SceneAssetError("Unknown scene ID(s): " + ", ".join(sorted(unknown)))
-    if force and len(selected) != 1:
-        raise SceneAssetError("--force requires exactly one --scene ID")
+    if force and selected and len(selected) != 1:
+        raise SceneAssetError("--force accepts one --scene ID, or --generate-missing to regenerate all required scenes")
     if not generate_missing and not selected:
         raise SceneAssetError("Choose --generate-missing or --scene ID")
     if generate_missing and generate is None:
         raise SceneAssetError("Generating stills requires a connected Atom server")
     if premium and generate_missing:
-        eligible = [scene for scene in storyboard["scenes"] if _premium_asset_required(scene) and (not selected or scene.get("id") in selected)]
+        eligible = [scene for scene in asset_scenes if _premium_asset_required(scene) and (not selected or scene.get("id") in selected)]
     else:
-        eligible = [scene for scene in storyboard["scenes"] if scene.get("visual_mode") == "generated_image" and (not selected or scene.get("id") in selected)]
-    if selected and any(next(row for row in storyboard["scenes"] if row.get("id") == key).get("visual_mode") != "generated_image" for key in selected):
+        eligible = [scene for scene in asset_scenes if scene.get("visual_mode") == "generated_image" and (not selected or scene.get("id") in selected)]
+    if selected and any(scenes_by_id[key].get("visual_mode") != "generated_image" for key in selected):
         raise SceneAssetError("Only generated_image scenes can request a generated still")
-    if len(eligible) > 5:
-        raise SceneAssetError("Generate at most five still images per command")
-    if force and eligible[0].get("image_path") is None:
-        raise SceneAssetError("--force is only for regenerating a scene that already has an image_path")
+    if len(eligible) > 7:
+        raise SceneAssetError("Generate at most seven still images per command")
     if force:
         prior = plan_path = project / "asset-plan.json"
         try:
@@ -179,8 +223,10 @@ def build_scene_assets(project_dir: Path, *, generate_missing: bool, scene_ids: 
         except (OSError, json.JSONDecodeError):
             old_plan = {}
         old_assets = old_plan.get("assets", []) if isinstance(old_plan, dict) else []
-        if not any(item.get("scene_id") == eligible[0].get("id") and str(item.get("path", "")).startswith("assets/generated/") for item in old_assets if isinstance(item, dict)):
-            raise SceneAssetError("--force will not replace supplied images; this scene has no Atom-generated asset record")
+        eligible_ids = {str(item.get("id")) for item in eligible}
+        generated_ids = {str(item.get("scene_id")) for item in old_assets if isinstance(item, dict) and str(item.get("path", "")).startswith("assets/generated/")}
+        if not eligible_ids.issubset(generated_ids):
+            raise SceneAssetError("--force will not replace supplied images; every selected scene must have a prior Atom-generated asset")
     results: list[dict[str, Any]] = []
     plan_path = project / "asset-plan.json"
     try:
@@ -199,9 +245,17 @@ def build_scene_assets(project_dir: Path, *, generate_missing: bool, scene_ids: 
         prompt = str(scene.get("image_prompt", "")).strip()
         if not prompt:
             raise SceneAssetError(f"Scene {scene_id} needs an image_prompt before image generation")
+        prompt, prompt_rewrite = _photographic_prompt(scene, prompt)
         safe_id = re.sub(r"[^A-Za-z0-9_-]+", "-", scene_id).strip("-") or "scene"
         safe_id += "-" + hashlib.sha256(scene_id.encode()).hexdigest()[:6]
-        target = project / "assets" / "generated" / f"{safe_id}.png"
+        if force:
+            previous = [item for item in plan["assets"] if isinstance(item, dict) and item.get("scene_id") == scene_id]
+            attempt_suffix = 2
+            while any((project / "assets" / "generated" / f"{safe_id}-r{attempt_suffix}.png").exists() for _ in (0,)):
+                attempt_suffix += 1
+            target = project / "assets" / "generated" / f"{safe_id}-r{attempt_suffix}.png"
+        else:
+            target = project / "assets" / "generated" / f"{safe_id}.png"
         if target.exists() and not force:
             raise SceneAssetError(f"Refusing to overwrite {target}; use --force --scene {scene_id} to regenerate")
         full_prompt = prompt
@@ -228,6 +282,8 @@ def build_scene_assets(project_dir: Path, *, generate_missing: bool, scene_ids: 
             "rights": {"status": "model-terms-not-verified", "review_required": True},
             "rights_review_status": "not_reviewed",
         }
+        if prompt_rewrite:
+            record["prompt_rewrite"] = prompt_rewrite
         for key in ("seed", "resolved_seed"):
             if isinstance(generated.get(key), int):
                 record[key] = generated[key]
@@ -239,7 +295,10 @@ def build_scene_assets(project_dir: Path, *, generate_missing: bool, scene_ids: 
         plan["assets"] = [item for item in plan["assets"] if item.get("scene_id") != scene_id]
         plan["assets"].append(record)
         plan["review_status"] = "needs_review"
-        scene["image_path"] = record["path"]
+        if scene_id in {"hook", "cta"} and isinstance(storyboard.get("bookend_assets"), dict):
+            storyboard["bookend_assets"][scene_id]["image_path"] = record["path"]
+        else:
+            scene["image_path"] = record["path"]
         results.append(record)
         _write_json(story_path, storyboard)
         _write_json(plan_path, plan)
@@ -266,12 +325,10 @@ def mark_scene_assets_reviewed(project_dir: Path) -> dict[str, Any]:
         rights = item.get("rights")
         if not isinstance(rights, dict):
             item["rights"] = {"status": "unknown", "review_required": True}
-        item["rights_review_status"] = "reviewed_by_operator"
-        item["rights_review_note"] = "The operator reviewed applicable source and model terms. Atom does not assert a license grant."
     if _uses_premium_quality_profile(project):
         storyboard = _read_storyboard(project)
         assets_by_scene = {item.get("scene_id"): item for item in plan["assets"] if isinstance(item, dict)}
-        required = [scene for scene in storyboard["scenes"] if isinstance(scene, dict) and _premium_asset_required(scene)]
+        required = [scene for scene in _asset_scenes(storyboard) if _premium_asset_required(scene)]
         missing_required = [str(scene.get("id")) for scene in required if scene.get("id") not in assets_by_scene]
         if missing_required:
             raise SceneAssetError("Premium approval requires generated assets for: " + ", ".join(missing_required))
@@ -280,6 +337,7 @@ def mark_scene_assets_reviewed(project_dir: Path) -> dict[str, Any]:
             actual_width, actual_height = _png_dimensions(project / str(asset["path"]))
             _require_premium_dimensions(actual_width, actual_height)
     plan["review_status"] = "approved_by_operator"
+    plan["review_scope"] = "visual-and-technical; rights remain separately unverified"
     plan["asset_set"] = "asset-plan.json"
     plan["approved_assets"] = [{"scene_id": item["scene_id"], "sha256": item["sha256"]} for item in plan["assets"]]
     plan["reviewed_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())

@@ -82,13 +82,36 @@ def _make_scenes(storyboard: dict[str, Any], pattern: str, project_dir: Path) ->
             image_uris[str(item["id"])] = f"data:{mime};base64,{base64.b64encode(asset_target.read_bytes()).decode('ascii')}"
             assets.append({"path": str(asset_target.relative_to(project_dir)), "source_path": str(image_rel), "bytes": asset_target.stat().st_size, "sha256": digest})
 
+    bookend_assets = storyboard.get("bookend_assets", {})
+    if isinstance(bookend_assets, dict):
+        for scene_id in ("hook", "cta"):
+            item = bookend_assets.get(scene_id)
+            image_rel = item.get("image_path") if isinstance(item, dict) else None
+            if not image_rel:
+                continue
+            image = _safe_asset(project_dir, str(image_rel))
+            total_asset_bytes += image.stat().st_size
+            if total_asset_bytes > 32 * 1024 * 1024:
+                raise SceneError("Combined storyboard images must be 32 MB or smaller")
+            digest = _digest(image)
+            asset_target = project_dir / "assets" / f"{digest[:12]}{image.suffix.lower()}"
+            asset_target.parent.mkdir(parents=True, exist_ok=True)
+            if image.resolve() != asset_target.resolve():
+                shutil.copy2(image, asset_target)
+            mime = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp"}[image.suffix.lower()]
+            image_uris[scene_id] = f"data:{mime};base64,{base64.b64encode(asset_target.read_bytes()).decode('ascii')}"
+            assets.append({"scene_id": scene_id, "path": str(asset_target.relative_to(project_dir)), "source_path": str(image_rel), "bytes": asset_target.stat().st_size, "sha256": digest})
+
     # Use approved storyboard stills for the bookends. This keeps the opening
     # and close image-led without adding untracked generation outside the Line.
-    first_image = next(iter(image_uris.values()), None)
-    last_image = next(reversed(image_uris.values()), None) if image_uris else None
+    first_image_scene = next(iter(image_uris), None)
+    last_image_scene = next(reversed(image_uris), None) if image_uris else None
+    first_image = image_uris.get("hook") or (image_uris.get(first_image_scene) if first_image_scene else None)
+    last_image = image_uris.get("cta") or (image_uris.get(last_image_scene) if last_image_scene else None)
     scenes = [{
         "id": "hook", "kind": "hook", "duration_seconds": lead_seconds,
         "headline": storyboard["hook"], "body": "", "image": first_image,
+        "image_source_scene_id": "hook" if "hook" in image_uris else first_image_scene,
     }]
     scenes[0]["design_blocks"] = resolve_scene_blocks(scenes[0], "hook", has_image=bool(first_image))
     for index, (item, weight) in enumerate(zip(content, weights), 1):
@@ -106,6 +129,7 @@ def _make_scenes(storyboard: dict[str, Any], pattern: str, project_dir: Path) ->
     scenes.append({
         "id": "cta", "kind": "cta", "duration_seconds": cta_seconds,
         "headline": storyboard["closing_cta"], "body": "", "image": last_image,
+        "image_source_scene_id": "cta" if "cta" in image_uris else last_image_scene,
     })
     scenes[-1]["design_blocks"] = resolve_scene_blocks(scenes[-1], "cta", has_image=bool(last_image))
     return scenes, assets
@@ -212,7 +236,8 @@ def compose(storyboard: dict[str, Any], pattern: str, output_dir: Path, *, sourc
     project_fonts_dir.mkdir(parents=True, exist_ok=True)
     profile_filename = f"{style_profile['style_id']}.json"
     project_profile_path = project_profile_dir / profile_filename
-    shutil.copy2(profile_source, project_profile_path)
+    if profile_source.resolve() != project_profile_path.resolve():
+        shutil.copy2(profile_source, project_profile_path)
     for font in style_profile["fonts"].values():
         if not font.get("file"):
             continue
@@ -232,8 +257,9 @@ def compose(storyboard: dict[str, Any], pattern: str, output_dir: Path, *, sourc
         scenes[0]["layout"] = "hero-image"
         scenes[-1]["layout"] = "closing-frame"
         image_scenes = [scene for scene in scenes if scene.get("kind") == "content" and scene.get("image")]
-        if image_scenes:
+        if image_scenes and not (isinstance(bookend_assets, dict) and bookend_assets.get("hook", {}).get("image_path")):
             scenes[0]["image"] = image_scenes[0]["image"]
+        if image_scenes and not (isinstance(bookend_assets, dict) and bookend_assets.get("cta", {}).get("image_path")):
             scenes[-1]["image"] = image_scenes[-1]["image"]
     palette = style_profile["palette"]
     theme = {"background": palette.get("background", palette.get("paper")), "panel": palette.get("panel", palette.get("background", palette.get("paper"))), "foreground": palette.get("foreground", palette.get("ink")), "muted": palette.get("muted"), "accent": palette.get("accent"), "secondary": palette.get("secondary", palette.get("accent")), "highlight": palette.get("highlight", palette.get("accent"))}
@@ -256,6 +282,7 @@ def compose(storyboard: dict[str, Any], pattern: str, output_dir: Path, *, sourc
     storyboard_path = output_dir / "storyboard.json"
     if not storyboard_path.exists() or storyboard.get("_replace_storyboard"):
         clean = {key: value for key, value in storyboard.items() if not key.startswith("_")}
+        clean.setdefault("visual_style", style_profile["style_id"])
         storyboard_path.write_text(json.dumps(clean, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     manifest_path = output_dir / "manifest.json"
     previous = {}

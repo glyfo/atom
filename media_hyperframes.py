@@ -114,10 +114,10 @@ def _theme(project: dict[str, Any]) -> dict[str, str]:
     return result
 
 
-def build_hyperframes_project(bundle_dir: Path) -> Path:
+def build_hyperframes_project(bundle_dir: Path, *, quality_scope: str | None = None) -> Path:
     """Create a self-contained, root-relative HyperFrames project in the bundle."""
     bundle = bundle_dir.expanduser().resolve()
-    require_premium_quality(bundle)
+    require_premium_quality(bundle, scope=quality_scope)
     project = _read_json(bundle / "scene.json")
     storyboard = _read_json(bundle / "storyboard.json")
     asset_plan = _read_json(bundle / "asset-plan.json")
@@ -199,10 +199,13 @@ def build_hyperframes_project(bundle_dir: Path) -> Path:
 
     approved = {str(item.get("scene_id")) for item in asset_plan.get("approved_assets", []) if isinstance(item, dict) and item.get("scene_id")}
     storyboard_by_id = {str(item.get("id")): item for item in storyboard.get("scenes", []) if isinstance(item, dict) and item.get("id")}
+    bookend_assets = storyboard.get("bookend_assets", {})
+    if isinstance(bookend_assets, dict):
+        storyboard_by_id.update({str(key): value for key, value in bookend_assets.items() if key in {"hook", "cta"} and isinstance(value, dict)})
     compiled = {str(item.get("source_path")): str(item.get("path")) for item in project.get("assets", []) if isinstance(item, dict) and item.get("source_path") and item.get("path")}
     image_paths: dict[str, str] = {}
-    ordered_approved = [str(item.get("id")) for item in storyboard.get("scenes", [])
-                        if isinstance(item, dict) and str(item.get("id")) in approved]
+    ordered_ids = ["hook", *(str(item.get("id")) for item in storyboard.get("scenes", []) if isinstance(item, dict)), "cta"]
+    ordered_approved = [scene_id for scene_id in ordered_ids if scene_id in approved]
     for scene_id in ordered_approved:
         story = storyboard_by_id.get(scene_id, {})
         source = story.get("image_path")
@@ -217,8 +220,8 @@ def build_hyperframes_project(bundle_dir: Path) -> Path:
         shutil.copy2(image, assets_dir / target_name)
         image_paths[scene_id] = f"assets/{target_name}"
     if ordered_approved:
-        image_paths["hook"] = image_paths[ordered_approved[0]]
-        image_paths["cta"] = image_paths[ordered_approved[-1]]
+        image_paths.setdefault("hook", image_paths[ordered_approved[0]])
+        image_paths.setdefault("cta", image_paths[ordered_approved[-1]])
 
     theme = _theme(project)
     style = project.get("style_profile", {})
@@ -354,7 +357,7 @@ def build_hyperframes_project(bundle_dir: Path) -> Path:
     body_px = role_size("body", body_px)
     label_px = role_size("source_label", label_px)
     metric_px = max(128, role_size("metric", metric_px))
-    css_theme = ";".join(f"--{key}:{value}" for key, value in theme.items()) + f";--font-display:'{display_font}',Arial,sans-serif;--font-body:'{body_font}',Arial,sans-serif;--font-headline:'{role_font('headline', display_font)}',Arial,sans-serif;--font-support:'{role_font('supporting_line', body_font)}',Arial,sans-serif;--font-label:'{role_font('source_label', body_font)}',Arial,sans-serif;--font-metric:'{role_font('metric', 'Menlo')}',monospace;--type-title:{title_px}px;--type-hook:{hook_px}px;--type-body:{body_px}px;--type-support:{role_size('supporting_line', body_px)}px;--type-label:{label_px}px;--type-metric:{metric_px}px;--headline-line-height:{headline_role.get('line_height', 1.08)};--support-line-height:{supporting_role.get('line_height', 1.2)};--body-line-height:{body_role.get('line_height', 1.3)};--source-line-height:{source_role.get('line_height', 1.1)};--headline-weight:{headline_role.get('weight', 750)};--body-weight:{body_role.get('weight', 450)};--headline-width:{headline_width}px"
+    css_theme = ";".join(f"--{key}:{value}" for key, value in theme.items()) + f";--safe-top:{safe_top}px;--safe-right:{safe_right}px;--safe-bottom:{safe_bottom}px;--safe-left:{safe_left}px;--font-display:'{display_font}',Arial,sans-serif;--font-body:'{body_font}',Arial,sans-serif;--font-headline:'{role_font('headline', display_font)}',Arial,sans-serif;--font-support:'{role_font('supporting_line', body_font)}',Arial,sans-serif;--font-label:'{role_font('source_label', body_font)}',Arial,sans-serif;--font-metric:'{role_font('metric', 'Menlo')}',monospace;--type-title:{title_px}px;--type-hook:{hook_px}px;--type-body:{body_px}px;--type-support:{role_size('supporting_line', body_px)}px;--type-label:{label_px}px;--type-metric:{metric_px}px;--headline-line-height:{headline_role.get('line_height', 1.08)};--support-line-height:{supporting_role.get('line_height', 1.2)};--body-line-height:{body_role.get('line_height', 1.3)};--source-line-height:{source_role.get('line_height', 1.1)};--headline-weight:{headline_role.get('weight', 750)};--body-weight:{body_role.get('weight', 450)};--headline-width:{headline_width}px"
     css = f"""
 :root{{{css_theme}}}
 *{{box-sizing:border-box}}html,body{{margin:0;width:1080px;height:1920px;overflow:hidden;background:var(--background);color:var(--foreground);font-family:var(--font-body)}}

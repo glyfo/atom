@@ -50,6 +50,7 @@ from media_review import MediaReviewError, scene_review
 from newsletter_factory_stages import build_scene_components, build_scene_plan
 from newsletter_factory_reviews import consume_review_submission
 from media_package import MediaPackageError, generate_thumbnail, package_video, VARIANTS as MEDIA_VARIANTS
+from media_content import ContentAdaptError, create_deliverables, load_request
 from newsletter_storyboard import (
     DEFAULT_DURATION_SECONDS,
     StoryboardError,
@@ -58,6 +59,7 @@ from newsletter_storyboard import (
     load_storyboard,
     parse_response as parse_storyboard_response,
     source_metadata,
+    source_quote_catalog,
     validate_storyboard,
 )
 from factory_runtime.runner import LocalRunner, RunError
@@ -150,6 +152,43 @@ def atom_skill_registry() -> AtomSkillRegistry:
     register("scene-assets", scene_assets)
     register("scene-compose", scene_compose)
     register("content-extract", lambda args: extract_newsletter_content(args.newsletter, args.output, client_for(args.name)))
+    def content_adapt(args: argparse.Namespace) -> dict[str, object]:
+        generation_records: list[dict[str, object]] = []
+        generation_error: str | None = None
+        generation_succeeded = False
+        def generate(prompt: str) -> str:
+            try:
+                response = generate_text(client_for(None), prompt, max_tokens=5000, chat_template_kwargs={"enable_thinking": False})
+                text = str(response.get("output", {}).get("text", ""))
+                generation_records.append({"model": response.get("model"), "usage": response.get("usage"), "prompt": prompt, "response": text})
+                return text
+            except Exception as error:
+                generation_records.append({"prompt": prompt, "error": str(error)})
+                raise
+        trace_path = args.output_dir / "generation-trace.json"
+        try:
+            result = create_deliverables(
+                request_path=args.request, source_path=args.source, brief_path=args.content_brief,
+                treatment_path=args.treatment, output_dir=args.output_dir, generate=generate,
+            )
+            generation_succeeded = True
+            result["trace"] = str(trace_path) if generation_records else None
+            return result
+        except ContentAdaptError as error:
+            generation_error = str(error)
+            raise AtomClientError(str(error)) from error
+        except Exception as error:
+            generation_error = str(error)
+            raise
+        finally:
+            if generation_records:
+                _write_json(trace_path, {
+                    "schema": "atom.content-adaptation-trace/v1",
+                    "status": "passed" if generation_succeeded else "failed",
+                    "attempts": generation_records,
+                    "error": generation_error,
+                })
+    register("content-adapt", content_adapt)
     register("scene-plan", lambda args: build_scene_plan(args.project_dir, target_duration_seconds=args.duration))
     register("scene-components", lambda args: build_scene_components(args.project_dir))
     register("scene-preview", lambda args: render_factory_preview(args, kind="scene"))
@@ -233,6 +272,11 @@ def client_home() -> Path:
     return Path(os.environ.get("ATOM_CLIENT_HOME", Path.home() / "Library" / "Application Support" / "Atom"))
 
 
+def factory_runs_root() -> Path:
+    """Return the human-browsable root for isolated Factory Runs."""
+    return Path(os.environ.get("ATOM_RUNS_DIR", Path.home() / "agents" / "atom-run")).expanduser().resolve()
+
+
 def config_path() -> Path:
     return client_home() / "connections.json"
 
@@ -268,7 +312,7 @@ def factory_runner(
     factory_id: str = "media", line_id: str = "newsletter-to-video", *, runs_root: Optional[Path] = None,
 ) -> LocalRunner:
     root = Path(__file__).resolve().parent
-    selected_runs_root = (runs_root or client_home() / "factory-runs").expanduser().resolve()
+    selected_runs_root = (runs_root or factory_runs_root()).expanduser().resolve()
     definitions_root = factory_root().resolve()
     try:
         selected_runs_root.relative_to(definitions_root)
@@ -348,7 +392,7 @@ def factory_preflight(
         for stage in runner.binding.stages.values() for command in stage.commands
     )
     needs_images = any("scene-assets" in stage.commands for stage in runner.binding.stages.values())
-    needs_text = any(command in {"content-extract", "scene-compose"} for stage in runner.binding.stages.values() for command in stage.commands)
+    needs_text = any(command in {"content-extract", "scene-compose", "content-adapt"} for stage in runner.binding.stages.values() for command in stage.commands)
     render_binding = runner.binding.stages.get("video.render")
     render_provider = next((item.split("=", 1)[1] for item in (render_binding.arguments if render_binding else ()) if item.startswith("--provider=")), "local.cpu")
     required_render_providers = {
@@ -382,7 +426,7 @@ def factory_preflight(
     for name in commands:
         if name == "profile-resolve":
             skills[name] = True
-        elif name in {"scene-compose", "content-extract"}:
+        elif name in {"scene-compose", "content-extract", "content-adapt"}:
             skills[name] = remote_text_ready
         elif name == "scene-assets":
             skills[name] = "scene-assets" in (runner.skill_registry.names if runner.skill_registry else ()) and remote_capabilities.get("image") == "ready"
@@ -404,7 +448,7 @@ def factory_preflight(
     return {
         "result": result,
         "factory_root": str(factory_root()),
-        "runs_root": str(client_home() / "factory-runs"),
+        "runs_root": str(runner.store.root),
         "factory": runner.line.factory,
         "line": {"id": runner.line.id, "version": runner.line.version},
         "skills": skills,
@@ -1202,36 +1246,163 @@ def extract_newsletter_content(newsletter: Path, output: Path, client: AtomClien
     prompt = (
         "Extract a source-grounded content brief from this newsletter. Return only JSON with keys "
         "topic, key_points, claims, metrics, entities. claims must be objects with id, text, evidence_excerpt. "
-        "metrics must be objects with id, value, label, evidence_excerpt. Every evidence_excerpt must be an exact "
-        "verbatim substring of the source. Do not add facts or infer numbers. Use [] when a category is absent.\n\n"
+        "metrics must contain only explicit numeric measurements stated in the source; each metric must have a "
+        "non-empty id, value, label, and evidence_excerpt. Never emit a metric with a blank or null value. "
+        "Every evidence_excerpt must be an exact verbatim substring of the source. Do not add facts or infer "
+        "numbers. Use [] when a category is absent.\n\n"
         "NEWSLETTER:\n" + source
     )
-    response = generate_text(client, prompt, DEFAULT_MODEL, max_tokens=1800, chat_template_kwargs={"enable_thinking": False})
-    raw = str(response["output"]["text"]).strip()
-    if raw.startswith("```"):
-        raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw, flags=re.I)
-    try:
-        extracted = json.loads(raw)
-    except json.JSONDecodeError as error:
-        raise AtomClientError("Content extraction returned invalid JSON") from error
-    if not isinstance(extracted, dict):
-        raise AtomClientError("Content extraction must return a JSON object")
-    claims = extracted.get("claims")
-    metrics = extracted.get("metrics")
-    key_points = extracted.get("key_points")
-    entities = extracted.get("entities")
-    if not all(isinstance(value, list) for value in (claims, metrics, key_points, entities)):
-        raise AtomClientError("Content brief must contain claims, metrics, key_points, and entities arrays")
-    for collection_name, collection in (("claims", claims), ("metrics", metrics)):
-        for item in collection:
+    trace_path = output.parent / "content-extract-trace.json"
+    trace: dict[str, Any] = {
+        "schema": "atom.content-extraction-trace/v1",
+        "source": {"file": source_path.name, "sha256": hashlib.sha256(source.encode("utf-8")).hexdigest()},
+        "attempts": [],
+    }
+
+    def parse_and_validate(raw_text: str) -> tuple[dict[str, Any], list[Any], list[Any], list[Any], list[Any], list[dict[str, str]]]:
+        normalized = raw_text.strip()
+        if normalized.startswith("```"):
+            normalized = re.sub(r"^```(?:json)?\s*|\s*```$", "", normalized, flags=re.I)
+        try:
+            extracted_value = json.loads(normalized)
+        except json.JSONDecodeError:
+            # Local models sometimes wrap the JSON in a reasoning delimiter or
+            # append comments. Recover one JSON object without accepting text
+            # outside it as part of the content brief.
+            start = normalized.find("{")
+            candidate = normalized[start:] if start >= 0 else normalized
+            uncommented: list[str] = []
+            in_string = False
+            escaped = False
+            index = 0
+            while index < len(candidate):
+                char = candidate[index]
+                if in_string:
+                    uncommented.append(char)
+                    if escaped:
+                        escaped = False
+                    elif char == "\\":
+                        escaped = True
+                    elif char == '"':
+                        in_string = False
+                    index += 1
+                    continue
+                if char == '"':
+                    in_string = True
+                    uncommented.append(char)
+                    index += 1
+                    continue
+                if candidate.startswith("//", index):
+                    newline = candidate.find("\n", index)
+                    index = len(candidate) if newline < 0 else newline
+                    continue
+                uncommented.append(char)
+                index += 1
+            candidate = "".join(uncommented)
+            candidate = re.sub(r",\s*([}\]])", r"\1", candidate)
+            decoder = json.JSONDecoder()
+            extracted_value = None
+            for match in re.finditer(r"\{", candidate):
+                try:
+                    extracted_value, _ = decoder.raw_decode(candidate, match.start())
+                    break
+                except json.JSONDecodeError:
+                    continue
+            if extracted_value is None:
+                raise AtomClientError("Content extraction returned invalid JSON")
+        if not isinstance(extracted_value, dict):
+            raise AtomClientError("Content extraction must return a JSON object")
+        claim_values = extracted_value.get("claims")
+        metric_values = extracted_value.get("metrics")
+        point_values = extracted_value.get("key_points")
+        entity_values = extracted_value.get("entities")
+        if not all(isinstance(value, list) for value in (claim_values, metric_values, point_values, entity_values)):
+            raise AtomClientError("Content brief must contain claims, metrics, key_points, and entities arrays")
+        for item in claim_values:
+            collection_name = "claims"
             if not isinstance(item, dict) or not isinstance(item.get("evidence_excerpt"), str) or not item["evidence_excerpt"].strip() or item["evidence_excerpt"] not in source:
                 raise AtomClientError(f"{collection_name} contains an excerpt that does not exactly match the newsletter")
-            required_text = "text" if collection_name == "claims" else "value"
-            if not isinstance(item.get(required_text), (str, int, float)) or not str(item[required_text]).strip():
-                raise AtomClientError(f"{collection_name} contains an empty {required_text}")
-    identifiers = [str(item.get("id")) for collection in (claims, metrics) for item in collection if isinstance(item, dict)]
-    if any(identifier in {"", "None"} for identifier in identifiers) or len(identifiers) != len(set(identifiers)):
-        raise AtomClientError("Content brief claim and metric IDs must be present and unique")
+            if not isinstance(item.get("text"), (str, int, float)) or not str(item["text"]).strip():
+                raise AtomClientError("claims contains an empty text")
+        # A no-change result such as “no reduction in yield” is a claim, not a
+        # numeric metric. Keep only complete measurements whose numeric value
+        # is explicitly present in their exact source excerpt; retain every
+        # rejected candidate in the trace for audit.
+        clean_metrics: list[dict[str, Any]] = []
+        dropped_metrics: list[dict[str, str]] = []
+        for metric_index, item in enumerate(metric_values, 1):
+            reason = ""
+            if not isinstance(item, dict):
+                reason = "metric is not an object"
+            elif not isinstance(item.get("evidence_excerpt"), str) or not item["evidence_excerpt"].strip() or item["evidence_excerpt"] not in source:
+                reason = "evidence excerpt does not exactly match the newsletter"
+            elif not isinstance(item.get("value"), (str, int, float)) or not str(item["value"]).strip():
+                reason = "metric value is empty or non-numeric"
+            elif not isinstance(item.get("label"), str) or not item["label"].strip():
+                reason = "metric label is empty"
+            else:
+                value_numbers = re.findall(r"(?<![\w.])\d+(?:[.,]\d+)?", str(item["value"]))
+                source_numbers = re.findall(r"(?<![\w.])\d+(?:[.,]\d+)?", item["evidence_excerpt"])
+                if not value_numbers or not any(number.replace(",", ".") in {n.replace(",", ".") for n in source_numbers} for number in value_numbers):
+                    reason = "metric value is not stated in its source excerpt"
+                elif not isinstance(item.get("id"), str) or not item["id"].strip():
+                    reason = "metric id is empty"
+            if reason:
+                dropped_metrics.append({"index": str(metric_index), "reason": reason})
+            else:
+                clean_metrics.append(item)
+        metric_values = clean_metrics
+        for collection_name, collection in (("claims", claim_values), ("metrics", metric_values)):
+            for item in collection:
+                if not isinstance(item, dict) or not isinstance(item.get("evidence_excerpt"), str) or not item["evidence_excerpt"].strip() or item["evidence_excerpt"] not in source:
+                    raise AtomClientError(f"{collection_name} contains an excerpt that does not exactly match the newsletter")
+                required_text = "text" if collection_name == "claims" else "value"
+                if not isinstance(item.get(required_text), (str, int, float)) or not str(item[required_text]).strip():
+                    raise AtomClientError(f"{collection_name} contains an empty {required_text}")
+        identifiers = [str(item.get("id")) for collection in (claim_values, metric_values) for item in collection if isinstance(item, dict)]
+        if any(identifier in {"", "None"} for identifier in identifiers) or len(identifiers) != len(set(identifiers)):
+            raise AtomClientError("Content brief claim and metric IDs must be present and unique")
+        return extracted_value, claim_values, metric_values, point_values, entity_values, dropped_metrics
+
+    extracted: dict[str, Any] | None = None
+    claims: list[Any] = []
+    metrics: list[Any] = []
+    key_points: list[Any] = []
+    entities: list[Any] = []
+    dropped_metrics: list[dict[str, str]] = []
+    current_prompt = prompt
+    for attempt_number in range(1, 3):
+        response = generate_text(client, current_prompt, DEFAULT_MODEL, max_tokens=1800, chat_template_kwargs={"enable_thinking": False})
+        raw = str(response.get("output", {}).get("text", "")).strip()
+        record: dict[str, Any] = {
+            "attempt": attempt_number,
+            "model": response.get("model"),
+            "usage": response.get("usage"),
+            "prompt": current_prompt,
+            "response": raw,
+        }
+        try:
+            extracted, claims, metrics, key_points, entities, dropped_metrics = parse_and_validate(raw)
+        except AtomClientError as error:
+            record["validation_error"] = str(error)
+            trace["attempts"].append(record)
+            _write_json(trace_path, trace)
+            if attempt_number == 2:
+                raise AtomClientError(f"{error}; prompt/response trace: {trace_path}") from error
+            current_prompt = (
+                prompt + "\n\nCORRECTION: Your previous response failed validation: " + str(error) +
+                ". Return corrected JSON. Do not include incomplete metric objects; use an empty metrics array "
+                "unless every numeric metric has a non-empty value and exact source evidence.\n\nPREVIOUS RESPONSE:\n" + raw
+            )
+            continue
+        trace["attempts"].append(record)
+        if dropped_metrics:
+            trace["normalizations"] = {"discarded_incomplete_metrics": dropped_metrics}
+        trace["status"] = "passed"
+        _write_json(trace_path, trace)
+        break
+    if extracted is None:
+        raise AtomClientError(f"Content extraction failed; prompt/response trace: {trace_path}")
     brief = {
         "schema": "atom.content-brief/v1", "topic": str(extracted.get("topic", "")).strip(),
         # Keep narrative points grounded in claims with exact source evidence;
@@ -1240,12 +1411,13 @@ def extract_newsletter_content(newsletter: Path, output: Path, client: AtomClien
         "claims": claims, "metrics": metrics, "entities": entities,
         "source_sha256": hashlib.sha256(source.encode("utf-8")).hexdigest(),
         "sources": [{"path": source_path.name, "sha256": hashlib.sha256(source.encode("utf-8")).hexdigest()}],
-        "extraction": {"model": response.get("model"), "usage": response.get("usage")},
+        "extraction": {"model": response.get("model"), "usage": response.get("usage"), "trace": trace_path.name,
+                       "discarded_incomplete_metrics": dropped_metrics},
     }
     if not brief["topic"] or not brief["key_points"]:
         raise AtomClientError("Content brief requires a topic and at least one source-backed claim")
     _write_json(output, brief)
-    return {"status": "succeeded", "skill": "content-extract", "output": str(output), "claims": len(claims), "metrics": len(metrics), "source_sha256": brief["source_sha256"]}
+    return {"status": "succeeded", "skill": "content-extract", "output": str(output), "trace": str(trace_path), "claims": len(claims), "metrics": len(metrics), "source_sha256": brief["source_sha256"]}
 
 
 def _write_factory_timeline_artifacts(project: Path) -> None:
@@ -1349,6 +1521,20 @@ def compose_newsletter_project(args: argparse.Namespace, client: Optional[AtomCl
                 raise AtomClientError("The director stage requires the preceding source extraction Artifact")
             context = "\n\nVERIFIED CONTENT BRIEF (use only these claims and metrics):\n" + json.dumps(verified_brief, ensure_ascii=False)
             prompt += context
+        source_aliases: dict[str, str] = {}
+        if getattr(args, "factory_stage", None) == "video.blueprint.design" and isinstance(verified_brief, dict):
+            excerpt_catalog = source_quote_catalog(source_text)
+            for collection_name, prefix, evidence_key in (("claims", "C", "evidence_excerpt"), ("metrics", "M", "evidence_excerpt")):
+                items = verified_brief.get(collection_name, [])
+                if not isinstance(items, list):
+                    continue
+                for alias_index, item in enumerate(items, 1):
+                    if not isinstance(item, dict):
+                        continue
+                    evidence = str(item.get(evidence_key, "")).strip()
+                    matches = [entry for entry in excerpt_catalog if evidence and (evidence in entry["text"] or entry["text"] in evidence)]
+                    if matches:
+                        source_aliases[f"{prefix}{alias_index}"] = min(matches, key=lambda entry: len(entry["text"]))["id"]
         attempts = []
         total_elapsed_ms = 0
         current_prompt = prompt
@@ -1362,11 +1548,11 @@ def compose_newsletter_project(args: argparse.Namespace, client: Optional[AtomCl
             total_elapsed_ms += elapsed_ms
             raw_response = response["output"]["text"]
             try:
-                storyboard = validate_storyboard(parse_storyboard_response(raw_response), source_text, args.duration, args.source_url, storyboard_style, screen_text_policy)
+                storyboard = validate_storyboard(parse_storyboard_response(raw_response), source_text, args.duration, args.source_url, storyboard_style, screen_text_policy, source_aliases)
                 validation_error = None
             except StoryboardError as error:
                 validation_error = error
-            attempts.append({"attempt": attempt_index + 1, "prompt": current_prompt, "raw_response": raw_response, "elapsed_ms": elapsed_ms, "usage": response.get("usage"), "validation_error": str(validation_error) if validation_error else None})
+            attempts.append({"attempt": attempt_index + 1, "raw_response": raw_response, "elapsed_ms": elapsed_ms, "usage": response.get("usage"), "validation_error": str(validation_error) if validation_error else None, "normalizations": storyboard.get("quality_notes", {}).get("normalizations", []) if storyboard and validation_error is None else []})
             if validation_error is None:
                 break
             if attempt_index == 0:
@@ -1376,7 +1562,11 @@ def compose_newsletter_project(args: argparse.Namespace, client: Optional[AtomCl
         if validation_error is not None or storyboard is None or response is None:
             draft_path = output_dir / "draft.json"
             _write_json(draft_path, {"schema": "atom.newsletter-draft/v1", "status": "needs_review", "prompt": prompt, "generation_attempts": attempts, "raw_response": attempts[-1]["raw_response"], "error": str(validation_error), "source": source_metadata(source_text, source_path, args.source_url)})
-            raise AtomClientError(f"Atom drafted a storyboard that needs editing: {validation_error}. Raw response and repair attempt: {draft_path}") from validation_error
+            rejected = "; ".join(
+                f"attempt {item['attempt']} rejected: {item['validation_error']}"
+                for item in attempts if item.get("validation_error")
+            )
+            raise AtomClientError(f"Storyboard validation did not pass. {rejected}. Full prompts and responses: {draft_path}") from validation_error
         _write_json(output_dir / "storyboard.json", storyboard)
         source_copy = output_dir / "source.md"
         source_copy.write_text(source_text, encoding="utf-8")
@@ -1388,7 +1578,15 @@ def compose_newsletter_project(args: argparse.Namespace, client: Optional[AtomCl
         }
         draft_path = output_dir / "draft.json"
         _write_json(draft_path, draft)
-        generation = {"model": response["model"], "elapsed_ms": total_elapsed_ms, "usage": response.get("usage"), "draft_path": "draft.json", "draft_sha256": hashlib.sha256(draft_path.read_bytes()).hexdigest()}
+        validation_attempts = [{
+            "attempt": item["attempt"],
+            "status": "rejected" if item.get("validation_error") else "passed",
+            "validation_error": item.get("validation_error"),
+            "elapsed_ms": item.get("elapsed_ms"),
+            "usage": item.get("usage"),
+            "normalizations": item.get("normalizations", []),
+        } for item in attempts]
+        generation = {"model": response["model"], "elapsed_ms": total_elapsed_ms, "usage": response.get("usage"), "draft_path": "draft.json", "draft_sha256": hashlib.sha256(draft_path.read_bytes()).hexdigest(), "validation_attempts": validation_attempts}
     else:
         storyboard_path = args.storyboard.expanduser().resolve()
         source_path = args.source.expanduser().resolve() if args.source else output_dir / "source.md"
@@ -1417,6 +1615,30 @@ def compose_newsletter_project(args: argparse.Namespace, client: Optional[AtomCl
             storyboard = load_storyboard(storyboard_path, source_text, args.source_url, storyboard_style)
         except StoryboardError as error:
             raise AtomClientError(str(error)) from error
+        scene_plan_path = getattr(args, "scene_plan", None)
+        if scene_plan_path is not None:
+            try:
+                scene_plan = _read_json_if_present(scene_plan_path)
+            except (OSError, json.JSONDecodeError) as error:
+                raise AtomClientError(f"Cannot read the approved Scene Plan: {scene_plan_path}") from error
+            planned_scenes = scene_plan.get("scenes", []) if isinstance(scene_plan, dict) else []
+            if not isinstance(planned_scenes, list) or not planned_scenes:
+                raise AtomClientError("Scene Plan has no scene layout decisions")
+            planned_by_id = {
+                str(item.get("scene_id")): item
+                for item in planned_scenes
+                if isinstance(item, dict) and item.get("scene_id")
+            }
+            timeline_by_id = {"hook": "hook", "cta": "cta"}
+            for scene in storyboard.get("scenes", []):
+                if isinstance(scene, dict):
+                    timeline_by_id[str(scene.get("id"))] = str(scene.get("id"))
+            for scene_id, item in planned_by_id.items():
+                if scene_id not in timeline_by_id:
+                    continue
+                layout = item.get("layout")
+                if isinstance(layout, str) and layout and scene_id not in {"hook", "cta"}:
+                    next(scene for scene in storyboard["scenes"] if str(scene.get("id")) == scene_id)["layout"] = layout
         asset_plan_path = output_dir / "asset-plan.json"
         if asset_plan_path.is_file():
             try:
@@ -1438,6 +1660,7 @@ def compose_newsletter_project(args: argparse.Namespace, client: Optional[AtomCl
     initial_factory_stage = factory_stage == "content.extract" or (factory_stage is None and args.newsletter is not None)
     _write_factory_story_artifacts(output_dir, storyboard, source_text, selected_style, initial=initial_factory_stage)
     result["draft"] = str(output_dir / "draft.json") if (output_dir / "draft.json").is_file() else None
+    result["validation_attempts"] = generation.get("validation_attempts", []) if isinstance(generation, dict) else []
     return result
 
 
@@ -1447,8 +1670,8 @@ def render_scene_project(args: argparse.Namespace) -> dict[str, Any]:
     try:
         provider = getattr(args, "provider", "local.cpu")
         if provider.startswith("remote."):
-            project = build_hyperframes_project(args.input_dir)
-            return remote_hyperframes_render(project, args.output, provider, name=getattr(args, "name", None), fps=30, quality=getattr(args, "quality", "high"))
+            project = build_hyperframes_project(args.input_dir, quality_scope=getattr(args, "quality_scope", None))
+            return remote_hyperframes_render(project, args.output, provider, name=getattr(args, "name", None), fps=getattr(args, "fps", 30), quality=getattr(args, "quality", "high"))
         return render_scene(args.input_dir, args.output, args.preset, progress=progress)
     except (RenderError, HyperFramesRenderError) as error:
         raise AtomClientError(str(error)) from error
@@ -1466,11 +1689,12 @@ def render_factory_preview(args: argparse.Namespace, *, kind: str) -> dict[str, 
     preview_video = work / f"{kind}-preview.mp4"
     result = render_scene_project(argparse.Namespace(
         input_dir=project, output=preview_video, provider=provider, preset="linkedin",
-        quality="low", name=getattr(args, "name", None),
+        quality="draft", name=getattr(args, "name", None), fps=2,
+        quality_scope=f"{kind}-preview",
     ))
     review_dir = output_dir / "frames"
     try:
-        review = scene_review(project, output_dir=review_dir, video_path=preview_video)
+        review = scene_review(project, output_dir=review_dir, video_path=preview_video, quality_scope=f"{kind}-preview")
         if review.get("result") != "passed":
             raise AtomClientError(f"{kind.title()} preview failed deterministic scene checks")
         shutil.copy2(review_dir / "contact-sheet.png", output_dir / "contact-sheet.png")
@@ -2453,11 +2677,12 @@ def main(argv: Optional[list[str]] = None) -> int:
     factory_run.add_argument("--brand-profile", type=Path)
     factory_run.add_argument("--composition", help="Composition catalog ID or profile JSON path")
     factory_run.add_argument("--format", dest="format_id", help="Format catalog ID or profile JSON path")
+    factory_run.add_argument("--deliverables", type=Path, help="JSON request for additional social copy, blog, or email outputs in this Run")
     factory_run.add_argument("--quality", help="Quality catalog ID or profile JSON path")
     factory_run.add_argument("--profile", choices=tuple(available_profiles()), help="Deprecated alias for the old combined visual presets")
     factory_run.add_argument("--brand-source", type=Path)
     factory_run.add_argument("--brand-brief", type=Path)
-    factory_run.add_argument("--output-dir", type=Path, help="Media: isolated Run root with one subfolder per Run. Brand: candidate output directory.")
+    factory_run.add_argument("--output-dir", type=Path, help="Media: atom-run root for <line>/<run-uuid>. Brand: candidate output directory.")
     approve_brand = factory_sub.add_parser("approve-brand-profile", help="Approve and store a reviewed Brand Profile candidate")
     approve_brand.add_argument("candidate", type=Path)
     factory_run.add_argument("--voice", type=Path, help="Optional supplied narration WAV, MP3, or M4A")
@@ -2474,9 +2699,30 @@ def main(argv: Optional[list[str]] = None) -> int:
     ):
         item = factory_sub.add_parser(command, help=help_text)
         item.add_argument("run_id")
-        item.add_argument("--output-dir", type=Path, help="Run output root used with the original `factory run --output-dir`")
+        item.add_argument("--output-dir", type=Path, help="atom-run root used by `factory run` (defaults to ~/agents/atom-run)")
         if command.startswith("submit-"):
             item.add_argument("--input", required=True, type=Path, help="Edited review-template.json")
+    retry_stage = factory_sub.add_parser("retry-stage", help="Retry one Stage in the same Run and retain prior attempts")
+    retry_stage.add_argument("run_id")
+    retry_stage.add_argument("stage_id")
+    retry_stage.add_argument("--reason", required=True, help="What failed review or validation and must be corrected")
+    retry_stage.add_argument("--output-dir", type=Path, help="atom-run root used by `factory run` (defaults to ~/agents/atom-run)")
+    annotate_stage = factory_sub.add_parser("annotate-stage", help="Record criterion-level evaluation for a Stage attempt")
+    annotate_stage.add_argument("run_id")
+    annotate_stage.add_argument("stage_id")
+    annotate_stage.add_argument("--criterion", required=True, help="Acceptance criterion id declared by the Stage")
+    annotate_stage.add_argument("--result", required=True, choices=("passed", "failed", "needs_review"))
+    annotate_stage.add_argument("--source", required=True, choices=("deterministic", "semantic", "human"))
+    annotate_stage.add_argument("--actor", required=True, help="Evaluator or reviewer identifier")
+    annotate_stage.add_argument("--comment", default="", help="Evidence-based explanation of the result")
+    annotate_stage.add_argument("--attempt", type=int, help="Stage attempt number; defaults to latest")
+    annotate_stage.add_argument("--evidence", type=Path, help="Optional file copied into the Stage's evidence folder")
+    annotate_stage.add_argument("--output-dir", type=Path, help="atom-run root used by the original Run")
+    export_case = factory_sub.add_parser("export-case", help="Export a Stage attempt and its inputs as a regression case")
+    export_case.add_argument("run_id")
+    export_case.add_argument("stage_id")
+    export_case.add_argument("--output-dir", required=True, type=Path, help="New or empty folder for the portable case")
+    export_case.add_argument("--root", type=Path, help="atom-run root used by the original Run")
     skill_prompt = skills_sub.add_parser("prompt-to-image", help="Generate an image on the Windows GPU node")
     skill_prompt.add_argument("--prompt", required=True)
     skill_prompt.add_argument("--output", type=Path, default=Path("atom-image.png"))
@@ -2500,6 +2746,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     compose_input = compose.add_mutually_exclusive_group(required=True)
     compose_input.add_argument("--newsletter", type=Path, help="Newsletter source in Markdown or plain text")
     compose_input.add_argument("--storyboard", type=Path, help="Edit and recompose an existing project storyboard")
+    compose.add_argument("--scene-plan", type=Path, help="Apply the Factory Director's per-scene layout decisions")
     compose.add_argument("--source", type=Path, help="Newsletter source for a storyboard outside its project folder")
     compose.add_argument("--source-url")
     compose.add_argument("--duration", type=int, default=DEFAULT_DURATION_SECONDS, help="Target video length from 30 to 60 seconds")
@@ -2514,6 +2761,12 @@ def main(argv: Optional[list[str]] = None) -> int:
     content_extract.add_argument("--newsletter", required=True, type=Path)
     content_extract.add_argument("--output", required=True, type=Path)
     content_extract.add_argument("--name")
+    content_adapt = skills_sub.add_parser("content-adapt", help=argparse.SUPPRESS)
+    content_adapt.add_argument("--request", type=Path)
+    content_adapt.add_argument("--source", required=True, type=Path)
+    content_adapt.add_argument("--content-brief", required=True, type=Path)
+    content_adapt.add_argument("--treatment", required=True, type=Path)
+    content_adapt.add_argument("--output-dir", required=True, type=Path)
     scene_plan = skills_sub.add_parser("scene-plan", help=argparse.SUPPRESS)
     scene_plan.add_argument("--project-dir", required=True, type=Path)
     scene_plan.add_argument("--duration", type=int, required=True)
@@ -2750,11 +3003,18 @@ def main(argv: Optional[list[str]] = None) -> int:
                     ]
                 }
             elif args.factory_command == "profiles":
-                def catalog(directory: Path) -> list[dict[str, str]]:
+                def catalog(directory: Path) -> list[dict[str, Any]]:
                     values = []
                     for path in sorted(directory.glob("*.json")):
                         payload = json.loads(path.read_text(encoding="utf-8"))
-                        values.append({"id": str(payload.get("id", path.stem)), "version": str(payload.get("version", "")), "description": str(payload.get("description", ""))})
+                        item = {"id": str(payload.get("id", path.stem)), "version": str(payload.get("version", "")), "description": str(payload.get("description", ""))}
+                        channel = payload.get("channel")
+                        if isinstance(channel, dict):
+                            item["channel"] = str(channel.get("id", ""))
+                            item["placement"] = str(channel.get("placement", ""))
+                        if isinstance(payload.get("target_duration_seconds"), int):
+                            item["target_duration_seconds"] = payload["target_duration_seconds"]
+                        values.append(item)
                     return values
                 output = {
                     "compositions": catalog(COMPOSITION_DIR),
@@ -2780,6 +3040,13 @@ def main(argv: Optional[list[str]] = None) -> int:
             elif args.factory_command == "run":
                 if args.factory != "media" or args.line not in {"newsletter-to-video", "newsletter-to-storyboard"}:
                     raise AtomClientError(f"No local runner is configured for {args.factory}/{args.line}")
+                if args.deliverables is not None and args.line != "newsletter-to-video":
+                    raise AtomClientError("--deliverables is supported by media/newsletter-to-video")
+                if args.deliverables is not None:
+                    try:
+                        load_request(args.deliverables)
+                    except ContentAdaptError as error:
+                        raise AtomClientError(str(error)) from error
                 if args.newsletter is None or args.brand_profile is None:
                     raise AtomClientError("Media Factory needs --newsletter FILE and --brand-profile FILE")
                 if args.profile and any((args.composition, args.format_id, args.quality)):
@@ -2827,13 +3094,16 @@ def main(argv: Optional[list[str]] = None) -> int:
                     inputs["voice-audio"] = args.voice
                 if args.music is not None:
                     inputs["music-audio"] = args.music
+                if args.deliverables is not None:
+                    inputs["deliverable-request"] = args.deliverables
                 if args.storyboard_seed is not None:
                     inputs["storyboard-seed"] = args.storyboard_seed
                 runner = factory_runner(args.factory, args.line, runs_root=args.output_dir)
                 run = runner.start(inputs=inputs)
                 output = runner.status(run.id)
             else:
-                runner = factory_runner(runs_root=args.output_dir)
+                runner_root = args.root if args.factory_command == "export-case" else args.output_dir
+                runner = factory_runner(runs_root=runner_root)
                 if args.factory_command == "status":
                     output = runner.status(args.run_id)
                 elif args.factory_command == "approve-treatment":
@@ -2854,6 +3124,17 @@ def main(argv: Optional[list[str]] = None) -> int:
                 elif args.factory_command == "submit-sequence-review":
                     run = runner.submit_sequence_review(args.run_id, args.input)
                     output = runner.status(run.id)
+                elif args.factory_command == "retry-stage":
+                    run = runner.retry_stage(args.run_id, args.stage_id, args.reason)
+                    output = runner.status(run.id)
+                elif args.factory_command == "annotate-stage":
+                    output = runner.annotate_stage(
+                        args.run_id, args.stage_id, criterion_id=args.criterion, result=args.result,
+                        source=args.source, actor=args.actor, comment=args.comment,
+                        attempt_number=args.attempt, evidence_path=args.evidence,
+                    )
+                elif args.factory_command == "export-case":
+                    output = runner.export_regression_case(args.run_id, args.stage_id, args.output_dir)
                 else:
                     run = runner.resume(args.run_id)
                     output = runner.status(run.id)
@@ -2931,6 +3212,12 @@ def main(argv: Optional[list[str]] = None) -> int:
         elif args.command == "skill" and args.skill_command == "scene-compose":
             print("Newsletter scene project created.")
             print(f"Style: {output['style']} · {output['scenes']} scenes · {output['duration_seconds']} s")
+            for attempt in output.get("validation_attempts", []):
+                state = "passed" if attempt.get("status") == "passed" else "rejected"
+                detail = f": {attempt['validation_error']}" if attempt.get("validation_error") else ""
+                print(f"Storyboard model attempt {attempt['attempt']}: {state}{detail}")
+                for normalization in attempt.get("normalizations", []):
+                    print(f"Storyboard evidence normalization: {json.dumps(normalization, ensure_ascii=False, sort_keys=True)}")
             print(f"Review: {output['storyboard']}")
             print(f"Project: {output['project_dir']}")
             print(f"Apply storyboard edits: atom skill scene-compose --storyboard {output['storyboard']} --output-dir {output['project_dir']}")

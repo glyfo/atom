@@ -70,6 +70,27 @@ class BrandFactoryTests(unittest.TestCase):
             self.assertEqual(9, style["screen_text"]["max_words"])
             self.assertEqual("operator-supplied", json.loads(candidate.read_text(encoding="utf-8"))["field_evidence"]["palette"]["method"])
 
+    def test_vertical_channel_profiles_resolve_with_their_own_constraints(self) -> None:
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = root / "source"
+            source.mkdir()
+            brief = source / "brand-brief.json"
+            brief.write_text(json.dumps({
+                "brand": {"id": "sample", "name": "Sample", "version": "1.0.0"},
+                "palette": {"background": "#10131E", "foreground": "#F7F0E4", "accent": "#FF7757"},
+                "typography": {"sans": "Arial"}, "voice": {"tone": "clear"},
+            }) + "\n", encoding="utf-8")
+            approved = approve_candidate(create_candidate(source, brief, root / "candidate"), root / "profiles")
+            expected = {"linkedin-vertical": ("linkedin", 35), "youtube-shorts": ("youtube", 45), "instagram-reels": ("instagram", 45)}
+            for profile_id, (channel, duration) in expected.items():
+                resolved, style = resolve_media_profile(
+                    approved, "editorial", profile_id, "premium", root / "runs" / profile_id,
+                )
+                self.assertEqual(channel, resolved["format"]["channel"]["id"])
+                self.assertEqual(duration, resolved["format"]["target_duration_seconds"])
+                self.assertEqual((1080, 1920, 30), (style["canvas"]["width"], style["canvas"]["height"], style["canvas"]["fps"]))
+
     def test_licensed_font_asset_and_sidecar_are_carried_into_run_profile(self) -> None:
         with TemporaryDirectory() as temporary:
             root = Path(temporary)

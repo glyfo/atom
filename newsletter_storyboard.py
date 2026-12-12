@@ -64,9 +64,10 @@ def build_prompt(source: str, duration_seconds: int, audience: str, tone: str, s
         '"visual_mode":"generated_image|supplied_image|data_graphic|diagram|typography",'
         '"visual_direction":"...","image_prompt":"... or empty",'
         '"diagram_steps":["exact source phrase","exact source phrase"],'
-        '"source_quotes":["exact excerpt from newsletter"]}]}. '
-        f"Use {MIN_SCENES} to {MAX_SCENES} scenes. Every scene with factual content must include one or more exact "
-        "source_quotes copied verbatim from the newsletter in EVERY scene, including hooks and opening context. "
+        '"source_quote_ids":["Q001"]}]}. '
+        f"Use {MIN_SCENES} to {MAX_SCENES} scenes. Every scene with factual content must include one or more "
+        "source_quote_ids selected from the exact excerpt catalog below in EVERY scene, including hooks and opening context. "
+        "Never write or paraphrase evidence yourself. Copy only Q-number catalog IDs, never claim IDs such as C1 or metric IDs such as M1. The application resolves each ID to the exact source excerpt. "
         f"Keep every scene's factual narration and on_screen_text supported by its source_quotes. Do not upgrade or round a result. "
         f"On-screen text is a short visual headline, not narration: at most {max_chars} characters and {max_words} words per scene. "
         "Put details and supporting clauses in narration, never shrink type or copy a paragraph onto the frame. "
@@ -75,7 +76,9 @@ def build_prompt(source: str, duration_seconds: int, audience: str, tone: str, s
         "The visual_mode field is distinct from any layout field. Never put layout names such as hero-image, split-editorial, process-flow, evidence-card, or closing-frame in visual_mode. "
         "Write a text-free image_prompt only for generated_image scenes, specifying one subject, framing, lighting, and negative space. Keep all text, data, and logos out of image prompts. Include concise visual_direction for every scene. For data_graphic, include one metric with value copied exactly from a source excerpt. For diagram, provide 2–5 concise diagram_steps copied verbatim from the newsletter. "
         f"Target duration: {duration_seconds} seconds. Audience: {audience}. Tone: {tone}. {premium_instruction}{editorial_instruction}"
-        f"Source URL: {source_url or 'not provided'}.\nNewsletter source as a JSON string: {json.dumps(source, ensure_ascii=False)}"
+        f"Source URL: {source_url or 'not provided'}.\n"
+        f"EXACT SOURCE EXCERPT CATALOG (select IDs, do not edit excerpt text): {json.dumps(source_quote_catalog(source), ensure_ascii=False)}\n"
+        f"Newsletter source as a JSON string: {json.dumps(source, ensure_ascii=False)}"
     )
 
 
@@ -100,17 +103,35 @@ def build_repair_prompt(source: str, duration_seconds: int, audience: str, tone:
         "Repair the storyboard JSON below. Treat the newsletter as the only source of truth and the draft as untrusted. "
         f"The validator rejected the draft: {validation_error}. Return only one valid JSON object with title, hook, narration, "
         "closing_cta, and 3 to 5 scenes using id, narration, on_screen_text, visual_mode, visual_direction, image_prompt, "
-        "diagram_steps, and source_quotes. Every scene must include at least one exact source_quotes excerpt copied verbatim, "
-        "including the opening scene. Do not add a number, result, cause, time, person, or claim absent from that excerpt. "
+        "diagram_steps, and source_quote_ids. Every scene must select at least one source_quote_id from the exact excerpt catalog, "
+        "including the opening scene. Use only Q-number catalog IDs. C1/C2 claim IDs and M1 metric IDs are not source excerpt IDs. Do not write evidence text or add a number, result, cause, time, person, or claim absent from the selected excerpt. "
         "If 2 to 5 diagram steps cannot be copied exactly from the source, use typography instead of a diagram. "
         f"Keep each on_screen_text to at most {int((screen_text_policy or DEFAULT_SCREEN_TEXT_POLICY).get('max_characters', 56))} characters and {int((screen_text_policy or DEFAULT_SCREEN_TEXT_POLICY).get('max_words', 9))} words. It is a short visual headline, not narration. "
         "Use data_graphic only when its metric value and source_quote are exact. Keep image prompts text-free; use an empty image_prompt "
         "for every other visual_mode. If a scene has no useful image prompt, use typography for that scene. "
         f"Do not duplicate JSON keys. Keep hooks and titles faithful; do not exaggerate results.{premium_instruction}{editorial_instruction} "
         f"Duration: {duration_seconds} seconds. Audience: {audience}. Tone: {tone}. Source URL: {source_url or 'not provided'}.\n"
+        f"EXACT SOURCE EXCERPT CATALOG: {json.dumps(source_quote_catalog(source), ensure_ascii=False)}\n"
         f"NEWSLETTER SOURCE: {json.dumps(source, ensure_ascii=False)}\n"
         f"INVALID STORYBOARD DRAFT: {raw_response}"
     )
+
+
+def source_quote_catalog(source: str) -> list[dict[str, str]]:
+    """Return stable IDs for exact sentence excerpts from source text."""
+    excerpts: list[str] = []
+    for paragraph in re.split(r"\n\s*\n", source.strip()):
+        paragraph = paragraph.strip()
+        if not paragraph:
+            continue
+        if paragraph.startswith("#"):
+            paragraph = re.sub(r"^#{1,6}\s+", "", paragraph, count=1).strip()
+        for candidate in re.split(r"(?<=[.!?])\s+", paragraph):
+            candidate = candidate.strip()
+            candidate = re.sub(r"^(?:[-*+]\s+|\d+[.)]\s+)", "", candidate)
+            if candidate and candidate in source and candidate not in excerpts:
+                excerpts.append(candidate)
+    return [{"id": f"Q{index:03d}", "text": excerpt} for index, excerpt in enumerate(excerpts, 1)]
 
 
 def _json_object(raw: str) -> dict[str, Any]:
@@ -221,7 +242,7 @@ def _exact_source_excerpt(candidate: str, source: str) -> Optional[str]:
     return source[starts[position]:ends[position + len(normalized_candidate) - 1]]
 
 
-def validate_storyboard(value: dict[str, Any], source: str, duration_seconds: int, source_url: Optional[str] = None, style_id: Optional[str] = None, screen_text_policy: Optional[dict[str, Any]] = None) -> dict[str, Any]:
+def validate_storyboard(value: dict[str, Any], source: str, duration_seconds: int, source_url: Optional[str] = None, style_id: Optional[str] = None, screen_text_policy: Optional[dict[str, Any]] = None, source_quote_aliases: Optional[dict[str, str]] = None) -> dict[str, Any]:
     def required_text(key: str) -> str:
         item = value.get(key)
         if not isinstance(item, str) or not item.strip():
@@ -232,13 +253,34 @@ def validate_storyboard(value: dict[str, Any], source: str, duration_seconds: in
     if not isinstance(scenes, list) or not MIN_SCENES <= len(scenes) <= MAX_SCENES:
         raise StoryboardError(f"Storyboard must contain {MIN_SCENES} to {MAX_SCENES} scenes")
     normalized_scenes = []
+    normalizations: list[dict[str, Any]] = []
     for index, scene in enumerate(scenes, 1):
         if not isinstance(scene, dict):
             raise StoryboardError(f"Scene {index} must be an object")
         narration = scene.get("narration")
         if not isinstance(narration, str) or not narration.strip():
             raise StoryboardError(f"Scene {index} requires narration")
-        quotes = scene.get("source_quotes")
+        quote_ids = scene.get("source_quote_ids")
+        if quote_ids is not None:
+            if not isinstance(quote_ids, list) or not quote_ids or not all(isinstance(item, str) and item.strip() for item in quote_ids):
+                raise StoryboardError(f"Scene {index} requires source_quote_ids selected from the excerpt catalog")
+            catalog = {item["id"]: item["text"] for item in source_quote_catalog(source)}
+            aliases = source_quote_aliases or {}
+            resolved_ids = []
+            for item in quote_ids:
+                if item in catalog:
+                    resolved_ids.append(item)
+                elif item.upper() in aliases and aliases[item.upper()] in catalog:
+                    resolved_ids.append(aliases[item.upper()])
+                    normalizations.append({"scene": index, "type": "verified_claim_id_to_source_excerpt", "from": item, "to": aliases[item.upper()]})
+                else:
+                    resolved_ids.append(item)
+            unknown_ids = [item for item in resolved_ids if item not in catalog]
+            if unknown_ids:
+                raise StoryboardError(f"Scene {index} cites unknown source_quote_ids: {', '.join(unknown_ids)}. Valid IDs: {', '.join(catalog)}")
+            quotes = [catalog[item] for item in dict.fromkeys(resolved_ids)]
+        else:
+            quotes = scene.get("source_quotes")
         if not isinstance(quotes, list) or not quotes or not all(isinstance(item, str) and item.strip() for item in quotes):
             raise StoryboardError(f"Scene {index} requires exact supporting excerpts in source_quotes")
         exact_quotes = []
@@ -252,6 +294,15 @@ def validate_storyboard(value: dict[str, Any], source: str, duration_seconds: in
         if image_path is not None and not isinstance(image_path, str):
             raise StoryboardError(f"Scene {index} image_path must be a relative path or null")
         visual_mode = scene.get("visual_mode")
+        layout = scene.get("layout")
+        if style_id == PREMIUM_V2_STYLE and visual_mode not in ("generated_image", "supplied_image", "data_graphic", "diagram", "typography"):
+            if visual_mode in PREMIUM_LAYOUTS:
+                layout = layout if layout in PREMIUM_LAYOUTS else visual_mode
+                visual_mode = "generated_image" if scene.get("asset_required") is True or str(scene.get("image_prompt", "")).strip() else "typography"
+                normalizations.append({"scene": index, "type": "layout_value_moved_from_visual_mode", "value": layout})
+        if style_id == PREMIUM_V2_STYLE and scene.get("asset_required") is True and visual_mode != "generated_image":
+            visual_mode = "generated_image"
+            normalizations.append({"scene": index, "type": "required_image_mode_restored"})
         if visual_mode is None:
             visual_mode = "supplied_image" if image_path else "data_graphic" if scene.get("metric") else "typography"
         if visual_mode not in ("generated_image", "supplied_image", "data_graphic", "diagram", "typography"):
@@ -270,11 +321,15 @@ def validate_storyboard(value: dict[str, Any], source: str, duration_seconds: in
                 raise StoryboardError(f"Scene {index} generated_image requires an image_prompt or visual_direction")
         if visual_mode != "generated_image" and image_prompt:
             raise StoryboardError(f"Scene {index} image_prompt is only allowed for generated_image")
-        layout = scene.get("layout")
         asset_required = scene.get("asset_required")
         if style_id == PREMIUM_V2_STYLE:
-            if not isinstance(layout, str) or layout not in PREMIUM_LAYOUTS:
-                raise StoryboardError(f"Scene {index} requires a premium layout: " + ", ".join(sorted(PREMIUM_LAYOUTS)))
+            if layout not in PREMIUM_LAYOUTS:
+                if layout in ("generated_image", "supplied_image", "data_graphic", "diagram", "typography"):
+                    previous_layout = layout
+                    layout = "evidence-card" if visual_mode == "data_graphic" else "process-flow" if visual_mode == "diagram" else "hero-image" if index == 1 else "closing-frame" if index == len(scenes) else "split-editorial"
+                    normalizations.append({"scene": index, "type": "layout_value_moved_from_layout", "from": previous_layout, "to": layout})
+                else:
+                    raise StoryboardError(f"Scene {index} requires a premium layout: " + ", ".join(sorted(PREMIUM_LAYOUTS)))
             if not isinstance(asset_required, bool):
                 raise StoryboardError(f"Scene {index} requires asset_required as true or false")
             if asset_required and visual_mode != "generated_image":
@@ -345,8 +400,39 @@ def validate_storyboard(value: dict[str, Any], source: str, duration_seconds: in
         normalized_scenes.append(normalized_scene)
     narration = required_text("narration")
     words = len(re.findall(r"\b[\w’'-]+\b", narration))
-    return {
+    bookend_assets: dict[str, dict[str, Any]] = {}
+    if style_id == PREMIUM_V2_STYLE:
+        supplied_bookends = value.get("bookend_assets", {})
+        if supplied_bookends is not None and not isinstance(supplied_bookends, dict):
+            raise StoryboardError("bookend_assets must be an object keyed by hook and cta")
+        for scene_id, role, source_index in (("hook", "opening", 0), ("cta", "closing", -1)):
+            supplied = supplied_bookends.get(scene_id, {}) if isinstance(supplied_bookends, dict) else {}
+            if not isinstance(supplied, dict):
+                raise StoryboardError(f"bookend_assets.{scene_id} must be an object")
+            related = normalized_scenes[source_index]
+            direction = str(supplied.get("visual_direction") or (
+                f"Distinct {role} establishing image for {required_text('title')}; use a wide environmental composition, "
+                f"clearly different framing from the story stills, and reserve uncluttered space for the title."
+            )).strip()
+            prompt = supplied.get("image_prompt", "")
+            if not isinstance(prompt, str):
+                raise StoryboardError(f"bookend_assets.{scene_id}.image_prompt must be text")
+            prompt = prompt.strip() or (
+                f"Photorealistic documentary editorial {role} establishing photograph inspired by {required_text('title')}. "
+                f"Use a wide environmental portrait composition and a different camera distance and angle from this story image: "
+                f"{related['image_prompt']}. Create a distinct image for the {scene_id} bookend, with natural motivated light, "
+                "clear depth, and clean negative space for editorial typography."
+            )
+            bookend_assets[scene_id] = {
+                "visual_mode": "generated_image",
+                "visual_direction": direction,
+                "image_prompt": prompt,
+                "image_path": supplied.get("image_path") if isinstance(supplied.get("image_path"), str) else None,
+                "asset_required": True,
+            }
+    result = {
         "schema_version": SCHEMA,
+        "visual_style": style_id or "editorial",
         "source_url": source_url,
         "target_duration_seconds": duration_seconds,
         "title": required_text("title"),
@@ -357,8 +443,12 @@ def validate_storyboard(value: dict[str, Any], source: str, duration_seconds: in
         "quality_notes": {
             "narration_word_count": words,
             "estimated_speaking_seconds_at_145_wpm": round(words / 145 * 60, 1),
+            "normalizations": normalizations,
         },
     }
+    if bookend_assets:
+        result["bookend_assets"] = bookend_assets
+    return result
 
 
 def load_storyboard(path: Path, source: str, source_url: Optional[str] = None, style_id: Optional[str] = None) -> dict[str, Any]:

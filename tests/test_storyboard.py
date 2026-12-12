@@ -2,7 +2,7 @@ import unittest
 
 import json
 
-from newsletter_storyboard import StoryboardError, build_prompt, parse_response, validate_storyboard
+from newsletter_storyboard import StoryboardError, build_prompt, parse_response, source_quote_catalog, validate_storyboard
 
 
 class StoryboardImagePathTest(unittest.TestCase):
@@ -25,6 +25,7 @@ class StoryboardImagePathTest(unittest.TestCase):
         normalized = validate_storyboard(storyboard, source, 30)
         self.assertIsNone(normalized["scenes"][0]["image_path"])
         self.assertIsNone(normalized["scenes"][1]["image_path"])
+        self.assertEqual(normalized["visual_style"], "editorial")
 
     def test_relative_image_path_is_preserved(self):
         source, storyboard = self.make_storyboard(" assets/hero.png ")
@@ -50,6 +51,55 @@ class StoryboardImagePathTest(unittest.TestCase):
                               screen_text_policy={"max_characters": 52, "max_words": 8})
         self.assertIn("at most 52 characters and 8 words", prompt)
         self.assertIn("supporting clauses in narration", prompt)
+
+    def test_storyboard_prompt_uses_exact_source_excerpt_ids(self):
+        source = "# Vineyard trial\n\nThe pilot recorded 18% less water. The yield was unchanged."
+        prompt = build_prompt(source, 35, "LinkedIn professionals", "clear", None)
+        self.assertIn('"source_quote_ids":["Q001"]', prompt)
+        self.assertIn('"id": "Q002", "text": "The pilot recorded 18% less water."', prompt)
+        self.assertIn("Never write or paraphrase evidence yourself", prompt)
+
+    def test_source_quote_catalog_splits_markdown_title_and_source_sentences(self):
+        source = "# Vineyard trial\n\nThe pilot recorded 18% less water. The yield was unchanged.\n\nThe team changed its schedule."
+        self.assertEqual(source_quote_catalog(source), [
+            {"id": "Q001", "text": "Vineyard trial"},
+            {"id": "Q002", "text": "The pilot recorded 18% less water."},
+            {"id": "Q003", "text": "The yield was unchanged."},
+            {"id": "Q004", "text": "The team changed its schedule."},
+        ])
+
+    def test_storyboard_resolves_quote_ids_to_exact_immutable_source_text(self):
+        source, storyboard = self.make_storyboard()
+        storyboard["scenes"][0].pop("source_quotes")
+        storyboard["scenes"][0]["source_quote_ids"] = ["Q001"]
+        normalized = validate_storyboard(storyboard, source, 30)
+        self.assertEqual(normalized["scenes"][0]["source_quotes"], ["A clear claim."])
+        self.assertNotIn("source_quote_ids", normalized["scenes"][0])
+        storyboard["scenes"][0]["source_quote_ids"] = ["Q999"]
+        with self.assertRaisesRegex(StoryboardError, "unknown source_quote_ids"):
+            validate_storyboard(storyboard, source, 30)
+
+    def test_verified_claim_aliases_resolve_to_exact_excerpts_and_are_recorded(self):
+        source, storyboard = self.make_storyboard()
+        storyboard["scenes"][0].pop("source_quotes")
+        storyboard["scenes"][0]["source_quote_ids"] = ["C1"]
+        normalized = validate_storyboard(storyboard, source, 30, source_quote_aliases={"C1": "Q001"})
+        self.assertEqual(normalized["scenes"][0]["source_quotes"], ["A clear claim."])
+        self.assertEqual(normalized["quality_notes"]["normalizations"][0], {
+            "scene": 1, "type": "verified_claim_id_to_source_excerpt", "from": "C1", "to": "Q001",
+        })
+
+    def test_premium_storyboard_recovers_known_layout_visual_mode_swaps(self):
+        source, storyboard = self.make_storyboard()
+        for scene in storyboard["scenes"]:
+            scene.update({"layout": "hero-image", "asset_required": True, "visual_mode": "generated_image",
+                          "image_prompt": "Editorial vineyard photograph, no text."})
+        storyboard["scenes"][0]["visual_mode"] = "hero-image"
+        storyboard["scenes"][1]["layout"] = "typography"
+        normalized = validate_storyboard(storyboard, source, 30, style_id="cinematic-premium-v2")
+        self.assertEqual(normalized["scenes"][0]["visual_mode"], "generated_image")
+        self.assertEqual(normalized["scenes"][1]["layout"], "split-editorial")
+        self.assertEqual(len(normalized["quality_notes"]["normalizations"]), 2)
 
     def test_premium_prompt_keeps_visual_mode_separate_from_layout_and_requires_three_photos(self):
         prompt = build_prompt("A clear source claim.", 35, "LinkedIn professionals", "clear", None,

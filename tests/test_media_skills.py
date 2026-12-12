@@ -128,6 +128,17 @@ class MediaSkillsTest(unittest.TestCase):
         with self.assertRaisesRegex(MediaEffectsError, "2 to 5 nonempty diagram_steps"):
             apply_recipe(project, "premium-v2")
 
+    def test_premium_v2_respects_style_quote_card_limit(self):
+        project = copy.deepcopy(self.project)
+        project["style_profile"] = {"quality_policy": {"maximum_quote_cards": 1}}
+        project["scenes"] = [
+            {"id": "one", "kind": "content", "duration_seconds": 10, "headline": "One", "source_quotes": ["Source one."], "effects": []},
+            {"id": "two", "kind": "content", "duration_seconds": 10, "headline": "Two", "source_quotes": ["Source two."], "effects": []},
+        ]
+        result = apply_recipe(project, "premium-v2")
+        quote_scenes = [scene["id"] for scene in result["scenes"] if any(effect["type"] == "quote-card" for effect in scene["effects"])]
+        self.assertEqual(["one"], quote_scenes)
+
     def test_premium_v2_honors_authored_process_flow_with_a_generated_image(self):
         project = copy.deepcopy(self.project)
         project["scenes"][0].update({

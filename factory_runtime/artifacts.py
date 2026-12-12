@@ -42,7 +42,9 @@ class ArtifactRegistry:
             raise FileNotFoundError(f"Artifact source is not a file: {source}")
         self._validate_file(artifact_type, source)
         artifact_id = f"{artifact_type}-{hashlib.sha256(source.read_bytes()).hexdigest()[:12]}"
-        destination_dir = self.store.run_dir(run.id) / "artifacts" / artifact_id
+        registry_stage = self._stage_folder(run, stage)
+        stage_registry = self.store.runtime_dir(run.id) / "artifacts" / registry_stage
+        destination_dir = stage_registry / artifact_id
         destination = destination_dir / source.name
         if destination_dir.exists():
             if not destination.is_file() or self._digest_file(destination) != self._digest_file(source):
@@ -53,6 +55,7 @@ class ArtifactRegistry:
         return self._record(
             run, artifact_id, artifact_type, type_version, stage,
             destination.relative_to(self.store.run_dir(run.id)), self._digest_file(destination), validation_status,
+            instance_path=stage_registry / f"{artifact_id}.instance.json",
         )
 
     def register_directory(
@@ -69,7 +72,9 @@ class ArtifactRegistry:
             raise FileNotFoundError(f"Artifact source is not a directory: {source}")
         self._validate_directory(artifact_type, source)
         artifact_id = f"{artifact_type}-{self._digest_directory(source)[:12]}"
-        destination = self.store.run_dir(run.id) / "artifacts" / artifact_id
+        registry_stage = self._stage_folder(run, stage)
+        stage_registry = self.store.runtime_dir(run.id) / "artifacts" / registry_stage
+        destination = stage_registry / artifact_id
         if destination.exists():
             if not destination.is_dir() or self._digest_directory(destination) != self._digest_directory(source):
                 raise ArtifactContractError(f"Artifact ID collision for '{artifact_id}'")
@@ -78,6 +83,7 @@ class ArtifactRegistry:
         return self._record(
             run, artifact_id, artifact_type, type_version, stage,
             destination.relative_to(self.store.run_dir(run.id)), self._digest_directory(destination), validation_status,
+            instance_path=stage_registry / f"{artifact_id}.instance.json",
         )
 
     def resolve(self, run_id: str, artifact_type: str) -> ArtifactInstance:
@@ -97,6 +103,8 @@ class ArtifactRegistry:
         location: Path,
         digest: str,
         validation_status: ValidationStatus,
+        *,
+        instance_path: Path,
     ) -> ArtifactInstance:
         instance = ArtifactInstance.create(
             artifact_id=artifact_id,
@@ -110,9 +118,37 @@ class ArtifactRegistry:
             sha256=digest,
             status=validation_status,
         )
-        path = self.store.run_dir(run.id) / "artifacts" / f"{artifact_id}.instance.json"
-        self.store._write_json(path, instance.to_dict())
+        self.store._write_json(instance_path, instance.to_dict())
+        self._write_registry_guide(run)
         return instance
+
+    def _stage_folder(self, run: Run, stage: str) -> str:
+        """Group canonical Artifact bytes under their producing Stage in Finder."""
+        if stage in {"input", "inputs"}:
+            return "00-inputs"
+        order = 0
+        if self.definitions is not None:
+            line = self.definitions.load_line(run.factory, run.line)
+            if stage in line.stages:
+                order = line.stages.index(stage) + 1
+        slug = stage.strip().lower().replace(".", "-").replace("_", "-")
+        return f"{order:02d}-{slug}"
+
+    def _write_registry_guide(self, run: Run) -> None:
+        registry = self.store.runtime_dir(run.id) / "artifacts"
+        registry.mkdir(parents=True, exist_ok=True)
+        stages: list[str] = []
+        if self.definitions is not None:
+            stages = [self._stage_folder(run, stage) for stage in self.definitions.load_line(run.factory, run.line).stages]
+        lines = [
+            "# Canonical Run Artifacts", "",
+            "Artifacts are immutable and grouped by the Stage that produced them.",
+            "For review, open the numbered Stage folders in `../../stages/`; the Run trace is `../../trace.json`.",
+            "", "## Producer Stages", "", "- [00-inputs](00-inputs/)",
+        ]
+        lines.extend(f"- [{stage}]({stage}/)" for stage in stages)
+        lines.append("")
+        (registry / "README.md").write_text("\n".join(lines), encoding="utf-8")
 
     def _contract(self, artifact_type: str) -> tuple[str, dict[str, object]] | None:
         if self.definitions is None:
@@ -167,7 +203,7 @@ class ArtifactRegistry:
             raise ArtifactContractError(f"Artifact '{artifact_type}' JSON payload is missing required fields: {missing}")
 
     def _instances(self, run_id: str) -> list[dict[str, object]]:
-        directory = self.store.run_dir(run_id) / "artifacts"
+        directory = self.store.runtime_dir(run_id) / "artifacts"
         if not directory.is_dir():
             raise FileNotFoundError(f"Unknown Run '{run_id}'")
         result: list[dict[str, object]] = []
@@ -175,7 +211,7 @@ class ArtifactRegistry:
         # revision order. Use the instance record's creation time so resolve()
         # returns the newest immutable revision of a given artifact type.
         paths = sorted(
-            directory.glob("*.instance.json"),
+            directory.rglob("*.instance.json"),
             key=lambda path: (path.stat().st_mtime_ns, path.name),
         )
         for path in paths:

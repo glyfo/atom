@@ -117,6 +117,17 @@ class MediaReviewTest(unittest.TestCase):
         failed = {check["id"] for check in result["checks"] if not check["passed"]}
         self.assertTrue({"approved_image_assets", "layout_variety", "motion_and_transition_variety"}.issubset(failed))
 
+    def test_scene_preview_defers_checks_owned_by_motion_stage(self):
+        project = self._write_premium_project()
+        scene_data = json.loads((project / "scene.json").read_text())
+        for scene in scene_data["scenes"]:
+            scene["effects"] = []
+        (project / "scene.json").write_text(json.dumps(scene_data))
+        report = premium_quality_report(project, scope="scene-preview")
+        motion = next(check for check in report["checks"] if check["id"] == "motion_and_transition_variety")
+        self.assertTrue(motion["passed"])
+        self.assertTrue(motion["deferred"])
+
     def test_premium_policy_counts_approved_images_not_marked_required(self):
         project = self.root / "standard-approved-image"
         project.mkdir()

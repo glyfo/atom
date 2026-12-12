@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 from pathlib import Path
 import re
 import shutil
@@ -75,12 +76,12 @@ class DefinitionValidationTests(unittest.TestCase):
 
     def test_newsletter_to_video_is_one_profile_driven_production_line(self) -> None:
         line = VALIDATOR.parse_yaml((ROOT / "factories/media/lines/newsletter-to-video.yaml").read_text(encoding="utf-8"))
-        self.assertEqual(line["version"], "4.3.0")
+        self.assertEqual(line["version"], "4.5.0")
         self.assertEqual(line["target_duration_seconds"], 35)
         self.assertEqual(line["inputs"], ["newsletter", "brand-profile", "composition-profile", "format-profile", "quality-profile"])
-        self.assertEqual(line["outputs"], ["video", "thumbnail", "subtitles", "video-package"])
+        self.assertEqual(line["outputs"], ["video", "thumbnail", "subtitles", "video-package", "content-deliverables"])
         self.assertEqual(line["stages"], [
-            "profile.resolve", "content.extract", "video.blueprint.design", "voice.generate", "scene.plan",
+            "profile.resolve", "content.extract", "video.blueprint.design", "content.adapt", "voice.generate", "scene.plan",
             "assets.produce", "assets.review", "scene.component.build", "scene.preview", "scene.review",
             "timeline.compose", "motion.design", "quality.evaluate", "sequence.preview", "sequence.review",
             "video.render", "motion.evaluate", "audio.mix", "audio.evaluate", "thumbnail.generate",
@@ -96,9 +97,21 @@ class DefinitionValidationTests(unittest.TestCase):
     def test_premium_artifact_contracts_are_defined(self) -> None:
         for artifact_id in (
             "production-profile", "video-blueprint", "asset-set", "approved-asset-set",
-            "quality-report", "video-package",
+            "quality-report", "video-package", "content-deliverables", "deliverable-request",
         ):
             self.assertTrue((ROOT / "artifacts" / artifact_id / "artifact.yaml").is_file())
+
+    def test_channel_format_profiles_share_the_vertical_production_line(self) -> None:
+        expected = {
+            "linkedin-vertical": ("linkedin", 35),
+            "youtube-shorts": ("youtube", 45),
+            "instagram-reels": ("instagram", 45),
+        }
+        for profile_id, (channel, duration) in expected.items():
+            profile = json.loads((ROOT / "media_profiles/formats" / f"{profile_id}.json").read_text(encoding="utf-8"))
+            self.assertEqual(channel, profile["channel"]["id"])
+            self.assertEqual(duration, profile["target_duration_seconds"])
+            self.assertEqual((1080, 1920), (profile["canvas"]["width"], profile["canvas"]["height"]))
 
     def test_validator_rejects_a_missing_stage_objective(self) -> None:
         temporary_directory, repository = self.copy_repository()
