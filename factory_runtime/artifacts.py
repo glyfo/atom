@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 import shutil
 
+from .safety import read_json_object, write_text_atomic
 from .contracts import ArtifactInstance, Run, ValidationStatus
 from .definitions import DefinitionRepository
 from .run_store import RunStore
@@ -148,7 +149,7 @@ class ArtifactRegistry:
         ]
         lines.extend(f"- [{stage}]({stage}/)" for stage in stages)
         lines.append("")
-        (registry / "README.md").write_text("\n".join(lines), encoding="utf-8")
+        write_text_atomic(registry / "README.md", "\n".join(lines))
 
     def _contract(self, artifact_type: str) -> tuple[str, dict[str, object]] | None:
         if self.definitions is None:
@@ -215,9 +216,7 @@ class ArtifactRegistry:
             key=lambda path: (path.stat().st_mtime_ns, path.name),
         )
         for path in paths:
-            value = json.loads(path.read_text(encoding="utf-8"))
-            if isinstance(value, dict):
-                result.append(value)
+            result.append(read_json_object(path, "Artifact instance record"))
         return result
 
     @staticmethod

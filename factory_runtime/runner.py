@@ -14,6 +14,7 @@ from datetime import datetime, timezone
 from typing import Callable
 
 from .artifacts import ArtifactRegistry
+from .safety import read_json_object, validate_identifier, write_text_atomic
 from .atom_executor import AtomCommandError, AtomExecutor, CommandResult
 from .bindings import AtomLocalBinding
 from .contracts import Run, SkillAttempt, StageAttempt
@@ -160,6 +161,7 @@ class LocalRunner:
 
     def retry_stage(self, run_id: str, stage_id: str, reason: str) -> Run:
         """Retry one failed or rejected Stage in place, preserving its prior attempt."""
+        validate_identifier(stage_id, "Stage id")
         if stage_id not in self.line.stages:
             raise RunError(f"Unknown Stage '{stage_id}' in Line '{self.line.id}'")
         if not reason.strip():
@@ -170,7 +172,7 @@ class LocalRunner:
         stage_attempt_paths = sorted((self.store.runtime_dir(run_id) / "attempts").glob(f"*-{stage_id}.json"))
         if not stage_attempt_paths:
             raise RunError(f"Stage '{stage_id}' has no recorded attempt to retry")
-        latest_payload = json.loads(stage_attempt_paths[-1].read_text(encoding="utf-8"))
+        latest_payload = read_json_object(stage_attempt_paths[-1], "Attempt record")
         latest_status = latest_payload.get("attempt", {}).get("status") if isinstance(latest_payload, dict) else None
         if latest_status not in {"done", "failed"}:
             raise RunError(f"Stage '{stage_id}' latest attempt is {latest_status or 'unknown'} and cannot be retried")
@@ -197,6 +199,7 @@ class LocalRunner:
 
     def export_regression_case(self, run_id: str, stage_id: str, output_dir: Path) -> dict[str, object]:
         """Export a portable, input-bearing case for a specific Stage attempt."""
+        validate_identifier(stage_id, "Stage id")
         if stage_id not in self.line.stages:
             raise RunError(f"Unknown Stage '{stage_id}' in Line '{self.line.id}'")
         run_directory = self.store.run_dir(run_id)
@@ -204,7 +207,7 @@ class LocalRunner:
         if not matches:
             raise RunError(f"Run '{run_id}' has no attempt for Stage '{stage_id}'")
         attempt_path = matches[-1]
-        attempt_record = json.loads(attempt_path.read_text(encoding="utf-8"))
+        attempt_record = read_json_object(attempt_path, "Attempt record")
         attempt = attempt_record.get("attempt", {}) if isinstance(attempt_record, dict) else {}
         attempt_number = int(attempt.get("number", 1)) if isinstance(attempt, dict) else 1
         stage_root = self._stage_root(run_id, stage_id)
@@ -316,7 +319,7 @@ class LocalRunner:
             "`inputs/` contains portable copies of the immutable inputs consumed by this Stage. `case.json` records the source trace, failure, Stage contract, criterion evaluations, and hashes. It omits full prompts and raw model responses; those remain in the original Run's local diagnostics.\n\n"
             f"To iterate on the original Run without restarting the Line: `atom factory retry-stage {run_id} {stage_id} --reason '<correction to apply>'`.\n"
         )
-        (destination / "README.md").write_text(readme, encoding="utf-8")
+        write_text_atomic(destination / "README.md", readme)
         return {"status": "exported", "case": str(case_path), "inputs": str(copied_inputs), "files": len(input_files), "evaluation": evaluation.get("result", "incomplete")}
 
     def annotate_stage(
@@ -324,12 +327,13 @@ class LocalRunner:
         actor: str, comment: str = "", attempt_number: int | None = None,
         evidence_path: Path | None = None,
     ) -> dict[str, object]:
+        validate_identifier(stage_id, "Stage id")
         if stage_id not in self.line.stages:
             raise RunError(f"Unknown Stage '{stage_id}' in Line '{self.line.id}'")
         paths = sorted((self.store.runtime_dir(run_id) / "attempts").glob(f"*-{stage_id}.json"))
         if not paths:
             raise RunError(f"Run '{run_id}' has no attempt for Stage '{stage_id}'")
-        latest = json.loads(paths[-1].read_text(encoding="utf-8"))
+        latest = read_json_object(paths[-1], "Attempt record")
         latest_number = int(latest.get("attempt", {}).get("number", 1))
         selected = attempt_number or latest_number
         if selected < 1 or selected > latest_number:
@@ -798,7 +802,7 @@ class LocalRunner:
                 if any(check["result"] != "passed" for check in normalized["checks"]):
                     raise RunError("Final visual review contains failed checks")
                 source = project / "review" / "final-quality-report.json"
-                source.write_text(json.dumps(normalized, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+                write_text_atomic(source, json.dumps(normalized, ensure_ascii=False, indent=2) + "\n")
             report = json.loads(source.read_text(encoding="utf-8"))
             if not isinstance(report, dict) or report.get("status", report.get("result")) not in {"passed", "succeeded"}:
                 raise RunError("Quality report did not pass")
@@ -846,7 +850,7 @@ class LocalRunner:
             })
         existing = sorted((self.store.runtime_dir(run.id) / "attempts").glob(f"*-{stage_id}.json"))
         if existing:
-            record = json.loads(existing[-1].read_text(encoding="utf-8"))
+            record = read_json_object(existing[-1], "Attempt record")
             raw_attempt = record.get("attempt") if isinstance(record, dict) else None
             if isinstance(raw_attempt, dict) and raw_attempt.get("status") == "running":
                 attempt = StageAttempt(
@@ -916,12 +920,12 @@ class LocalRunner:
 
     def _selector(self, run_id: str, input_name: str) -> object:
         key = input_name.replace("-profile", "_profile")
-        evidence = json.loads((self.store.runtime_dir(run_id) / "evidence" / "execution.json").read_text(encoding="utf-8"))
+        evidence = read_json_object(self.store.runtime_dir(run_id) / "evidence" / "execution.json", "Execution evidence")
         return evidence.get(key)
 
     def _selector_path(self, run_id: str, input_name: str) -> Path:
         key = f"{input_name.replace('-profile', '_profile')}_path"
-        evidence = json.loads((self.store.runtime_dir(run_id) / "evidence" / "execution.json").read_text(encoding="utf-8"))
+        evidence = read_json_object(self.store.runtime_dir(run_id) / "evidence" / "execution.json", "Execution evidence")
         relative = evidence.get(key)
         if not isinstance(relative, str):
             raise RunError(f"Run is missing its {input_name} source path")
@@ -968,7 +972,7 @@ class LocalRunner:
             raise RunError("Final video validation did not succeed")
         target = workspace / "project" / "review" / "final-video.json"
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(json.dumps({"subject": "final-video", "result": "passed", "checks": payload}, indent=2) + "\n", encoding="utf-8")
+        write_text_atomic(target, json.dumps({"subject": "final-video", "result": "passed", "checks": payload}, indent=2) + "\n")
 
     @staticmethod
     def _write_measurement_report(workspace: Path, command: str, payload: object) -> None:
@@ -977,7 +981,7 @@ class LocalRunner:
         name = "audio-report.json" if command == "audio-evaluate" else "caption-report.json"
         target = workspace / "project" / "review" / name
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+        write_text_atomic(target, json.dumps(payload, indent=2) + "\n")
 
     def _review_report(self, run_id: str, stage_id: str) -> dict[str, object]:
         name = "scene-review-report.json" if stage_id == "scene.review" else "sequence-review-report.json"
@@ -1027,7 +1031,7 @@ class LocalRunner:
                     record = {}
                 if isinstance(record, dict) and record.get("status") == "passed":
                     record.update({"status": "superseded", "superseded_reason": reason, "superseded_by": stage_id})
-                    stage_path.write_text(json.dumps(record, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+                    write_text_atomic(stage_path, json.dumps(record, ensure_ascii=False, indent=2) + "\n")
         self.store.write_evidence(run_id, evidence_name, {
             "source_review_stage": stage_id,
             "decision": report.get("decision"),
@@ -1040,7 +1044,7 @@ class LocalRunner:
         paths = sorted((self.store.runtime_dir(run_id) / "attempts").glob(f"*-{stage_id}.json"))
         if not paths:
             return False
-        return json.loads(paths[-1].read_text(encoding="utf-8"))["attempt"]["status"] == "done"
+        return read_json_object(paths[-1], "Attempt record").get("attempt", {}).get("status") == "done"
 
     def _dependencies_done(self, run_id: str, stage_id: str) -> bool:
         dependencies = self.definitions.stage(stage_id).get("depends_on", [])
@@ -1120,7 +1124,7 @@ class LocalRunner:
         path = self.store.runtime_dir(run_id) / "evidence" / f"{gate['evidence']}.json"
         if not path.is_file():
             return False
-        evidence = json.loads(path.read_text(encoding="utf-8"))
+        evidence = read_json_object(path, "Approval evidence")
         if evidence.get("approved") is not True:
             return False
         artifact_type = gate.get("artifact")

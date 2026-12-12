@@ -13,6 +13,7 @@ from typing import Any
 from uuid import uuid4
 
 from .artifacts import ArtifactRegistry
+from .safety import write_text_atomic
 from .contracts import ArtifactInstance, Run
 from .definitions import DefinitionRepository, LineDefinition
 from .run_store import RunStore
@@ -321,7 +322,7 @@ class StageView:
             "- `attempts/`: additional numbered attempts when this Stage is retried. Each attempt has its own input, output, and evidence.\n\n"
             "The visual timeline is `../../trace.html`; the raw OTLP/JSON export is `../../trace.json`. Both cover the full Run and all Stage/Skill spans.\n"
         )
-        (stage_root / "README.md").write_text(stage_readme, encoding="utf-8")
+        write_text_atomic(stage_root / "README.md", stage_readme)
         if attempt_root != stage_root:
             (attempt_root / "README.md").write_text(
                 f"# {display_name} — {attempt_label}\n\n"
@@ -344,7 +345,7 @@ class StageView:
             "- Additional validation or review records belong here when the Stage produces them.\n\n"
             "For the visual timeline, open `trace.html` at the Run root. The canonical raw trace is the single `trace.json` there. Artifact contents are in the sibling `input/` and `output/` folders.\n"
         )
-        (attempt_root / "evidence" / "README.md").write_text(evidence_readme, encoding="utf-8")
+        write_text_atomic(attempt_root / "evidence" / "README.md", evidence_readme)
 
     def _expose_artifact(self, run_id: str, instance: ArtifactInstance, destination: Path) -> None:
         source = (self.store.run_dir(run_id) / instance.location).resolve()
@@ -374,7 +375,7 @@ class StageView:
     @staticmethod
     def _write_json(path: Path, payload: dict[str, Any]) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        write_text_atomic(path, json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n")
 
     def refresh_index(self, run: Run) -> None:
         """Write producer-facing Run and Line indexes from stage evidence."""
@@ -733,7 +734,7 @@ class StageView:
             }],
         }
         trace = {"resourceSpans": [resource_spans]}
-        (root / "trace.json").write_text(json.dumps(trace, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        write_text_atomic(root / "trace.json", json.dumps(trace, ensure_ascii=False, indent=2) + "\n")
         write_trace_html(root / "trace.html", trace)
 
     def _skill_descriptions(self, skill_ids: object) -> list[dict[str, str]]:

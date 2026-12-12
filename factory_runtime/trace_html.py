@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+
+from .safety import write_text_atomic
 from typing import Any
 
 
@@ -14,7 +16,7 @@ def write_trace_html(destination: Path, trace: dict[str, Any]) -> None:
     # or tool output contain HTML/script delimiters.
     encoded = encoded.replace("&", "\\u0026").replace("<", "\\u003c").replace(">", "\\u003e")
     document = _HTML.replace("__TRACE_JSON__", encoded)
-    destination.write_text(document, encoding="utf-8")
+    write_text_atomic(destination, document)
 
 
 _HTML = r'''<!doctype html>
