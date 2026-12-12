@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "AI Factory Artifact package manifest",
+  "type": "object",
+  "required": ["package_version", "artifact", "contract", "entrypoint", "files"],
+  "properties": {
+    "package_version": {"type": "string", "pattern": "^\\d+\\.\\d+$"},
+    "artifact": {
+      "type": "object",
+      "required": ["id", "version"],
+      "properties": {
+        "id": {"type": "string", "pattern": "^[a-z][a-z0-9-]*$"},
+        "version": {"type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+$"}
+      },
+      "additionalProperties": false
+    },
+    "contract": {"type": "string", "pattern": "^contract/artifact\\.yaml$"},
+    "entrypoint": {"type": "string", "pattern": "^content/.+"},
+    "files": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["path", "media_type", "sha256", "size"],
+        "properties": {
+          "path": {"type": "string", "minLength": 1},
+          "media_type": {"type": "string", "pattern": "^[a-z0-9][a-z0-9!#$&^_.+-]*/[a-z0-9][a-z0-9!#$&^_.+-]*$"},
+          "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+          "size": {"type": "integer", "minimum": 0}
+        },
+        "additionalProperties": false
+      }
+    },
+    "instance": {
+      "type": "object",
+      "required": ["id", "produced_by"],
+      "properties": {
+        "id": {"type": "string", "minLength": 1},
+        "produced_by": {"type": "object"}
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}

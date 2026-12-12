@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "AI Factory Evidence record",
+  "type": "object",
+  "required": ["id", "artifact", "kind", "recorded_at"],
+  "properties": {
+    "id": {"type": "string", "minLength": 1},
+    "artifact": {"type": "string", "minLength": 1},
+    "kind": {"enum": ["quality_report", "cost_report", "failure_report", "human_feedback", "benchmark"]},
+    "recorded_at": {"type": "string", "format": "date-time"},
+    "location": {"type": "string"}
+  },
+  "additionalProperties": false
+}

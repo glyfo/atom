@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "AI Factory Line definition",
+  "type": "object",
+  "required": ["id", "version", "input_artifacts", "output_artifacts", "stages"],
+  "properties": {
+    "id": {"type": "string", "pattern": "^[a-z][a-z0-9-]*$"},
+    "version": {"type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+$"},
+    "input_artifacts": {"type": "array", "items": {"type": "string"}},
+    "output_artifacts": {"type": "array", "minItems": 1, "items": {"type": "string"}},
+    "stages": {"type": "array", "minItems": 1, "items": {"type": "string"}}
+  },
+  "additionalProperties": false
+}

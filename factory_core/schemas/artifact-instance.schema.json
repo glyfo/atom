@@ -1,0 +1,70 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "AI Factory Artifact instance",
+  "type": "object",
+  "required": ["id", "type", "type_version", "location", "produced_by", "validation"],
+  "properties": {
+    "id": {"type": "string", "minLength": 1},
+    "type": {"type": "string", "minLength": 1},
+    "type_version": {"type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+$"},
+    "location": {"type": "string", "minLength": 1},
+    "digest": {
+      "type": "object",
+      "required": ["algorithm", "value"],
+      "properties": {
+        "algorithm": {"enum": ["sha256"]},
+        "value": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+      },
+      "additionalProperties": false
+    },
+    "produced_by": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["factory_version", "line", "stage", "run"],
+          "properties": {
+            "factory_version": {"type": "string"},
+            "line": {"type": "string"},
+            "stage": {"type": "string"},
+            "run": {"type": "string"}
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["kind", "producer"],
+          "properties": {
+            "kind": {"type": "string", "pattern": "^direct$"},
+            "producer": {"type": "string", "minLength": 1}
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["kind", "source"],
+          "properties": {
+            "kind": {"type": "string", "pattern": "^imported$"},
+            "source": {"type": "string", "minLength": 1},
+            "producer": {"type": "string", "minLength": 1}
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["kind"],
+          "properties": {
+            "kind": {"type": "string", "pattern": "^unknown$"}
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "validation": {
+      "type": "object",
+      "required": ["status"],
+      "properties": {"status": {"enum": ["passed", "failed", "pending"]}},
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}

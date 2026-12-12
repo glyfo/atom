@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "AI Factory Skill definition",
+  "type": "object",
+  "required": ["id", "version", "description", "implementation"],
+  "properties": {
+    "id": {"type": "string", "pattern": "^[a-z][a-z0-9.]*$"},
+    "version": {"type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+$"},
+    "description": {"type": "string", "minLength": 1},
+    "implementation": {"type": "object", "required": ["type", "entrypoint"], "properties": {"type": {"enum": ["instructional", "executable", "hybrid"]}, "entrypoint": {"type": "string", "minLength": 1}}, "additionalProperties": false}
+  },
+  "additionalProperties": false
+}
