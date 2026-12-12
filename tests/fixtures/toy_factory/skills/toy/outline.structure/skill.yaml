@@ -1,0 +1,6 @@
+id: outline.structure
+version: 1.0.0
+description: Structure a brief into sections.
+implementation:
+  type: executable
+  entrypoint: outline.py

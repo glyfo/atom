@@ -11,11 +11,13 @@ from typing import Mapping, Protocol, Sequence
 class ArtifactRef:
     """A reference to one immutable Artifact instance. Stages exchange references and never content (OPS-008)."""
 
+    run_id: str
     artifact_id: str
     type: str
     type_version: str
     location: str
     sha256: str
+    validation: str = "passed"
 
 
 @dataclass(frozen=True)
@@ -66,15 +68,26 @@ class HumanGate(Protocol):
 
 @dataclass(frozen=True)
 class GateDecision:
+    """A decision of a person. When it approves and gives no outputs, the approved input is carried forward as the output."""
+
     approved: bool
     role: str
     reason: str = ""
+    outputs: Mapping[str, Path] = field(default_factory=dict)
 
 
 class ArtifactStore(Protocol):
-    def put(self, run_id: str, artifact_type: str, type_version: str, source: Path) -> ArtifactRef: ...
+    """Immutable Artifact instances. A reference never points to a changed result: a change is a new instance."""
+
+    def put(self, run_id: str, artifact_type: str, type_version: str, source: Path, produced_by: Mapping[str, str], validation: str) -> ArtifactRef: ...
+
+    def get(self, run_id: str, artifact_id: str) -> ArtifactRef: ...
 
     def resolve(self, ref: ArtifactRef) -> Path: ...
+
+    def verify(self, ref: ArtifactRef) -> bool:
+        """True when the stored content still has the digest of the reference."""
+        ...
 
 
 class Clock(Protocol):

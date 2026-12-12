@@ -1,0 +1,7 @@
+id: package
+version: 1.0.0
+description: The package of the toy Factory.
+format: json
+contract:
+  required_fields:
+    - files

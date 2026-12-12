@@ -1,0 +1,6 @@
+id: package.assemble
+version: 1.0.0
+description: Assemble an approved draft into a package.
+implementation:
+  type: executable
+  entrypoint: assemble.py

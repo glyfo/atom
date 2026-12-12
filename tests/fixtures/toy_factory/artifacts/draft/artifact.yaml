@@ -1,0 +1,7 @@
+id: draft
+version: 1.0.0
+description: The draft of the toy Factory.
+format: json
+contract:
+  required_fields:
+    - text

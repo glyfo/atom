@@ -1,0 +1,6 @@
+id: draft.compose
+version: 1.0.0
+description: Compose a draft that follows an outline.
+implementation:
+  type: instructional
+  entrypoint: SKILL.md

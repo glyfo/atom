@@ -1,0 +1,18 @@
+id: outline.make
+version: 1.0.0
+objective: Turn the brief into an outline with sections.
+
+input_artifacts:
+  - brief
+
+output_artifacts:
+  - outline
+
+execution:
+  mode: deterministic
+
+skills:
+  - outline.structure
+
+acceptance:
+  outline-has-sections: The outline lists at least one section.

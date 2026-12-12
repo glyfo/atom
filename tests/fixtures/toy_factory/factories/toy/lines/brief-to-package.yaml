@@ -1,0 +1,14 @@
+id: brief-to-package
+version: 1.0.0
+
+input_artifacts:
+  - brief
+
+output_artifacts:
+  - package
+
+stages:
+  - outline.make
+  - draft.write
+  - draft.review
+  - package.build

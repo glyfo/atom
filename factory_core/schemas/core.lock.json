@@ -1,6 +1,6 @@
 {
   "core_tag": null,
-  "core_commit": "aa298981224401d401ed9283c00cd1afaf13e293",
+  "core_commit": "5099cff7d6c24aa73c8e181d372e841a3a7d167e",
   "published": false,
   "note": "Draft: the record schemas come from an unpublished branch of AI Factory Core (release/0.7.18). Before this merges to main, publish that release, set core_tag to its tag and published to true.",
   "files": {
@@ -11,7 +11,7 @@
     "evidence.schema.json": "b46c1426105365a5aeb8064ec88be2626b9d8d36f9f7c454a32cba8c6f2f839d",
     "factory.schema.json": "fed231829ea73f61a0a289ff1e949ddcea014da9c3e70ffdb4bfdcdf4b8be3ba",
     "line.schema.json": "7f3629e2ced675fc05ab619d604f4e62eb4e292a97ea560e2a2fa1295d7ef040",
-    "run.schema.json": "8c6bc9ba9c2e0dce1a96e92a957fef4677e2954450ec6ead9609c29ae19f4961",
+    "run.schema.json": "7f8dad3912d95ad96105cd36d772d954b9b896de27a77aa204d208effc13ac77",
     "skill.schema.json": "4aa369aaae2d2a62c4091f5ee581aba1352e9f05024cf046de91eeae7a0dd017",
     "stage-execution.schema.json": "c8776b1ccfd13aa053605ccdb90c049363aa3dfeeab805d17fa3b704a919ef2e",
     "stage.schema.json": "c1bb29ecb41b4820cd9b8595d29abce584c327d469a7a281a7ae1f1c3d49acfe"

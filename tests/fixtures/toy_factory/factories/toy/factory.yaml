@@ -1,0 +1,8 @@
+id: toy
+name: Toy Factory
+version: 1.0.0
+purpose: Turn a short brief into a reviewed package, to exercise the runtime core with no business domain.
+outputs:
+  - package
+lines:
+  - brief-to-package

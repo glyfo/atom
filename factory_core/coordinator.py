@@ -1,0 +1,320 @@
+"""Runs a Line: it plans from the Artifacts, executes each Stage through the ports, records everything and decides.
+
+Only this module decides whether a Run or a Stage execution continues, retries, waits, completes or fails (OPS-005).
+Executors return results and never decide. The state of a Run is derived from its records, so a Run resumes after a restart.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Mapping
+import uuid
+
+from . import scheduler
+from .acceptance import input_problems
+from .artifacts import contract_problems
+from .definitions import Snapshot, StageDefinition
+from .ports import AgentExecutor, ArtifactRef, ArtifactStore, Clock, CriterionVerdict, GateDecision, HumanGate, SkillExecutor, SkillRequest, SkillResult
+from .records import AttemptRecord, RecordStore, RunRecord
+from .safety import validate_identifier
+
+TERMINAL = ("done", "failed")
+
+
+class DefinitionChangedError(RuntimeError):
+    """The definitions differ from the ones the Run started with. A definition never changes during a Run (OPS-006)."""
+
+
+class RunStateError(RuntimeError):
+    """The requested action does not fit the state of the Run."""
+
+
+@dataclass(frozen=True)
+class RecoveryPolicy:
+    """How many consecutive attempts a Stage may use before it fails."""
+
+    max_attempts: int = 1
+
+
+@dataclass(frozen=True)
+class Executors:
+    logic: SkillExecutor | None = None
+    agent: AgentExecutor | None = None
+    human: HumanGate | None = None
+
+
+@dataclass
+class _Outcome:
+    entries: list[dict[str, object]] = field(default_factory=list)
+    result: SkillResult | None = None
+    decision: GateDecision | None = None
+    waiting: bool = False
+    failure: str | None = None
+
+
+def iso(unix_nano: int) -> str:
+    return datetime.fromtimestamp(unix_nano / 1e9, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+class Coordinator:
+    def __init__(
+        self, snapshot: Snapshot, records: RecordStore, artifacts: ArtifactStore, executors: Executors, clock: Clock,
+        workspace_root: Path, policy: RecoveryPolicy = RecoveryPolicy(),
+    ) -> None:
+        if policy.max_attempts < 1:
+            raise ValueError("max_attempts must be at least 1")
+        self.snapshot, self.records, self.artifacts, self.executors = snapshot, records, artifacts, executors
+        self.clock, self.workspace_root, self.policy = clock, workspace_root, policy
+
+    # -- starting and resuming -------------------------------------------------
+
+    def start(self, inputs: Mapping[str, Path], run_id: str | None = None) -> str:
+        """Create a Run, register its inputs as instances and record the Run as requested. Nothing executes yet."""
+        line = self.snapshot.line
+        if set(inputs) != set(line.inputs):
+            raise RunStateError(f"The Line needs exactly these inputs: {sorted(line.inputs)}")
+        run_id = validate_identifier(run_id or f"run-{uuid.uuid4()}", "Run id")
+        refs = []
+        for artifact_type in line.inputs:
+            definition = self.snapshot.artifacts[artifact_type]
+            problems = contract_problems(definition, inputs[artifact_type])
+            if problems:
+                raise RunStateError(f"Input '{artifact_type}' does not meet its contract: " + "; ".join(problems))
+            refs.append(self.artifacts.put(run_id, artifact_type, definition.version, inputs[artifact_type], {"kind": "imported", "source": str(inputs[artifact_type])}, "passed"))
+        self.records.append_run({
+            "id": run_id, "factory": self.snapshot.factory_id, "factory_version": self.snapshot.factory_version, "line": line.id,
+            "line_version": line.version, "status": "requested", "inputs": [ref.artifact_id for ref in refs],
+            "started_at": iso(self.clock.now_unix_nano()), "definition_digest": self.snapshot.digest,
+        })
+        return run_id
+
+    def advance(self, run_id: str) -> RunRecord:
+        """Execute ready Stages until the Run is done, has failed or waits for a person. Safe to call again after a restart."""
+        run = self.records.latest_run(run_id)
+        if run["status"] in TERMINAL:
+            return run
+        if run.get("definition_digest") != self.snapshot.digest:
+            raise DefinitionChangedError(f"The definitions changed since Run '{run_id}' started")
+        if run["status"] == "requested" or "wait_reason" in run:
+            run = self._revision(run, status="running", drop=("wait_reason",))
+        budget = len(self.snapshot.line.stages) * (self.policy.max_attempts + 2)
+        while True:
+            budget -= 1
+            if budget < 0:
+                raise RunStateError(f"Run '{run_id}' did not make progress")
+            done = self._done_stages(run_id)
+            if len(done) == len(self.snapshot.line.stages):
+                return self._revision(run, status="done", ended_at=iso(self.clock.now_unix_nano()))
+            candidates = scheduler.ready(self.snapshot, done)
+            if not candidates:
+                raise RunStateError(f"No Stage of Run '{run_id}' can run")
+            outcome = self._execute(run, candidates[0])
+            if outcome == "waiting":
+                return self._revision(run, status="running", wait_reason=candidates[0])
+            if outcome == "failed":
+                return self._revision(run, status="failed", ended_at=iso(self.clock.now_unix_nano()))
+
+    def rerun_stage(self, run_id: str, stage_id: str, reason: str) -> None:
+        """Ask for a Stage to run again. It adds a pending revision, and the Stages that depend on it run again only if their input changes."""
+        run = self.records.latest_run(run_id)
+        if run["status"] != "running":
+            raise RunStateError(f"Run '{run_id}' is '{run['status']}', and only a running Run can rerun a Stage")
+        if stage_id not in self.snapshot.stages or not reason.strip():
+            raise RunStateError("A rerun needs a Stage of the Line and a reason")
+        attempts = len(self.records.attempts(run_id, stage_id))
+        self.records.append_stage_execution({"run": run_id, "stage": stage_id, "stage_version": self.snapshot.stages[stage_id].version, "status": "pending", "attempts": attempts})
+
+    # -- state derived from the records ---------------------------------------
+
+    def _revision(self, run: RunRecord, drop: tuple[str, ...] = (), **changes: object) -> RunRecord:
+        updated: dict[str, object] = {key: value for key, value in run.items() if key not in drop}
+        updated.update(changes)
+        self.records.append_run(updated)  # type: ignore[arg-type]
+        return updated  # type: ignore[return-value]
+
+    def _accepted(self, run_id: str, stage_id: str) -> AttemptRecord | None:
+        accepted = [record for record in self.records.attempts(run_id, stage_id) if record["outcome"] == "accepted"]
+        return accepted[-1] if accepted else None
+
+    def _current_input(self, run_id: str, run: RunRecord, artifact: str, done: set[str]) -> ArtifactRef | None:
+        if artifact in self.snapshot.line.inputs:
+            refs = [self.artifacts.get(run_id, item) for item in run["inputs"]]
+            return next((ref for ref in refs if ref.type == artifact), None)
+        provider = scheduler.provider_of(self.snapshot, artifact)
+        accepted = self._accepted(run_id, provider) if provider in done and provider else None
+        for item in accepted["outputs"] if accepted else []:
+            ref = self.artifacts.get(run_id, item)
+            if ref.type == artifact:
+                return ref
+        return None
+
+    def _done_stages(self, run_id: str) -> set[str]:
+        run = self.records.latest_run(run_id)
+        done: set[str] = set()
+        for _ in self.snapshot.line.stages:
+            for stage_id in self.snapshot.line.stages:
+                if stage_id in done:
+                    continue
+                execution = self.records.latest_stage_execution(run_id, stage_id)
+                accepted = self._accepted(run_id, stage_id)
+                if execution is None or execution["status"] != "done" or accepted is None:
+                    continue
+                refs = [self._current_input(run_id, run, artifact, done) for artifact in self.snapshot.stages[stage_id].inputs]
+                if all(ref is not None for ref in refs) and [ref.artifact_id for ref in refs if ref] == accepted["inputs"]:
+                    done.add(stage_id)
+        return done
+
+    # -- executing one Stage --------------------------------------------------
+
+    def _stage_record(self, run_id: str, stage: StageDefinition, status: str, attempts: int, **times: str) -> None:
+        self.records.append_stage_execution({"run": run_id, "stage": stage.id, "stage_version": stage.version, "status": status, "attempts": attempts, **times})  # type: ignore[typeddict-item]
+
+    def _execute(self, run: RunRecord, stage_id: str) -> str:
+        """Run one attempt of a Stage and return 'continue', 'waiting' or 'failed'."""
+        run_id, stage = run["id"], self.snapshot.stages[stage_id]
+        done = self._done_stages(run_id)
+        refs = [self._current_input(run_id, run, artifact, done) for artifact in stage.inputs]
+        attempts = self.records.attempts(run_id, stage_id)
+        number = len(attempts) + 1
+        started = iso(self.clock.now_unix_nano())
+        latest = self.records.latest_stage_execution(run_id, stage_id)
+        if latest is None or latest["status"] != "running":
+            self._stage_record(run_id, stage, "running", len(attempts), started_at=started)
+        outcome = self._attempt(run_id, stage, [ref for ref in refs if ref], number, len(refs) != sum(ref is not None for ref in refs))
+        if outcome.waiting:
+            return "waiting"
+        record = self._conclude(run_id, stage, number, started, refs, outcome)
+        streak = 0
+        for item in reversed(self.records.attempts(run_id, stage_id)):
+            if item["outcome"] == "accepted":
+                break
+            streak += 1
+        ended = iso(self.clock.now_unix_nano())
+        if record["outcome"] == "accepted":
+            self._stage_record(run_id, stage, "done", number, started_at=started, ended_at=ended)
+            return "continue"
+        if streak >= self.policy.max_attempts:
+            self._stage_record(run_id, stage, "failed", number, started_at=started, ended_at=ended)
+            return "failed"
+        self._stage_record(run_id, stage, "running", number, started_at=started)
+        return "continue"
+
+    def _attempt(self, run_id: str, stage: StageDefinition, refs: list[ArtifactRef], number: int, missing_input: bool) -> _Outcome:
+        outcome = _Outcome()
+        if missing_input:
+            outcome.entries.append({"executor": "logic", "result": "refused", "reason": "an input of the Stage is not available"})
+            outcome.failure = "missing input"
+            return outcome
+        definitions = {ref.type: self.snapshot.artifacts[ref.type] for ref in refs}
+        problems = [f"{ref.type}: {problem}" for ref in refs for problem in input_problems(ref, definitions[ref.type], self.artifacts)]
+        if problems:
+            outcome.entries.append({"executor": "logic", "result": "refused", "reason": "; ".join(problems)})
+            outcome.failure = "input refused"
+            return outcome
+        workspace = self.workspace_root / run_id / stage.id / f"{number:03d}"
+        workspace.mkdir(parents=True, exist_ok=True)
+        try:
+            if stage.executor == "human":
+                self._human(run_id, stage, refs, outcome)
+            elif stage.executor == "agent":
+                self._agent(run_id, stage, refs, number, workspace, outcome)
+            else:
+                self._logic(run_id, stage, refs, number, workspace, outcome)
+        except Exception as error:  # noqa: BLE001 - an executor must never leave the attempt open
+            outcome.entries.append({"executor": stage.executor if stage.executor != "human" else "logic", "result": "failed", "reason": f"unexpected {type(error).__name__}: {error}"})
+            outcome.failure = "unexpected error"
+            outcome.result = None
+        return outcome
+
+    def _request(self, run_id: str, stage: StageDefinition, refs: list[ArtifactRef], number: int, workspace: Path, skill: str) -> SkillRequest:
+        return SkillRequest(run_id, stage.id, number, skill, tuple(refs), workspace)
+
+    def _logic(self, run_id: str, stage: StageDefinition, refs: list[ArtifactRef], number: int, workspace: Path, outcome: _Outcome) -> None:
+        executor = self.executors.logic
+        if executor is None or not stage.skills:
+            outcome.entries.append({"executor": "logic", "result": "not_covered", "reason": "no logic executor or no Skill for this Stage"})
+            outcome.failure = "not covered"
+            return
+        outputs: dict[str, Path] = {}
+        verdicts: list[CriterionVerdict] = []
+        for skill in stage.skills:
+            result = executor.execute(self._request(run_id, stage, refs, number, workspace, skill))
+            if result.not_covered is not None:
+                outcome.entries.append({"executor": "logic", "result": "not_covered", "reason": result.not_covered, "skills": [skill]})
+                outcome.failure = "not covered"
+                return
+            outputs.update(result.outputs)
+            verdicts.extend(result.verdicts)
+        outcome.entries.append({"executor": "logic", "result": "produced", "skills": list(stage.skills)})
+        outcome.result = SkillResult(outputs, verdicts)
+
+    def _agent(self, run_id: str, stage: StageDefinition, refs: list[ArtifactRef], number: int, workspace: Path, outcome: _Outcome) -> None:
+        executor = self.executors.agent
+        if executor is None:
+            outcome.entries.append({"executor": "agent", "result": "not_covered", "reason": "no agent executor is configured"})
+            outcome.failure = "no agent"
+            return
+        instructions = "\n\n".join(self.snapshot.skills[name].instructions for name in stage.skills)
+        result = executor.execute(self._request(run_id, stage, refs, number, workspace, stage.skills[0] if stage.skills else ""), instructions, stage.skills)
+        if result.not_covered is not None:
+            outcome.entries.append({"executor": "agent", "result": "not_covered", "reason": result.not_covered, "skills": list(stage.skills)})
+            outcome.failure = "not covered"
+            return
+        outcome.entries.append({"executor": "agent", "result": "produced", "skills": list(stage.skills)})
+        outcome.result = result
+
+    def _human(self, run_id: str, stage: StageDefinition, refs: list[ArtifactRef], outcome: _Outcome) -> None:
+        gate = self.executors.human
+        decision = gate.decision(run_id, stage.id, refs[0]) if gate is not None else None
+        if decision is None:
+            outcome.waiting = True
+            return
+        outcome.decision = decision
+        verdict = "approve" if decision.approved else "reject"
+        entry: dict[str, object] = {"executor": "human", "result": verdict, "role": decision.role}
+        if decision.reason:
+            entry["reason"] = decision.reason
+        outcome.entries.append(entry)
+        if not decision.approved:
+            outcome.failure = "rejected by a person"
+
+    def _outputs_of(self, stage: StageDefinition, refs: list[ArtifactRef], outcome: _Outcome) -> dict[str, Path]:
+        if outcome.decision is not None and outcome.decision.approved:
+            return dict(outcome.decision.outputs) or {stage.outputs[0]: self.artifacts.resolve(refs[0])}
+        return dict(outcome.result.outputs) if outcome.result else {}
+
+    def _conclude(self, run_id: str, stage: StageDefinition, number: int, started: str, refs: list[ArtifactRef], outcome: _Outcome) -> AttemptRecord:
+        problems: list[str] = []
+        outputs = self._outputs_of(stage, refs, outcome) if outcome.failure is None else {}
+        verdicts = {item.criterion_id: item for item in (outcome.result.verdicts if outcome.result else ())}
+        criteria: list[dict[str, object]] = []
+        if outcome.failure is None:
+            for artifact in stage.outputs:
+                path = outputs.get(artifact)
+                found = [f"{artifact}: the output was not produced"] if path is None else [f"{artifact}: {item}" for item in contract_problems(self.snapshot.artifacts[artifact], path)]
+                problems.extend(found)
+            if outcome.decision is None:
+                for criterion in stage.acceptance:
+                    verdict = verdicts.get(criterion)
+                    passed = verdict is not None and verdict.passed
+                    criteria.append({"id": criterion, "passed": passed})
+                    if not passed:
+                        problems.append(f"criterion '{criterion}' " + (f"failed: {verdict.reason}" if verdict else "has no verdict"))
+        ids: list[str] = []
+        accepted = outcome.failure is None and not problems
+        if accepted:
+            produced_by = {"factory_version": self.snapshot.factory_version, "line": self.snapshot.line.id, "stage": stage.id, "run": run_id}
+            ids = [self.artifacts.put(run_id, artifact, self.snapshot.artifacts[artifact].version, outputs[artifact], produced_by, "passed").artifact_id for artifact in stage.outputs]
+        elif problems:
+            outcome.entries[-1] = {**outcome.entries[-1], "reason": "; ".join(problems)}
+        record: AttemptRecord = {
+            "run": run_id, "stage": stage.id, "number": number, "executors": outcome.entries,
+            "outcome": "accepted" if accepted else ("rejected" if problems or outcome.decision is not None else "failed"),
+            "inputs": [ref.artifact_id for ref in refs], "outputs": ids, "started_at": started, "ended_at": iso(self.clock.now_unix_nano()),
+        }
+        if criteria:
+            record["criteria"] = criteria
+        self.records.write_attempt(record)
+        return record

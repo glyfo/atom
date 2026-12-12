@@ -1,0 +1,18 @@
+id: package.build
+version: 1.0.0
+objective: Assemble the approved draft into a package.
+
+input_artifacts:
+  - approved-draft
+
+output_artifacts:
+  - package
+
+execution:
+  mode: deterministic
+
+skills:
+  - package.assemble
+
+acceptance:
+  package-complete: The package lists every file it contains.

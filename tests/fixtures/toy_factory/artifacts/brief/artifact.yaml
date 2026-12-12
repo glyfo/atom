@@ -1,0 +1,7 @@
+id: brief
+version: 1.0.0
+description: The brief of the toy Factory.
+format: json
+contract:
+  required_fields:
+    - topic

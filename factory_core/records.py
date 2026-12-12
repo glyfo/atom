@@ -32,6 +32,7 @@ class _RunRequired(TypedDict):
 
 class RunRecord(_RunRequired, total=False):
     wait_reason: str
+    definition_digest: str
     ended_at: str
     cost: Cost
 

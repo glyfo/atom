@@ -1,0 +1,18 @@
+id: draft.write
+version: 1.0.0
+objective: Write a draft that follows the outline.
+
+input_artifacts:
+  - outline
+
+output_artifacts:
+  - draft
+
+execution:
+  mode: adaptive
+
+skills:
+  - draft.compose
+
+acceptance:
+  draft-follows-outline: Every section of the outline appears in the draft.

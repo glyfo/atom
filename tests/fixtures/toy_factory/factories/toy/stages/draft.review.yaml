@@ -1,0 +1,16 @@
+id: draft.review
+version: 1.0.0
+objective: Record a person's decision on the draft.
+
+input_artifacts:
+  - draft
+
+output_artifacts:
+  - approved-draft
+
+execution:
+  mode: guided
+  executor: human
+
+acceptance:
+  decision-recorded: The decision and the role that made it are recorded.

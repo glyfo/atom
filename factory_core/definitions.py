@@ -1,0 +1,215 @@
+"""Load, validate and snapshot Factory definitions written in the Core format.
+
+Layout under a root: factories/<factory>/{factory.yaml,lines/*.yaml,stages/*.yaml}, skills/<group>/<skill>/skill.yaml
+and artifacts/<artifact>/artifact.yaml.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+import hashlib
+import json
+from pathlib import Path
+
+from . import yamlsubset
+from .safety import validate_identifier
+from .schema import load_schema, validate
+
+
+class DefinitionError(ValueError):
+    """The definitions are not valid. `problems` lists every one that was found."""
+
+    def __init__(self, problems: list[str]) -> None:
+        super().__init__("Invalid definitions: " + "; ".join(problems))
+        self.problems = problems
+
+
+@dataclass(frozen=True)
+class ArtifactDefinition:
+    id: str
+    version: str
+    format: str
+    required_fields: tuple[str, ...]
+    raw: dict[str, object]
+
+
+@dataclass(frozen=True)
+class SkillDefinition:
+    id: str
+    version: str
+    kind: str
+    entrypoint: str
+    instructions: str
+    raw: dict[str, object]
+
+
+@dataclass(frozen=True)
+class StageDefinition:
+    id: str
+    version: str
+    objective: str
+    inputs: tuple[str, ...]
+    outputs: tuple[str, ...]
+    mode: str
+    executor: str
+    skills: tuple[str, ...]
+    acceptance: dict[str, str]
+    raw: dict[str, object]
+
+
+@dataclass(frozen=True)
+class LineDefinition:
+    id: str
+    version: str
+    inputs: tuple[str, ...]
+    outputs: tuple[str, ...]
+    stages: tuple[str, ...]
+    raw: dict[str, object]
+
+
+@dataclass(frozen=True)
+class Snapshot:
+    """The definitions one Run uses. Its digest is recorded in the Run so that a change during the Run is detected."""
+
+    factory_id: str
+    factory_version: str
+    line: LineDefinition
+    stages: dict[str, StageDefinition]
+    skills: dict[str, SkillDefinition]
+    artifacts: dict[str, ArtifactDefinition]
+    digest: str
+
+
+def _strings(value: object) -> tuple[str, ...]:
+    return tuple(item for item in value if isinstance(item, str)) if isinstance(value, list) else ()
+
+
+def _read(path: Path, schema: str | None, problems: list[str]) -> dict[str, object] | None:
+    try:
+        value = yamlsubset.parse(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, yamlsubset.DefinitionSyntaxError) as error:
+        problems.append(f"{path.name}: {error}")
+        return None
+    if schema is not None:
+        problems.extend(f"{path.name}: {problem}" for problem in validate(value, load_schema(schema)))
+    return value
+
+
+def _default_executor(execution: dict[str, object]) -> str:
+    executor = execution.get("executor")
+    if isinstance(executor, str):
+        return executor
+    return "logic" if execution.get("mode") == "deterministic" else "agent"
+
+
+def _stage(raw: dict[str, object]) -> StageDefinition:
+    execution = raw["execution"] if isinstance(raw.get("execution"), dict) else {}
+    acceptance = raw["acceptance"] if isinstance(raw.get("acceptance"), dict) else {}
+    return StageDefinition(
+        id=str(raw["id"]), version=str(raw["version"]), objective=str(raw["objective"]), inputs=_strings(raw.get("input_artifacts")),
+        outputs=_strings(raw.get("output_artifacts")), mode=str(execution.get("mode", "")), executor=_default_executor(execution),  # type: ignore[arg-type]
+        skills=_strings(raw.get("skills")), acceptance={str(k): str(v) for k, v in acceptance.items()}, raw=raw,  # type: ignore[union-attr]
+    )
+
+
+def _artifact(raw: dict[str, object]) -> ArtifactDefinition:
+    contract = raw.get("contract")
+    required = _strings(contract.get("required_fields")) if isinstance(contract, dict) else ()
+    return ArtifactDefinition(str(raw["id"]), str(raw["version"]), str(raw["format"]), required, raw)
+
+
+def _skill(raw: dict[str, object], directory: Path) -> SkillDefinition:
+    implementation = raw["implementation"] if isinstance(raw.get("implementation"), dict) else {}
+    entrypoint = str(implementation.get("entrypoint", ""))  # type: ignore[union-attr]
+    target = directory / entrypoint
+    instructions = target.read_text(encoding="utf-8") if entrypoint and target.is_file() and target.suffix == ".md" else ""
+    return SkillDefinition(str(raw["id"]), str(raw["version"]), str(implementation.get("type", "")), entrypoint, instructions, raw)  # type: ignore[union-attr]
+
+
+def _check_graph(line: LineDefinition, stages: dict[str, StageDefinition], problems: list[str]) -> None:
+    producers: dict[str, list[str]] = {}
+    for stage_id in line.stages:
+        for artifact in stages[stage_id].outputs:
+            producers.setdefault(artifact, []).append(stage_id)
+    for stage_id in line.stages:
+        for artifact in stages[stage_id].inputs:
+            providers = [source for source in producers.get(artifact, []) if source != stage_id] + (["line"] if artifact in line.inputs else [])
+            if not providers:
+                problems.append(f"Stage '{stage_id}' input '{artifact}' has no provider")
+            elif len(providers) > 1:
+                problems.append(f"Stage '{stage_id}' input '{artifact}' has more than one provider")
+    for artifact in line.outputs:
+        if artifact not in producers:
+            problems.append(f"no Stage produces Line output '{artifact}'")
+    ordered: list[str] = []
+    for _ in line.stages:
+        for stage_id in line.stages:
+            wanted = [a for a in stages[stage_id].inputs if a not in line.inputs]
+            if stage_id not in ordered and all(any(p in ordered for p in producers[a]) for a in wanted if a in producers):
+                ordered.append(stage_id)
+    if len(ordered) != len(line.stages):
+        problems.append(f"Line '{line.id}': the Stage dependencies contain a cycle")
+
+
+def load_definitions(root: Path, factory_id: str, line_id: str) -> Snapshot:
+    """Load one Line of one Factory with everything it uses, validate it, and return its snapshot."""
+    validate_identifier(factory_id, "Factory id")
+    validate_identifier(line_id, "Line id")
+    problems: list[str] = []
+    base = root / "factories" / factory_id
+    factory_raw = _read(base / "factory.yaml", "factory", problems)
+    line_raw = _read(base / "lines" / f"{line_id}.yaml", "line", problems)
+    if factory_raw is None or line_raw is None or problems:
+        raise DefinitionError(problems or ["Factory or Line not found"])
+    line = LineDefinition(str(line_raw["id"]), str(line_raw["version"]), _strings(line_raw["input_artifacts"]), _strings(line_raw["output_artifacts"]), _strings(line_raw["stages"]), line_raw)
+    stages: dict[str, StageDefinition] = {}
+    for stage_id in line.stages:
+        raw = _read(base / "stages" / f"{stage_id}.yaml", "stage", problems)
+        if raw is not None:
+            stages[stage_id] = _stage(raw)
+    skills = _load_skills(root, stages, problems)
+    artifacts = _load_artifacts(root, line, stages, problems)
+    if problems:
+        raise DefinitionError(problems)
+    _check_graph(line, stages, problems)
+    for stage in stages.values():
+        problems.extend(_stage_problems(stage, skills))
+    if problems:
+        raise DefinitionError(problems)
+    payload = {"factory": factory_raw, "line": line_raw, "stages": {k: v.raw for k, v in sorted(stages.items())},
+               "skills": {k: [v.raw, v.instructions] for k, v in sorted(skills.items())}, "artifacts": {k: v.raw for k, v in sorted(artifacts.items())}}
+    digest = hashlib.sha256(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+    return Snapshot(str(factory_raw["id"]), str(factory_raw["version"]), line, stages, skills, artifacts, digest)
+
+
+def _load_skills(root: Path, stages: dict[str, StageDefinition], problems: list[str]) -> dict[str, SkillDefinition]:
+    wanted = {skill for stage in stages.values() for skill in stage.skills}
+    found: dict[str, SkillDefinition] = {}
+    for path in sorted((root / "skills").glob("*/*/skill.yaml")):
+        raw = _read(path, "skill", problems)
+        if raw is not None and raw.get("id") in wanted:
+            found[str(raw["id"])] = _skill(raw, path.parent)
+    problems.extend(f"unknown Skill '{skill}'" for skill in sorted(wanted - set(found)))
+    return found
+
+
+def _load_artifacts(root: Path, line: LineDefinition, stages: dict[str, StageDefinition], problems: list[str]) -> dict[str, ArtifactDefinition]:
+    wanted = set(line.inputs) | set(line.outputs) | {a for stage in stages.values() for a in stage.inputs + stage.outputs}
+    found: dict[str, ArtifactDefinition] = {}
+    for artifact_id in sorted(wanted):
+        raw = _read(root / "artifacts" / artifact_id / "artifact.yaml", "artifact", problems) if (root / "artifacts" / artifact_id / "artifact.yaml").is_file() else None
+        if raw is None:
+            if not (root / "artifacts" / artifact_id / "artifact.yaml").is_file():
+                problems.append(f"unknown Artifact '{artifact_id}'")
+            continue
+        found[artifact_id] = _artifact(raw)
+    return found
+
+
+def _stage_problems(stage: StageDefinition, skills: dict[str, SkillDefinition]) -> list[str]:
+    problems = []
+    if stage.executor == "logic":
+        problems.extend(f"Stage '{stage.id}': Skill '{name}' is instructions and cannot run as logic" for name in stage.skills if skills[name].kind == "instructional")
+    if stage.executor == "human" and (len(stage.inputs) != 1 or len(stage.outputs) != 1):
+        problems.append(f"Stage '{stage.id}': a human gate needs exactly one input and one output Artifact")
+    return problems
