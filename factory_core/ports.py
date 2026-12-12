@@ -71,12 +71,17 @@ class HumanGate(Protocol):
 
 @dataclass(frozen=True)
 class GateDecision:
-    """A decision of a person. When it approves and gives no outputs, the approved input is carried forward as the output."""
+    """A decision of a person. When it approves and gives no outputs, the approved input is carried forward as the output.
+
+    When `artifact_sha256` is given, the decision applies to that content only. A decision about content that has since
+    changed is stale and does not count.
+    """
 
     approved: bool
     role: str
     reason: str = ""
     outputs: Mapping[str, Path] = field(default_factory=dict)
+    artifact_sha256: str | None = None
 
 
 class ArtifactStore(Protocol):

@@ -33,9 +33,17 @@ class RunStateError(RuntimeError):
 
 @dataclass(frozen=True)
 class RecoveryPolicy:
-    """How many consecutive attempts a Stage may use before it fails."""
+    """How many consecutive attempts a Stage may use before it fails, by default and for chosen Stages.
+
+    Only an attempt that can end differently is tried again: a rejected result, an executor error or an unexpected failure.
+    A refused input, a missing executor, an executor that does not cover the case and a person's rejection are not retried.
+    """
 
     max_attempts: int = 1
+    per_stage: Mapping[str, int] = field(default_factory=dict)
+
+    def limit(self, stage_id: str) -> int:
+        return self.per_stage.get(stage_id, self.max_attempts)
 
 
 @dataclass(frozen=True)
@@ -52,6 +60,7 @@ class _Outcome:
     decision: GateDecision | None = None
     waiting: bool = False
     failure: str | None = None
+    retryable: bool = True
 
 
 def iso(unix_nano: int) -> str:
@@ -63,8 +72,11 @@ class Coordinator:
         self, snapshot: Snapshot, records: RecordStore, artifacts: ArtifactStore, executors: Executors, clock: Clock,
         workspace_root: Path, policy: RecoveryPolicy = RecoveryPolicy(),
     ) -> None:
-        if policy.max_attempts < 1:
-            raise ValueError("max_attempts must be at least 1")
+        if policy.max_attempts < 1 or any(limit < 1 for limit in policy.per_stage.values()):
+            raise ValueError("every attempt limit must be at least 1")
+        unknown = set(policy.per_stage) - set(snapshot.stages)
+        if unknown:
+            raise ValueError(f"The recovery policy names Stages that the Line does not have: {sorted(unknown)}")
         self.snapshot, self.records, self.artifacts, self.executors = snapshot, records, artifacts, executors
         self.clock, self.workspace_root, self.policy = clock, workspace_root, policy
 
@@ -99,7 +111,7 @@ class Coordinator:
             raise DefinitionChangedError(f"The definitions changed since Run '{run_id}' started")
         if run["status"] == "requested" or "wait_reason" in run:
             run = self._revision(run, status="running", drop=("wait_reason",))
-        budget = len(self.snapshot.line.stages) * (self.policy.max_attempts + 2)
+        budget = len(self.snapshot.line.stages) * (max([self.policy.max_attempts, *self.policy.per_stage.values()]) + 2)
         while True:
             budget -= 1
             if budget < 0:
@@ -195,7 +207,7 @@ class Coordinator:
         if record["outcome"] == "accepted":
             self._stage_record(run_id, stage, "done", number, started_at=started, ended_at=ended)
             return "continue"
-        if streak >= self.policy.max_attempts:
+        if not outcome.retryable or streak >= self.policy.limit(stage_id):
             self._stage_record(run_id, stage, "failed", number, started_at=started, ended_at=ended)
             return "failed"
         self._stage_record(run_id, stage, "running", number, started_at=started)
@@ -205,13 +217,13 @@ class Coordinator:
         outcome = _Outcome()
         if missing_input:
             outcome.entries.append({"executor": "logic", "result": "refused", "reason": "an input of the Stage is not available"})
-            outcome.failure = "missing input"
+            outcome.failure, outcome.retryable = "missing input", False
             return outcome
         definitions = {ref.type: self.snapshot.artifacts[ref.type] for ref in refs}
         problems = [f"{ref.type}: {problem}" for ref in refs for problem in input_problems(ref, definitions[ref.type], self.artifacts)]
         if problems:
             outcome.entries.append({"executor": "logic", "result": "refused", "reason": "; ".join(problems)})
-            outcome.failure = "input refused"
+            outcome.failure, outcome.retryable = "input refused", False
             return outcome
         workspace = self.workspace_root / run_id / stage.id / f"{number:03d}"
         workspace.mkdir(parents=True, exist_ok=True)
@@ -235,7 +247,7 @@ class Coordinator:
         executor = self.executors.logic
         if executor is None or not stage.skills:
             outcome.entries.append({"executor": "logic", "result": "not_covered", "reason": "no logic executor or no Skill for this Stage"})
-            outcome.failure = "not covered"
+            outcome.failure, outcome.retryable = "not covered", False
             return
         outputs: dict[str, Path] = {}
         verdicts: list[CriterionVerdict] = []
@@ -243,7 +255,7 @@ class Coordinator:
             result = executor.execute(self._request(run_id, stage, refs, number, workspace, skill))
             if result.not_covered is not None:
                 outcome.entries.append({"executor": "logic", "result": "not_covered", "reason": result.not_covered, "skills": [skill]})
-                outcome.failure = "not covered"
+                outcome.failure, outcome.retryable = "not covered", False
                 return
             outputs.update(result.outputs)
             verdicts.extend(result.verdicts)
@@ -254,13 +266,13 @@ class Coordinator:
         executor = self.executors.agent
         if executor is None:
             outcome.entries.append({"executor": "agent", "result": "not_covered", "reason": "no agent executor is configured"})
-            outcome.failure = "no agent"
+            outcome.failure, outcome.retryable = "no agent", False
             return
         instructions = "\n\n".join(self.snapshot.skills[name].instructions for name in stage.skills)
         result = executor.execute(self._request(run_id, stage, refs, number, workspace, stage.skills[0] if stage.skills else ""), instructions, stage.skills)
         if result.not_covered is not None:
             outcome.entries.append({"executor": "agent", "result": "not_covered", "reason": result.not_covered, "skills": list(stage.skills)})
-            outcome.failure = "not covered"
+            outcome.failure, outcome.retryable = "not covered", False
             return
         outcome.entries.append({"executor": "agent", "result": "produced", "skills": list(stage.skills)})
         outcome.result = result
@@ -268,6 +280,8 @@ class Coordinator:
     def _human(self, run_id: str, stage: StageDefinition, refs: list[ArtifactRef], outcome: _Outcome) -> None:
         gate = self.executors.human
         decision = gate.decision(run_id, stage.id, refs[0]) if gate is not None else None
+        if decision is not None and decision.artifact_sha256 is not None and decision.artifact_sha256 != refs[0].sha256:
+            decision = None
         if decision is None:
             outcome.waiting = True
             return
@@ -278,7 +292,7 @@ class Coordinator:
             entry["reason"] = decision.reason
         outcome.entries.append(entry)
         if not decision.approved:
-            outcome.failure = "rejected by a person"
+            outcome.failure, outcome.retryable = "rejected by a person", False
 
     @staticmethod
     def _default_source(stage: StageDefinition) -> str:
