@@ -1,6 +1,6 @@
 # Core runtime plan
 
-Status: plan. This document says how Atom becomes an implementation of AI Factory Core 0.7.17, with a domain-independent runtime core and one adapter per Factory. Nothing here is implemented yet.
+Status: plan. This document says how Atom becomes an implementation of AI Factory Core 0.7.18, with a domain-independent runtime core and one adapter per Factory. Built so far, in `factory_core/`: phases 0, 1, 2, 3b and 4 and the emission of the trace. Not built: phase 3a (packages) and phases 5 to 9, which move the Factories over.
 
 ## Goal
 
@@ -60,7 +60,7 @@ The core writes each record as a document validated against the Core schema at t
 
 ## Version pins
 
-The runtime is built against a tagged release of Core and not against a moving checkout. The implementation manifest records the Core tag, the version of every loaded definition and a checksum of the snapshot. Today the pin is `v0.7.17`: its definitions equal those of `v0.7.16`, and only the package tool was removed. Core holds no package implementation, so `factory_core/aifact` implements PKG-001 to PKG-014 itself, with the hostile-archive cases as tests, and it may start from the tool of the `v0.7.16` tag as history. Production code never imports a script from a sibling checkout.
+The runtime is built against a tagged release of Core and not against a moving checkout. The implementation manifest records the Core tag, the version of every loaded definition and a checksum of the snapshot. The pin is `v0.7.18`, which published the schemas of the Run, Stage execution and Attempt records. Earlier tags had no such schemas. Core holds no package implementation, so `factory_core/aifact` implements PKG-001 to PKG-014 itself, with the hostile-archive cases as tests, and it may start from the tool of the `v0.7.16` tag as history. Production code never imports a script from a sibling checkout.
 
 ## Delivery
 
