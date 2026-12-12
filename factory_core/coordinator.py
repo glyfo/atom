@@ -88,6 +88,12 @@ class Coordinator:
         if set(inputs) != set(line.inputs):
             raise RunStateError(f"The Line needs exactly these inputs: {sorted(line.inputs)}")
         run_id = validate_identifier(run_id or f"run-{uuid.uuid4()}", "Run id")
+        try:
+            self.records.latest_run(run_id)
+        except FileNotFoundError:
+            pass
+        else:
+            raise RunStateError(f"Run '{run_id}' already exists")
         refs = []
         for artifact_type in line.inputs:
             definition = self.snapshot.artifacts[artifact_type]
@@ -109,8 +115,8 @@ class Coordinator:
             return run
         if run.get("definition_digest") != self.snapshot.digest:
             raise DefinitionChangedError(f"The definitions changed since Run '{run_id}' started")
-        if run["status"] == "requested" or "wait_reason" in run:
-            run = self._revision(run, status="running", drop=("wait_reason",))
+        if run["status"] == "requested":
+            run = self._revision(run, status="running")
         budget = len(self.snapshot.line.stages) * (max([self.policy.max_attempts, *self.policy.per_stage.values()]) + 2)
         while True:
             budget -= 1
@@ -124,7 +130,9 @@ class Coordinator:
                 raise RunStateError(f"No Stage of Run '{run_id}' can run")
             outcome = self._execute(run, candidates[0])
             if outcome == "waiting":
-                return self._revision(run, status="running", wait_reason=candidates[0])
+                return run if run.get("wait_reason") == candidates[0] else self._revision(run, status="running", wait_reason=candidates[0])
+            if "wait_reason" in run:
+                run = self._revision(run, drop=("wait_reason",))
             if outcome == "failed":
                 return self._revision(run, status="failed", ended_at=iso(self.clock.now_unix_nano()))
 
@@ -133,6 +141,8 @@ class Coordinator:
         run = self.records.latest_run(run_id)
         if run["status"] != "running":
             raise RunStateError(f"Run '{run_id}' is '{run['status']}', and only a running Run can rerun a Stage")
+        if run.get("definition_digest") != self.snapshot.digest:
+            raise DefinitionChangedError(f"The definitions changed since Run '{run_id}' started")
         if stage_id not in self.snapshot.stages or not reason.strip():
             raise RunStateError("A rerun needs a Stage of the Line and a reason")
         attempts = len(self.records.attempts(run_id, stage_id))

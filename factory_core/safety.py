@@ -11,6 +11,12 @@ import tempfile
 IDENTIFIER = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 
 
+def _umask() -> int:
+    current = os.umask(0)
+    os.umask(current)
+    return current
+
+
 class CorruptRecordError(RuntimeError):
     """A stored record exists and cannot be trusted. It is never read as empty."""
 
@@ -34,6 +40,7 @@ def _write_temporary(path: Path, text: str) -> str:
             handle.write(text)
             handle.flush()
             os.fsync(handle.fileno())
+        os.chmod(temporary, 0o666 & ~_umask())
     except BaseException:
         Path(temporary).unlink(missing_ok=True)
         raise
@@ -57,9 +64,27 @@ def create_text_exclusive(path: Path, text: str) -> None:
     """Create a file that must not exist yet, atomically. Raises FileExistsError when it does, and never overwrites."""
     temporary = _write_temporary(path, text)
     try:
-        os.link(temporary, path)
+        try:
+            os.link(temporary, path)
+        except FileExistsError:
+            raise
+        except OSError:
+            _create_without_links(Path(temporary), path)
     finally:
         Path(temporary).unlink(missing_ok=True)
+
+
+def _create_without_links(source: Path, path: Path) -> None:
+    """For a volume that has no hard links: still exclusive, but the content is copied after the name is taken."""
+    descriptor = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o666 & ~_umask())
+    try:
+        with os.fdopen(descriptor, "wb") as handle:
+            handle.write(source.read_bytes())
+            handle.flush()
+            os.fsync(handle.fileno())
+    except BaseException:
+        path.unlink(missing_ok=True)
+        raise
 
 
 def read_json_object(path: Path, what: str) -> dict[str, object]:

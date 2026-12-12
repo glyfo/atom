@@ -84,7 +84,8 @@ def _strings(value: object) -> tuple[str, ...]:
     return tuple(item for item in value if isinstance(item, str)) if isinstance(value, list) else ()
 
 
-def _read(path: Path, schema: str | None, problems: list[str]) -> dict[str, object] | None:
+def _read(path: Path, schema: str | None, problems: list[str], name: str | None = None) -> dict[str, object] | None:
+    """Read one definition. When `name` is given, the id inside the file must equal it (the name of the file or its directory)."""
     try:
         value = yamlsubset.parse(path.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, yamlsubset.DefinitionSyntaxError) as error:
@@ -92,6 +93,8 @@ def _read(path: Path, schema: str | None, problems: list[str]) -> dict[str, obje
         return None
     if schema is not None:
         problems.extend(f"{path.name}: {problem}" for problem in validate(value, load_schema(schema)))
+    if name is not None and value.get("id") != name:
+        problems.append(f"{path.name}: the id '{value.get('id')}' is not '{name}', the name it is stored under")
     return value
 
 
@@ -118,10 +121,13 @@ def _artifact(raw: dict[str, object]) -> ArtifactDefinition:
     return ArtifactDefinition(str(raw["id"]), str(raw["version"]), str(raw["format"]), required, raw)
 
 
-def _skill(raw: dict[str, object], directory: Path) -> SkillDefinition:
+def _skill(raw: dict[str, object], directory: Path, problems: list[str]) -> SkillDefinition:
     implementation = raw["implementation"] if isinstance(raw.get("implementation"), dict) else {}
     entrypoint = str(implementation.get("entrypoint", ""))  # type: ignore[union-attr]
-    target = directory / entrypoint
+    target = (directory / entrypoint).resolve() if entrypoint else directory
+    if entrypoint and directory.resolve() not in target.parents:
+        problems.append(f"Skill '{raw.get('id')}': the entrypoint leaves the Skill directory")
+        target = directory
     instructions = target.read_text(encoding="utf-8") if entrypoint and target.is_file() and target.suffix == ".md" else ""
     return SkillDefinition(str(raw["id"]), str(raw["version"]), str(implementation.get("type", "")), entrypoint, instructions, raw)  # type: ignore[union-attr]
 
@@ -161,10 +167,14 @@ def load_definitions(root: Path, factory_id: str, line_id: str) -> Snapshot:
     line_raw = _read(base / "lines" / f"{line_id}.yaml", "line", problems)
     if factory_raw is None or line_raw is None or problems:
         raise DefinitionError(problems or ["Factory or Line not found"])
+    if factory_raw.get("id") != factory_id or line_raw.get("id") != line_id:
+        raise DefinitionError(["the id inside the Factory or Line file is not the name it is stored under"])
     line = LineDefinition(str(line_raw["id"]), str(line_raw["version"]), _strings(line_raw["input_artifacts"]), _strings(line_raw["output_artifacts"]), _strings(line_raw["stages"]), line_raw)
     stages: dict[str, StageDefinition] = {}
     for stage_id in line.stages:
-        raw = _read(base / "stages" / f"{stage_id}.yaml", "stage", problems)
+        if not _safe(stage_id, "Stage id", problems):
+            continue
+        raw = _read(base / "stages" / f"{stage_id}.yaml", "stage", problems, stage_id)
         if raw is not None:
             stages[stage_id] = _stage(raw)
     skills = _load_skills(root, stages, problems)
@@ -182,13 +192,22 @@ def load_definitions(root: Path, factory_id: str, line_id: str) -> Snapshot:
     return Snapshot(str(factory_raw["id"]), str(factory_raw["version"]), line, stages, skills, artifacts, digest)
 
 
+def _safe(value: object, kind: str, problems: list[str]) -> bool:
+    try:
+        validate_identifier(value, kind)
+    except ValueError as error:
+        problems.append(str(error))
+        return False
+    return True
+
+
 def _load_skills(root: Path, stages: dict[str, StageDefinition], problems: list[str]) -> dict[str, SkillDefinition]:
     wanted = {skill for stage in stages.values() for skill in stage.skills}
     found: dict[str, SkillDefinition] = {}
     for path in sorted((root / "skills").glob("*/*/skill.yaml")):
-        raw = _read(path, "skill", problems)
+        raw = _read(path, "skill", problems, path.parent.name)
         if raw is not None and raw.get("id") in wanted:
-            found[str(raw["id"])] = _skill(raw, path.parent)
+            found[str(raw["id"])] = _skill(raw, path.parent, problems)
     problems.extend(f"unknown Skill '{skill}'" for skill in sorted(wanted - set(found)))
     return found
 
@@ -197,7 +216,9 @@ def _load_artifacts(root: Path, line: LineDefinition, stages: dict[str, StageDef
     wanted = set(line.inputs) | set(line.outputs) | {a for stage in stages.values() for a in stage.inputs + stage.outputs}
     found: dict[str, ArtifactDefinition] = {}
     for artifact_id in sorted(wanted):
-        raw = _read(root / "artifacts" / artifact_id / "artifact.yaml", "artifact", problems) if (root / "artifacts" / artifact_id / "artifact.yaml").is_file() else None
+        if not _safe(artifact_id, "Artifact id", problems):
+            continue
+        raw = _read(root / "artifacts" / artifact_id / "artifact.yaml", "artifact", problems, artifact_id) if (root / "artifacts" / artifact_id / "artifact.yaml").is_file() else None
         if raw is None:
             if not (root / "artifacts" / artifact_id / "artifact.yaml").is_file():
                 problems.append(f"unknown Artifact '{artifact_id}'")

@@ -4,14 +4,16 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 from pathlib import Path
 import shutil
+import tempfile
 from typing import Mapping
 
 from .definitions import ArtifactDefinition
 from .ports import ArtifactRef
 from .records import InvalidRecordError
-from .safety import CorruptRecordError, create_text_exclusive, read_json_object, validate_identifier
+from .safety import CorruptRecordError, _umask, create_text_exclusive, read_json_object, validate_identifier
 from .schema import load_schema, validate
 
 
@@ -59,27 +61,48 @@ class FileArtifactStore:
         for number in range(1, 1000):
             artifact_id = f"{artifact_type}-{digest[:16]}" + ("" if number == 1 else f"-{number}")
             directory = self._directory(run_id, artifact_id)
-            if (directory / "instance.json").is_file():
-                existing = read_json_object(directory / "instance.json", "Artifact instance record")
-                if all(existing.get(key) == value for key, value in wanted.items()):
-                    return self.get(run_id, artifact_id)
-                continue
-            return self._create(run_id, artifact_id, directory, source, digest, wanted)
+            existing = self._existing(directory)
+            if existing is None:
+                try:
+                    return self._create(run_id, artifact_id, directory, source, digest, wanted)
+                except FileExistsError:
+                    existing = self._existing(directory)  # another writer took this id between the check and the write
+            if existing is not None and all(existing.get(key) == value for key, value in wanted.items()):
+                return self.get(run_id, artifact_id)
         raise RuntimeError("too many instances of the same content")
+
+    @staticmethod
+    def _existing(directory: Path) -> dict[str, object] | None:
+        try:
+            return read_json_object(directory / "instance.json", "Artifact instance record")
+        except FileNotFoundError:
+            return None
 
     def _create(self, run_id: str, artifact_id: str, directory: Path, source: Path, digest: str, wanted: dict[str, object]) -> ArtifactRef:
         directory.mkdir(parents=True, exist_ok=True)
         content = directory / "content"
-        if not content.exists():
-            temporary = directory / ".content.tmp"
-            shutil.copyfile(source, temporary)
-            temporary.replace(content)
+        if not content.is_file() or sha256_of(content) != digest:  # a leftover from an interrupted write is never adopted unchecked
+            self._copy_durably(source, content)
         instance = {"id": artifact_id, "location": f"artifacts/{artifact_id}/content", "digest": {"algorithm": "sha256", "value": digest}, **wanted}
         problems = validate(instance, load_schema("artifact-instance"))
         if problems:
             raise InvalidRecordError("Artifact instance", problems)
         create_text_exclusive(directory / "instance.json", json.dumps(instance, indent=2, sort_keys=True) + "\n")
         return self.get(run_id, artifact_id)
+
+    @staticmethod
+    def _copy_durably(source: Path, target: Path) -> None:
+        descriptor, temporary = tempfile.mkstemp(dir=target.parent, prefix=".content.", suffix=".tmp")
+        try:
+            with os.fdopen(descriptor, "wb") as handle, source.open("rb") as origin:
+                shutil.copyfileobj(origin, handle)
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.chmod(temporary, 0o666 & ~_umask())
+            os.replace(temporary, target)
+        except BaseException:
+            Path(temporary).unlink(missing_ok=True)
+            raise
 
     def get(self, run_id: str, artifact_id: str) -> ArtifactRef:
         record = read_json_object(self._directory(run_id, artifact_id) / "instance.json", "Artifact instance record")

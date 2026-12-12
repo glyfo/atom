@@ -23,8 +23,8 @@ class Atom < Formula
                        media_style.py media_style_preview.py scene_assets.py media_audio.py
                        media_tts.py media_quality.py media_hyperframes.py media_blocks.py media_review.py
                        newsletter_factory_stages.py newsletter_factory_reviews.py
-                       media_package.py voice_runtime.py]
-    libexec.install %w[artifacts factory_bindings factory_runtime factories hyperframes media-blocks schemas skills
+                       media_package.py media_content.py voice_runtime.py]
+    libexec.install %w[artifacts factory_bindings factory_core factory_runtime factories hyperframes media-blocks schemas skills
                        style_profiles voice]
     resource("node").stage do
       node_dir = libexec/"node"
