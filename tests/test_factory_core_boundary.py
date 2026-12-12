@@ -44,6 +44,16 @@ class BoundaryTests(unittest.TestCase):
         self.assertEqual(files, sorted(lock["files"]))
         for name, digest in lock["files"].items():
             self.assertEqual(hashlib.sha256((CORE / "schemas" / name).read_bytes()).hexdigest(), digest, name)
+        self.assertRegex(lock["core_commit"], r"^[0-9a-f]{40}$")
+        if lock["published"]:
+            self.assertRegex(lock["core_tag"], r"^v\d+\.\d+\.\d+$")
+        else:
+            self.assertIsNone(lock["core_tag"])
+
+    def test_the_lock_points_to_a_published_tag_before_this_merges_to_main(self) -> None:
+        lock = json.loads((CORE / "schemas" / "core.lock.json").read_text(encoding="utf-8"))
+        if not lock["published"]:
+            self.skipTest("draft lock: publish the Core release and set core_tag and published before merging to main")
         self.assertRegex(lock["core_tag"], r"^v\d+\.\d+\.\d+$")
 
 

@@ -1,0 +1,91 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "AI Factory Attempt record",
+  "type": "object",
+  "required": ["run", "stage", "number", "executors", "outcome", "inputs", "outputs", "started_at"],
+  "properties": {
+    "run": {"type": "string", "minLength": 1},
+    "stage": {"type": "string", "minLength": 1},
+    "number": {"type": "integer", "minimum": 1},
+    "executors": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": ["executor", "result"],
+            "properties": {
+              "executor": {"type": "string", "pattern": "^logic$"},
+              "result": {"type": "string", "minLength": 1},
+              "reason": {"type": "string", "minLength": 1},
+              "skills": {"type": "array", "items": {"type": "string", "minLength": 1}}
+            },
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "required": ["executor", "result"],
+            "properties": {
+              "executor": {"type": "string", "pattern": "^agent$"},
+              "result": {"type": "string", "minLength": 1},
+              "reason": {"type": "string", "minLength": 1},
+              "confidence": {"type": "number", "minimum": 0, "maximum": 1},
+              "skills": {"type": "array", "items": {"type": "string", "minLength": 1}}
+            },
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "required": ["executor", "result", "role"],
+            "properties": {
+              "executor": {"type": "string", "pattern": "^human$"},
+              "result": {"type": "string", "minLength": 1},
+              "reason": {"type": "string", "minLength": 1},
+              "role": {"type": "string", "minLength": 1},
+              "skills": {"type": "array", "items": {"type": "string", "minLength": 1}}
+            },
+            "additionalProperties": false
+          }
+        ]
+      }
+    },
+    "criteria": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "passed"],
+        "properties": {
+          "id": {"type": "string", "minLength": 1},
+          "passed": {"type": "boolean"},
+          "source": {"enum": ["deterministic", "semantic", "human"]}
+        },
+        "additionalProperties": false
+      }
+    },
+    "outcome": {"enum": ["accepted", "rejected", "failed"]},
+    "inputs": {"type": "array", "items": {"type": "string", "minLength": 1}},
+    "outputs": {"type": "array", "items": {"type": "string", "minLength": 1}},
+    "started_at": {"type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})$"},
+    "ended_at": {"type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})$"},
+    "cost": {
+      "type": "object",
+      "required": ["amount", "currency"],
+      "properties": {
+        "amount": {"type": "number", "minimum": 0},
+        "currency": {"type": "string", "minLength": 1}
+      },
+      "additionalProperties": false
+    },
+    "tokens": {
+      "type": "object",
+      "required": ["input", "output"],
+      "properties": {
+        "input": {"type": "integer", "minimum": 0},
+        "output": {"type": "integer", "minimum": 0}
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}
