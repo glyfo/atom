@@ -1,0 +1,147 @@
+"""Run a Skill that is instructions through a headless agent CLI, with the Skills and the permissions the Stage declares.
+
+The agent is given copies of the inputs it may read, one directory it may write, the instructions of the declared
+Skills only, and the shape of the answer. What it returns is untrusted data: it is parsed, kept inside the
+workspace and later validated by the core. The agent never decides whether the Stage is accepted.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+import shutil
+import tempfile
+from typing import Mapping, Protocol, Sequence
+
+from ..ports import ArtifactStore, SkillRequest, SkillResult
+from .process import DEFAULT_MAX_OUTPUT_BYTES, ProcessResult, run_process
+from .results import ExecutorOutputError, parse_json_text, parse_result
+
+DEFAULT_AGENT_TIMEOUT_SECONDS = 1800
+
+
+class AgentFailedError(RuntimeError):
+    """The agent CLI failed, timed out or did not return a usable answer."""
+
+
+class AgentCli(Protocol):
+    """One headless agent CLI: how to start it and how to read its answer."""
+
+    def command(self, workspace: Path, schema: Path, last_message: Path) -> list[str]: ...
+
+    def answer(self, process: ProcessResult, last_message: Path) -> object: ...
+
+
+def answer_schema(outputs: Sequence[str], criteria: Mapping[str, str]) -> dict[str, object]:
+    verdict = {"type": "object", "required": ["passed"], "properties": {"passed": {"type": "boolean"}, "reason": {"type": "string"}}}
+    return {
+        "type": "object", "required": ["outputs", "verdicts"], "additionalProperties": False,
+        "properties": {
+            "outputs": {"type": "object", "required": list(outputs), "properties": {name: {"type": "string"} for name in outputs}},
+            "verdicts": {"type": "object", "properties": {name: verdict for name in criteria}},
+            "not_covered": {"type": ["string", "null"]},
+        },
+    }
+
+
+def _prefix(executable: str | Sequence[str]) -> tuple[str, ...]:
+    return (executable,) if isinstance(executable, str) else tuple(executable)
+
+
+class ClaudeCodeCli:
+    """`claude -p` with structured output. Unlisted tools are denied, and it never bypasses permissions."""
+
+    def __init__(self, executable: str | Sequence[str] = "claude", allowed_tools: Sequence[str] = ("Read", "Write"), permission_mode: str = "dontAsk") -> None:
+        self.executable, self.allowed_tools, self.permission_mode = _prefix(executable), tuple(allowed_tools), permission_mode
+
+    def command(self, workspace: Path, schema: Path, last_message: Path) -> list[str]:
+        return [
+            *self.executable, "-p", "--output-format", "json", "--json-schema", schema.read_text(encoding="utf-8"),
+            "--permission-mode", self.permission_mode, "--allowedTools", *self.allowed_tools, "--add-dir", str(workspace),
+        ]
+
+    def answer(self, process: ProcessResult, last_message: Path) -> object:
+        envelope = parse_json_text(process.stdout)
+        if not isinstance(envelope, dict):
+            raise ExecutorOutputError("The CLI result is not a JSON object")
+        if envelope.get("is_error") is True:
+            raise ExecutorOutputError(f"The CLI reported an error: {str(envelope.get('result', ''))[:500]}")
+        if "structured_output" in envelope:
+            return envelope["structured_output"]
+        return parse_json_text(str(envelope.get("result", "")))
+
+
+class CodexCli:
+    """`codex exec` in the workspace-write sandbox. It never uses the flag that bypasses approvals and the sandbox."""
+
+    def __init__(self, executable: str | Sequence[str] = "codex", sandbox: str = "workspace-write") -> None:
+        if sandbox not in ("read-only", "workspace-write"):
+            raise ValueError("The sandbox must be 'read-only' or 'workspace-write'")
+        self.executable, self.sandbox = _prefix(executable), sandbox
+
+    def command(self, workspace: Path, schema: Path, last_message: Path) -> list[str]:
+        return [
+            *self.executable, "exec", "--sandbox", self.sandbox, "--cd", str(workspace), "--skip-git-repo-check", "--ephemeral",
+            "--output-schema", str(schema), "--output-last-message", str(last_message), "-",
+        ]
+
+    def answer(self, process: ProcessResult, last_message: Path) -> object:
+        if not last_message.is_file():
+            raise ExecutorOutputError("The CLI wrote no final message")
+        return parse_json_text(last_message.read_text(encoding="utf-8"))
+
+
+def prompt_for(request: SkillRequest, instructions: str, allowed_skills: Sequence[str], inputs: Mapping[str, str]) -> str:
+    lines = [
+        "You are one executor of a production Stage. Follow only the instructions of the Skills below, and use no other Skill.",
+        f"Skills you may use: {', '.join(allowed_skills) or 'none'}.", "", instructions.strip(), "",
+        "Inputs, read only, in the directory inputs/:", *[f"- {name}: {path}" for name, path in inputs.items()], "",
+        "Write each output as a file in the directory outputs/ and name it in your answer by its Artifact id:",
+        *[f"- {name}" for name in request.outputs], "",
+        "Acceptance criteria. Give a verdict with a reason for each one:", *[f"- {name}: {sentence}" for name, sentence in request.criteria.items()], "",
+        "If you cannot do the work with those Skills, return a reason in not_covered and do not improvise.",
+        "Answer with one JSON object: outputs (Artifact id to relative file path), verdicts (criterion id to {passed, reason}) and not_covered.",
+    ]
+    return "\n".join(lines)
+
+
+class HeadlessAgentExecutor:
+    def __init__(
+        self, cli: AgentCli, artifacts: ArtifactStore, *, timeout_seconds: int = DEFAULT_AGENT_TIMEOUT_SECONDS,
+        max_output_bytes: int = DEFAULT_MAX_OUTPUT_BYTES, environment: Mapping[str, str] | None = None,
+    ) -> None:
+        self.cli, self.artifacts = cli, artifacts
+        self.timeout_seconds, self.max_output_bytes, self.environment = timeout_seconds, max_output_bytes, dict(environment or {})
+
+    def _stage_inputs(self, request: SkillRequest) -> dict[str, str]:
+        directory = request.workspace / "inputs"
+        directory.mkdir(parents=True, exist_ok=True)
+        copied: dict[str, str] = {}
+        for ref in request.inputs:
+            target = directory / f"{ref.type}.json"
+            target.unlink(missing_ok=True)
+            shutil.copyfile(self.artifacts.resolve(ref), target)
+            os.chmod(target, 0o444)
+            copied[ref.type] = f"inputs/{target.name}"
+        (request.workspace / "outputs").mkdir(exist_ok=True)
+        return copied
+
+    def execute(self, request: SkillRequest, instructions: str, allowed_skills: Sequence[str]) -> SkillResult:
+        copied = self._stage_inputs(request)
+        prompt = prompt_for(request, instructions, allowed_skills, copied)
+        with tempfile.TemporaryDirectory(prefix="agent-answer-") as scratch:
+            schema, last_message = Path(scratch) / "schema.json", Path(scratch) / "last-message.txt"
+            schema.write_text(json.dumps(answer_schema(request.outputs, request.criteria)), encoding="utf-8")
+            process = run_process(
+                self.cli.command(request.workspace, schema, last_message), cwd=request.workspace, stdin_text=prompt,
+                timeout_seconds=self.timeout_seconds, max_output_bytes=self.max_output_bytes, environment=self.environment,
+            )
+            if process.timed_out:
+                raise AgentFailedError(f"The agent timed out after {self.timeout_seconds} seconds")
+            if process.returncode != 0:
+                raise AgentFailedError(f"The agent CLI exited with {process.returncode}: {(process.stderr.strip() or process.stdout.strip())[:2000]}")
+            try:
+                return parse_result(self.cli.answer(process, last_message), request.workspace)
+            except ExecutorOutputError as error:
+                raise AgentFailedError(f"The agent answer cannot be used: {error}") from error

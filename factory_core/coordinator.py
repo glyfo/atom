@@ -229,7 +229,7 @@ class Coordinator:
         return outcome
 
     def _request(self, run_id: str, stage: StageDefinition, refs: list[ArtifactRef], number: int, workspace: Path, skill: str) -> SkillRequest:
-        return SkillRequest(run_id, stage.id, number, skill, tuple(refs), workspace)
+        return SkillRequest(run_id, stage.id, number, skill, tuple(refs), workspace, stage.outputs, dict(stage.acceptance))
 
     def _logic(self, run_id: str, stage: StageDefinition, refs: list[ArtifactRef], number: int, workspace: Path, outcome: _Outcome) -> None:
         executor = self.executors.logic
@@ -280,6 +280,11 @@ class Coordinator:
         if not decision.approved:
             outcome.failure = "rejected by a person"
 
+    @staticmethod
+    def _default_source(stage: StageDefinition) -> str:
+        """A verdict an executor returns is deterministic when logic produced it and semantic when an agent did."""
+        return {"logic": "deterministic", "agent": "semantic"}.get(stage.executor, "")
+
     def _outputs_of(self, stage: StageDefinition, refs: list[ArtifactRef], outcome: _Outcome) -> dict[str, Path]:
         if outcome.decision is not None and outcome.decision.approved:
             return dict(outcome.decision.outputs) or {stage.outputs[0]: self.artifacts.resolve(refs[0])}
@@ -299,7 +304,11 @@ class Coordinator:
                 for criterion in stage.acceptance:
                     verdict = verdicts.get(criterion)
                     passed = verdict is not None and verdict.passed
-                    criteria.append({"id": criterion, "passed": passed})
+                    entry: dict[str, object] = {"id": criterion, "passed": passed}
+                    source = verdict.source if verdict and verdict.source else self._default_source(stage)
+                    if verdict is not None and source:
+                        entry["source"] = source
+                    criteria.append(entry)
                     if not passed:
                         problems.append(f"criterion '{criterion}' " + (f"failed: {verdict.reason}" if verdict else "has no verdict"))
         ids: list[str] = []

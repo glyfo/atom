@@ -28,6 +28,8 @@ class SkillRequest:
     skill_id: str
     inputs: Sequence[ArtifactRef]
     workspace: Path
+    outputs: tuple[str, ...] = ()
+    criteria: Mapping[str, str] = field(default_factory=dict)
     params: Mapping[str, object] = field(default_factory=dict)
 
 
@@ -36,6 +38,7 @@ class CriterionVerdict:
     criterion_id: str
     passed: bool
     reason: str = ""
+    source: str = ""
 
 
 @dataclass(frozen=True)
