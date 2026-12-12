@@ -302,6 +302,23 @@ class LocalRunnerTests(unittest.TestCase):
             failed = [path for path in attempts if json.loads(path.read_text(encoding="utf-8"))["attempt"]["status"] == "failed"]
             self.assertEqual(1, len(failed))
 
+    def test_an_unexpected_exception_in_a_stage_fails_the_run_and_records_the_attempt(self) -> None:
+        class BrokenAtom(FakeAtom):
+            def run(self, arguments: list[str], *, cwd: Path) -> CommandResult:
+                raise KeyError("missing-key")
+
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            base = make_runner(root)
+            runner = LocalRunner(base.definitions, base.line, base.binding, base.store, base.artifacts, BrokenAtom())
+            run = runner.start(inputs=write_inputs(root))
+            self.assertEqual("failed", run.status)
+            self.assertEqual("failed", runner.store.load(run.id)["status"])
+            attempts = sorted((runner.store.runtime_dir(run.id) / "attempts").glob("*-content.extract.json"))
+            bodies = [json.loads(path.read_text(encoding="utf-8")) for path in attempts]
+            self.assertEqual(["failed"], [body["attempt"]["status"] for body in bodies])
+            self.assertIn("unexpected KeyError", json.dumps(bodies[0]["payload"]))
+
     def test_failed_run_can_retry_its_failed_stage_after_cause_is_fixed(self) -> None:
         class FailOnceAtom(FakeAtom):
             failed = False

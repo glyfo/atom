@@ -29,6 +29,9 @@ class RunError(RuntimeError):
     """The local Run cannot advance."""
 
 
+EXPECTED_STAGE_FAILURES = (AtomCommandError, AtomSkillRegistryError, FileNotFoundError, RunError, ValueError)
+
+
 @dataclass(frozen=True)
 class LocalRunner:
     definitions: DefinitionRepository
@@ -132,13 +135,14 @@ class LocalRunner:
                 return replace(run, status=status)  # type: ignore[arg-type]
             try:
                 self._run_stage(run, stage_id)
-            except (AtomCommandError, AtomSkillRegistryError, FileNotFoundError, RunError, ValueError) as error:
+            except Exception as error:  # noqa: BLE001 - this is the boundary: any failure must end the attempt and the Run
+                reason = str(error) if isinstance(error, EXPECTED_STAGE_FAILURES) else f"unexpected {type(error).__name__}: {error}"
                 failed_execution = self._failed_execution(run.id, stage_id, error)
-                self._write_failed_attempt(run, stage_id, str(error), failed_execution)
+                self._write_failed_attempt(run, stage_id, reason, failed_execution)
                 stage_view = StageView(
                     store=self.store, artifacts=self.artifacts, definitions=self.definitions, line=self.line,
                 )
-                stage_view.fail(run, stage_id, self._attempt_number(run.id, stage_id) - 1, str(error), failed_execution)
+                stage_view.fail(run, stage_id, self._attempt_number(run.id, stage_id) - 1, reason, failed_execution)
                 self.store.set_status(run_id, "failed")
                 self._refresh_trace(replace(run, status="failed"))
                 return replace(run, status="failed")
