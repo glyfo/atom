@@ -33,16 +33,24 @@ Dependency rules, enforced by a test that reads the imports:
 
 Presentation fields that Core does not define (`display_name`, `folder_name`, `owner`, `production_phase`) leave the definitions and live in `factories/<id>/presentation.yaml`, read only by the adapter and by the views.
 
-### Skill execution protocol
+### Skill execution
 
-This is an Atom decision, not a Core one. A Skill of type `executable` or `hybrid` has an entrypoint that Atom runs as a subprocess, with a timeout, a request on standard input and a result on standard output.
+This is an Atom decision, not a Core one. It follows how Claude Code and Codex work today: a Skill is instructions, code runs through a tool channel, and a program drives an agent through its headless mode. Atom does not invent a protocol where an established one exists.
+
+| Part | What it is | Model it follows |
+| --- | --- | --- |
+| Skill knowledge | A directory with `skill.yaml` (the Core definition) and `SKILL.md`. `SKILL.md` has `name` and `description` frontmatter, so the same directory also works as a Claude Code or Codex skill. | Agent Skills: descriptions first, the body only when used |
+| Executable code (`executor: logic`) | A subprocess that gets one JSON request on standard input and prints one JSON result on standard output. Exit 0 is a result, any other exit is a failure with the reason on standard error, and a timeout discards the output. | Hooks of Claude Code: JSON on stdin, exit codes, timeouts |
+| External tools | An optional MCP client over stdio, added only when a Factory needs a tool that already exists as an MCP server. | MCP: JSON-RPC, `tools/call`, `isError`, per-call timeout |
+| Agent work (`executor: agent`) | The `AgentExecutor` port, implemented by driving a headless CLI: `claude -p --output-format json` with a JSON schema, or `codex exec --json` with an output schema. The prompt is the `SKILL.md` body, the inputs and the output contract. | Headless mode with structured output |
+| Human (`executor: human`) | A gate. Atom records the decision and who made it. | Permission prompts and approvals |
 
 ```text
 request   {run, stage, attempt, inputs: [instance reference], params, workspace}
 result    {outputs: {<artifact id>: <path>}, verdicts: {<criterion id>: pass | fail, reason}, notes}
 ```
 
-The Stage names its output Artifacts, so the core collects them by id and no per-Stage collector is needed. Today's Python handlers become entrypoints, or are registered by an adapter as in-process executors behind the same port. An `instructional` Skill is handed to the `AgentExecutor` port with its `SKILL.md`. With no agent configured, the core refuses the Stage with a recorded reason and does not pretend to run it.
+The Stage names its output Artifacts, so the core collects them by id and no per-Stage collector is needed. What an agent returns is untrusted data: the core validates it against the output contract and the acceptance criteria, and only Operations decides whether a Stage continues (OPS-005). The permissions given to an agent run (allowed tools, permission mode, sandbox) come from the Stage and are never wider than the Stage needs. With no agent configured, the core refuses an `agent` Stage and records why, and it never pretends to run it.
 
 ### Records
 
@@ -57,7 +65,7 @@ Strangler approach: `factory_core` is built next to `factory_runtime`, the Facto
 | 0. Baseline | Isolated worktree from `origin/main`. Run the Factory tests. Record the result. | The baseline is written down. (Done: 41 tests pass on `origin/main`.) |
 | 1. Make the current runtime safe | Fix the exception boundary of `resume`, typed errors for corrupt records, validation of run and stage ids, one atomic writer, a timeout for the subprocess. Small, reversible, with a test for each. | Each failure path has a test, and nothing else changes. |
 | 2. Core skeleton | Ports, record types, the pinned Core schemas, the append-only store, the definition snapshot, the scheduler, acceptance. Proven with a small deterministic toy Factory kept as a test fixture. | The toy Factory runs end to end. The import-boundary test passes. |
-| 3. Skills | Skill resolver from `skill.yaml`, subprocess executor with timeout and bounded output, agent port with explicit refusal, `executor` and `mode` honoured. | Executable, hybrid and instructional Skills each have a test. |
+| 3. Skills | Skill resolver from `skill.yaml`, subprocess executor with timeout and bounded output, `AgentExecutor` port with a headless CLI adapter and an explicit refusal when none is configured, `executor` and `mode` honoured. The MCP client waits for a Factory that needs it. | Executable, hybrid and instructional Skills each have a test, and the agent adapter is tested with a fake CLI. |
 | 4. Gates and recovery | `wait_reason`, one `approve(run, gate)` bound to the artifact digest, a recovery policy with automatic attempts, review loops as a gate result. | The lifecycle tests of the toy Factory cover waiting, retry, failure and stale input. |
 | 5. Brand | Definitions to the Core format. Brand adapter. | The Core validator passes on Brand. The Brand tests pass on the new core. |
 | 6. Media | Definitions to the Core format. Media adapter takes over the argument tables, collectors, profile resolution and review invalidation of `runner.py`. | The Core validator passes on Media. A golden run with the fake Atom produces the same Artifacts as before. |
