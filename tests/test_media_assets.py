@@ -80,5 +80,36 @@ class AssetTests(unittest.TestCase):
         self.assertIn("Atom Server", str(caught.exception))
 
 
+class DeadlineTests(unittest.TestCase):
+    def test_a_call_that_never_answers_is_abandoned_and_asked_again(self) -> None:
+        import threading
+
+        calls = []
+
+        def call() -> dict:
+            calls.append(1)
+            if len(calls) == 1:
+                threading.Event().wait(5)  # the first answer never comes
+            return {"ok": True}
+
+        self.assertEqual({"ok": True}, assets.with_deadline(call, 0.2, 3, "an image"))
+        self.assertEqual(2, len(calls))
+
+    def test_a_call_that_keeps_failing_is_reported_with_its_last_error(self) -> None:
+        def call() -> dict:
+            raise RuntimeError("the connection was reset")
+
+        with self.assertRaises(AtomSkillError) as caught:
+            assets.with_deadline(call, 1, 2, "an image")
+        self.assertIn("2 attempts", str(caught.exception))
+        self.assertIn("connection was reset", str(caught.exception))
+
+    def test_a_call_that_never_answers_gives_up_after_the_attempts(self) -> None:
+        import threading
+
+        with self.assertRaises(AtomSkillError):
+            assets.with_deadline(lambda: threading.Event().wait(5) or {}, 0.1, 2, "an image")
+
+
 if __name__ == "__main__":
     unittest.main()
