@@ -13,10 +13,10 @@ output_artifacts:
 
 execution:
   mode: adaptive
+  executor: logic
 
 skills:
   - image.generation
-  - brand.composition
 
 acceptance:
   asset-completeness: Every scene has the assets that its plan lists.

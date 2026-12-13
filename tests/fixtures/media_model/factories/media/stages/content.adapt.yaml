@@ -12,10 +12,10 @@ output_artifacts:
 
 execution:
   mode: adaptive
+  executor: logic
 
 skills:
   - content.adaptation
-  - brand.composition
 
 acceptance:
   source-grounded: Every statement follows the content brief.

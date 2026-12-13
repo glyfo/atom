@@ -1,0 +1,13 @@
+id: newsletter-intake
+version: 1.0.0
+name: Newsletter intake
+description: Read a newsletter and extract the facts, claims and excerpts that a video can use.
+
+input_artifacts:
+  - newsletter
+
+output_artifacts:
+  - content-brief
+
+stages:
+  - source.extract

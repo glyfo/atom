@@ -448,6 +448,16 @@ class PlanningAndDefinitions(unittest.TestCase):
         self.assertIn("is also the id of Stage", problems_after(collide))
         self.assertIn("a deterministic Stage runs as logic", problems_after(wrong_executor))
 
+    def test_an_agent_stage_cannot_declare_a_command_skill_because_an_agent_is_given_instructions_only(self) -> None:
+        with TemporaryDirectory() as temporary:
+            copy = Path(temporary) / "d"
+            shutil.copytree(FIXTURE, copy)
+            stage = copy / "factories/toy/stages/draft.write.yaml"
+            stage.write_text(stage.read_text(encoding="utf-8").replace("  - draft.compose\n", "  - draft.compose\n  - package.assemble\n", 1), encoding="utf-8")
+            with self.assertRaises(DefinitionError) as raised:
+                load_definitions(copy, "toy", "brief-to-package")
+            self.assertTrue(any("is a command, and an agent is given instructions only" in problem for problem in raised.exception.problems), raised.exception.problems)
+
     def test_a_human_gate_needs_one_input_and_one_output(self) -> None:
         with TemporaryDirectory() as temporary:
             copy = Path(temporary) / "d"

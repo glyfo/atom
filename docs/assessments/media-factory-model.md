@@ -1,6 +1,6 @@
 # Media Factory: the model, diagnosed and redesigned
 
-Status: a design with definitions that load and pass the rules of Core. It is not wired to the runtime. The definitions are in `tests/fixtures/media_model/`, and `tests/test_media_model.py` keeps the design rules.
+Status: version 2 of the design, with definitions that load and pass the rules of Core, and that run in turn with stand-in Skills. It is not wired to the Skills of Atom yet. The definitions are in `tests/fixtures/media_model/`, `tests/test_media_model.py` keeps the design rules, and `tests/test_media_model_flow.py` runs the nine Lines one after the other. The plan to build it is in [media-factory-plan.md](media-factory-plan.md).
 
 ## What was wrong
 
@@ -26,15 +26,18 @@ The old order was also a list of `depends_on`, so independent Stages ran one aft
 | R6 | A Skill is a capability, named as a noun (`video.rendering`), shared by the Stages that need it. A Stage is named for its transformation (`video.render`) |
 | R7 | One producer for each Artifact in the whole Factory |
 | R8 | A Stage with an open choice declares a closed set of Skills and a mode that says how much freedom it has |
+| R9 | A Stage states its executor. A Stage of commands is `logic` and a Stage of instructions is `agent`, and a Stage does not mix them, because an agent is given instructions only. The default of Core would send every `guided` Stage to an agent |
+| R10 | The input of a Line is one kind of document. Another kind of source gets its own intake Line that delivers the same `content-brief`, and the Lines after it do not change |
 
 ## The model
 
-Eight Lines, 23 Stages, 30 Skills and 37 Artifacts. The largest Line has six Stages.
+Nine Lines, 23 Stages, 30 Skills and 37 Artifacts. The largest Line has six Stages. One Stage is run by an agent, six by a person and sixteen by commands, and each says so.
 
 | Line | Stages | Delivers |
 | --- | --- | --- |
+| `newsletter-intake` | `source.extract` | the content brief |
 | `profile-resolution` | `profile.resolve` | the profile of the production |
-| `editorial-development` | `source.extract`, `treatment.design`, `treatment.approve`, `narration.produce`, `storyboard.plan`, `storyboard.approve` | approved treatment, approved storyboard, narration, scene plan |
+| `editorial-development` | `treatment.design`, `treatment.approve`, `narration.produce`, `storyboard.plan`, `storyboard.approve` | approved treatment, approved storyboard, narration, scene plan |
 | `content-adaptation` | `content.adapt` | social, article and email versions |
 | `asset-production` | `assets.produce`, `assets.approve` | approved asset set |
 | `scene-assembly` | `scenes.build`, `scenes.approve` | approved scene components, previews |
@@ -73,7 +76,7 @@ Eight Lines, 23 Stages, 30 Skills and 37 Artifacts. The largest Line has six Sta
 - **Parallelism by definition.** Subtitles, still, validation and review no longer wait for each other, and the narration and the storyboard run together. The order comes only from the Artifacts.
 - **Reuse.** Approving the storyboard once serves many variations, and one approved asset set serves several formats. A change to the delivery repeats only the delivery.
 - **One producer for every Artifact.** `quality-report` and `timeline` are no longer written by two Stages.
-- **Skills mean something.** Thirty capabilities, shared (`brand.composition` serves three Stages), instead of 36 names that mostly echo Stages.
+- **Skills mean something.** Thirty capabilities, shared (`video.composition` and `quality.evaluation` serve two Stages each), instead of 36 names that mostly echo Stages.
 - **Decisions are visible.** Six `human` Stages, one for each decision, each bound to the content it approves.
 
 ## What the model does not solve
@@ -86,3 +89,22 @@ Eight Lines, 23 Stages, 30 Skills and 37 Artifacts. The largest Line has six Sta
 ## Checked
 
 The definitions load with the loader of the runtime core, which checks the rules of Core, and they pass the validator of Core. The test checks the design rules: no Line over seven Stages, one producer for each Artifact, every input of a Line delivered by another Line or external, no cycle between Lines, no Skill with the id of a Stage, six human Stages of the right shape, and checks inside the Stages that produce the result.
+
+## Was the first proposal correct
+
+The direction was right and six details were wrong. Each was found by checking the design against something that could prove it wrong, and the first four are fixed in version 2.
+
+| Found by | What was wrong | Version 2 |
+| --- | --- | --- |
+| Reading how Core chooses an executor | The default of DEF-017 sends every `guided` Stage to an agent, and eight Stages that run commands were `guided` | Every Stage states its executor (R9) |
+| Trying to run the Stages | Four Stages mixed instructions and commands. An agent is given instructions only, so the command Skill would never have run | The loader refuses the mix, and the Stages were corrected |
+| Asking whether another kind of video fits | `editorial-development` required a newsletter, which closes the model to products, data and ads | An intake Line per kind of source (R10) |
+| Running the nine Lines in turn | Not a defect: it passes, and it shows that six Artifacts stay inside their Line and that none is produced without being used | Kept as a test |
+| Comparing with the old Factory | The four optional inputs of the old runner have no place: operator narration, music, a storyboard seed and a request for content | Open, needs a decision (below) |
+| Reading the runtime | A check Skill inside a Stage is called with the inputs of the Stage and not with what a sibling Skill just made. It works only through the shared workspace | Open: the request must carry what was produced so far |
+| Comparing with the old Factory | The review of each scene, with its decision and its revision target, was an Artifact, and now only the decision of the gate is recorded | Open, see the limits |
+
+## Open decisions
+
+- **Optional inputs.** Core has no optional input, and the Web use case already ran into it. Media needs it for music and for narration that a person supplies. Options: a finding for Core, or one Line variant for each case. A finding for Core is the better one, because two use cases show the need.
+- **Revision requests.** A person who rejects with a request for a change.

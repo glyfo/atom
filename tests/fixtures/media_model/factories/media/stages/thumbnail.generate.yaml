@@ -12,10 +12,10 @@ output_artifacts:
 
 execution:
   mode: guided
+  executor: logic
 
 skills:
   - thumbnail.capture
-  - brand.composition
 
 acceptance:
   still-exists: The still is an image that is not empty.

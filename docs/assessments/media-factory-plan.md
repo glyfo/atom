@@ -1,0 +1,100 @@
+# Media Factory: plan to build the model
+
+Status: plan. It follows [media-factory-model.md](media-factory-model.md), which has the design and its validation, and [media-slice-results.md](media-slice-results.md), which measured the cost of the runtime on real data.
+
+## Where it stands
+
+| Piece | State |
+| --- | --- |
+| The model: nine Lines, 23 Stages, 30 Skills, 37 Artifacts | Designed. Loads, passes the validator of Core, runs in turn with stand-in Skills, and its design rules have tests |
+| The runtime core | Runs Factories in the Core format, with a Brand Factory and a four Stage slice of the delivery phase on real data |
+| The Skills of Atom as commands for the core | Three of 30 |
+| Contracts of the Artifacts | A format only. 42 contracts exist in the old definitions |
+| The command line | Still on the old runner |
+| Costs | The Skills report none |
+
+## The sequence and why
+
+The Lines are connected by approved Artifacts, so the first work is what makes a handover cheap, and the last work is the cut-over.
+
+### Phase 0: a store that makes the handover cheap
+
+This is a condition for the Line split, and not an optimization. Nine Artifacts cross from one Line to another, and every approval carries an Artifact forward as a copy. The slice showed 2.3 times the disk and a copy and a hash for every use.
+
+- A store shared by all the Runs, with the content named by its digest, so that the same bytes are kept once.
+- A carry-forward that is a reference: the approved Artifact has the same digest as the one it approves, so it costs nothing.
+- Hard links or `reflink` where the disk allows, with the stored content read-only.
+- A verification that remembers a file it checked while its size, its time and its inode do not change.
+- A Run can start from instances of other Runs, with their origin, and not from copies of paths. This is what lets one Line receive what another delivered.
+
+Exit: the delivery slice again, with the storage at most 1.2 times the input and the overhead of the core at most 10 percent of the time of the Skills, and a second Run on the same input adding no copy. If this fails, stop and rethink the split.
+
+### Phase 1: a production that runs the Lines in order
+
+A small piece of Operations, `atom factory produce media`, that runs the Lines in the order of their Artifacts, passes the accepted instances from one Run to the next, waits for a person at a gate and resumes. It holds no state of its own: it reads the records.
+
+Exit: the flow test of the model, with real stores and records, runs all nine Lines and can be stopped at any gate and resumed.
+
+### Phase 2: the contracts
+
+Carry the required fields of the 42 existing contracts into the 37 Artifacts, add the eight new ones (`approved-*`, `timeline-draft`, `validation-report`, `review-report`), and write down which old Artifacts end. Validate each contract against the real outputs of the Run that was kept as a sample.
+
+Exit: every Artifact of the sample Run passes the contract of its new Artifact.
+
+### Phase 3: the Skills, one Line at a time
+
+For each Line, write the adapter of its Skills over the commands of Atom, then compare what it produces with what the old runner produced for the same input. The order follows the cost of being wrong:
+
+| Order | Line | Why in this place |
+| --- | --- | --- |
+| 1 | `video-delivery` | The slice already has three Skills. Needs subtitles and the review |
+| 2 | `master-render` | Local, deterministic, with a render that can be compared byte for byte in its report |
+| 3 | `profile-resolution` | Small and pure |
+| 4 | `scene-assembly`, `video-composition` | The nine motion techniques and the evaluation of quality |
+| 5 | `asset-production` | Needs the image service |
+| 6 | `newsletter-intake`, `editorial-development`, `content-adaptation` | They call the language model, so they come when the model service is the thing to measure |
+
+Each Line has a golden comparison: the same input as a finished Run of the old Factory, and a check that the Artifacts of the same kind agree in what the contract says.
+
+Exit for each Line: its comparison passes, a failure of each criterion is tested, and the adapter has no more than about 100 lines.
+
+### Phase 4: what the validation left open
+
+| Work | Where | Done when |
+| --- | --- | --- |
+| The request of a Skill carries what the Skills before it produced in the same Stage | The runtime core | A check Skill reads the output of a sibling without a file name agreed outside the definitions |
+| Skills report their cost: time, API charges, GPU time | Atom | The attempt records carry a cost and the view of cost per accepted video can be built from them |
+| Optional inputs | A finding for Core, then the runtime | Music and operator narration are back, as in the old runner |
+| A person's rejection with a revision request | A finding for Core, then the runtime | A reviewer can ask for a change to one scene, and the Stage runs again with the request |
+
+### Phase 5: the cut-over
+
+Point `atom factory run media` to the new production, keep the old runner for one release for a comparison on real work, then remove the old runner, the old definitions, the bindings and the two names of the Line fields.
+
+Exit: one runtime, one set of definitions, and the old tests of the Media Factory replaced by the golden comparisons.
+
+### Phase 6: use it to answer the commercial questions
+
+- The cost of a finished and accepted video, from the records of real work.
+- Variations of one approved video as new Runs of the composition and the delivery, with the cost of each variation.
+- The next kinds of video as intake Lines, starting with the product showcase.
+
+## Decisions and gates
+
+| Gate | After | Decision |
+| --- | --- | --- |
+| G0 | Phase 0 | If the store does not reach its target, do not split the Lines, and keep the model with fewer handovers |
+| G1 | Lines 1 and 2 of phase 3 | If an adapter needs code inside the core, stop: the model failed its own test |
+| G2 | Phase 4 | The two findings for Core are published before more Lines are built, so that the Lines are not built twice |
+| G3 | Before the cut-over | The comparison on real work shows no worse result and no worse cost than the old runner |
+
+## Risks
+
+- **The handover cost.** If the shared store does not remove it, the nine-Line split costs more than it gives, and the answer is fewer, longer Lines.
+- **The language-model Stages are the least tested.** The agent adapters were tested with simulated programs, never with a real model. The real ones come last, so that the rest does not wait for them.
+- **Contracts are slow and easy to underestimate.** Forty-odd contracts with fields that were never written as a schema.
+- **The old runner keeps changing.** Every change to it in the meantime has to be repeated in the model.
+
+## What does not change
+
+Core has no new requirement for this plan, except the two findings. No code of media enters `factory_core`, and a test keeps it out.

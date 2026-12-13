@@ -1,10 +1,10 @@
 id: editorial-development
 version: 1.0.0
 name: Editorial development
-description: Turn a newsletter into an approved treatment, an approved storyboard and a narration.
+description: Turn a content brief into an approved treatment, an approved storyboard and a narration.
 
 input_artifacts:
-  - newsletter
+  - content-brief
   - resolved-media-profile
 
 output_artifacts:
@@ -14,10 +14,8 @@ output_artifacts:
   - scene-plan
   - video-blueprint
   - directorial-treatment
-  - content-brief
 
 stages:
-  - source.extract
   - treatment.design
   - treatment.approve
   - narration.produce

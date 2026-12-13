@@ -14,6 +14,7 @@ output_artifacts:
 
 execution:
   mode: deterministic
+  executor: logic
 
 skills:
   - audio.mixing

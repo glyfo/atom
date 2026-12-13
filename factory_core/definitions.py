@@ -245,6 +245,8 @@ def _stage_problems(stage: StageDefinition, skills: dict[str, SkillDefinition]) 
         problems.append(f"Stage '{stage.id}': a deterministic Stage runs as logic")
     if stage.executor == "logic":
         problems.extend(f"Stage '{stage.id}': Skill '{name}' is instructions and cannot run as logic" for name in stage.skills if skills[name].kind == "instructional")
+    if stage.executor == "agent":
+        problems.extend(f"Stage '{stage.id}': Skill '{name}' is a command, and an agent is given instructions only" for name in stage.skills if skills[name].kind == "executable")
     if stage.executor == "human" and (len(stage.inputs) != 1 or len(stage.outputs) != 1):
         problems.append(f"Stage '{stage.id}': a human gate needs exactly one input and one output Artifact")
     return problems

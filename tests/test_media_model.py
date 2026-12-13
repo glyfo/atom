@@ -27,7 +27,7 @@ class MediaModelTests(unittest.TestCase):
         cls.stages = {stage_id: stage for snapshot in cls.lines.values() for stage_id, stage in snapshot.stages.items()}
 
     def test_every_line_loads_with_the_rules_of_core(self) -> None:
-        self.assertEqual(sorted(self.lines), ["asset-production", "content-adaptation", "editorial-development", "master-render", "profile-resolution", "scene-assembly", "video-composition", "video-delivery"])
+        self.assertEqual(sorted(self.lines), ["asset-production", "content-adaptation", "editorial-development", "master-render", "newsletter-intake", "profile-resolution", "scene-assembly", "video-composition", "video-delivery"])
 
     def test_no_line_is_long_and_the_stages_are_not_listed_twice(self) -> None:
         for name, snapshot in self.lines.items():
@@ -56,7 +56,7 @@ class MediaModelTests(unittest.TestCase):
             ready = sorted(name for name, deps in needs.items() if name not in order and deps <= set(order))
             self.assertTrue(ready, "the Lines depend on each other in a cycle")
             order.append(ready[0])
-        self.assertEqual(order[0], "profile-resolution")
+        self.assertIn(order[0], ("newsletter-intake", "profile-resolution"))
 
     def test_a_skill_is_a_capability_and_never_has_the_id_of_a_stage(self) -> None:
         skills = {name for snapshot in self.lines.values() for name in snapshot.skills}
@@ -68,8 +68,8 @@ class MediaModelTests(unittest.TestCase):
         for stage in self.stages.values():
             for skill in stage.skills:
                 uses.setdefault(skill, []).append(stage.id)
-        self.assertGreaterEqual(len(uses["brand.composition"]), 3)
         self.assertGreaterEqual(len(uses["video.composition"]), 2)
+        self.assertGreaterEqual(len(uses["quality.evaluation"]), 2)
         self.assertGreaterEqual(len(self.stages["motion.design"].skills), 9)
         self.assertTrue(all(any(skill in stage.skills for stage in self.stages.values()) for snapshot in self.lines.values() for skill in snapshot.skills))
 

@@ -3,6 +3,7 @@ name: Media Factory
 version: 2.0.0
 purpose: Turn a story that a business has told into finished videos and the content around them, with a person's approval at each decision.
 outputs:
+  - content-brief
   - resolved-media-profile
   - approved-treatment
   - approved-storyboard
@@ -10,7 +11,6 @@ outputs:
   - scene-plan
   - video-blueprint
   - directorial-treatment
-  - content-brief
   - content-deliverables
   - approved-asset-set
   - approved-scene-components
@@ -30,6 +30,7 @@ outputs:
   - review-report
   - approved-video
 lines:
+  - newsletter-intake
   - profile-resolution
   - editorial-development
   - content-adaptation
