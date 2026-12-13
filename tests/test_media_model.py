@@ -11,7 +11,7 @@ from factory_core import yamlsubset
 from factory_core.definitions import DefinitionError, Snapshot, load_definitions
 from factory_core.recipe import load_recipe
 
-ROOT = Path(__file__).resolve().parents[1] / "tests" / "fixtures" / "media_model"
+ROOT = Path(__file__).resolve().parents[1] / "definitions"
 FACTORY = ROOT / "factories" / "media"
 EXTERNAL = {"newsletter", "brand-profile", "composition-profile", "format-profile", "quality-profile", "operator-narration", "music-audio", "deliverable-request"}
 MOST_STAGES_IN_A_LINE = 7
@@ -52,6 +52,23 @@ class MediaModelTests(unittest.TestCase):
                 self.assertEqual(set().union(*alternatives), lines_that_make, f"'{artifact}' has producers that the recipe does not offer as alternatives")
                 self.assertTrue(all(len(option) == 1 for option in alternatives))
         self.assertTrue(offered)
+
+    def test_what_a_person_approves_has_the_contract_of_what_the_decision_carries(self) -> None:
+        for stage in self.stages.values():
+            if stage.executor == "human":
+                snapshot = next(snap for snap in self.lines.values() if stage.id in snap.stages)
+                before, after = snapshot.artifacts[stage.inputs[0]], snapshot.artifacts[stage.outputs[0]]
+                self.assertEqual((before.format, before.required_fields), (after.format, after.required_fields), stage.id)
+
+    NOT_REAL_YET = {
+        "audio.evaluation", "audio.mixing", "audio.preparation", "content.adaptation", "image.generation", "motion.camera", "motion.choreography", "motion.composition",
+        "motion.effects", "motion.evaluation", "motion.graphics", "motion.scene", "motion.synchronization", "motion.transition", "motion.typography", "profile.resolution",
+        "scene.composition", "scene.planning", "silence.generation", "text.extraction", "video.composition", "video.rendering", "voice.synthesis",
+    }
+
+    def test_the_skills_that_still_have_a_placeholder_are_exactly_the_ones_listed(self) -> None:
+        placeholders = {path.parent.name for path in (ROOT / "skills" / "media").glob("*/run.py") if "Placeholder" in path.read_text(encoding="utf-8")}
+        self.assertEqual(self.NOT_REAL_YET, placeholders, "a Skill became real (remove it from the list) or went back to a placeholder")
 
     def test_what_a_line_receives_is_either_external_or_delivered_by_another_line(self) -> None:
         delivered = {artifact for snapshot in self.lines.values() for artifact in snapshot.line.outputs}

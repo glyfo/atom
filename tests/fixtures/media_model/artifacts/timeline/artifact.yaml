@@ -1,7 +1,0 @@
-id: timeline
-version: 1.0.0
-name: Timeline
-description: The timeline of a video production.
-format: directory
-contract:
-  kind: directory

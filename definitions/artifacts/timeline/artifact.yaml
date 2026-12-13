@@ -1,0 +1,10 @@
+id: timeline
+version: 1.0.0
+name: Timeline
+description: The composition of a video that a person reviews, as a project directory.
+format: directory
+contract:
+  required_fields:
+    - scene.json
+    - manifest.json
+    - storyboard.json

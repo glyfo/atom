@@ -21,16 +21,18 @@ from factory_core.recipe import all_choices, load_recipe, plan as make_plan
 from tests.test_media_model import EXTERNAL, FACTORY, ROOT, lines
 
 
-def make_content(directory: Path, artifact: str, format_: str) -> Path:
+def make_content(directory: Path, artifact: str, format_: str, required: tuple[str, ...] = ()) -> Path:
     directory.mkdir(parents=True, exist_ok=True)
     if format_ == "directory":
         target = directory / artifact
         target.mkdir(exist_ok=True)
         (target / "item.txt").write_text(artifact, encoding="utf-8")
+        for name in required:
+            (target / name).write_text("{}", encoding="utf-8")
         return target
     suffix = {"json": ".json", "text/markdown": ".md", "text/plain": ".txt", "video/mp4": ".mp4", "audio/wav": ".wav", "image/png": ".png"}[format_]
     target = directory / f"{artifact}{suffix}"
-    target.write_text(json.dumps({"artifact": artifact}) if format_ == "json" else artifact, encoding="utf-8")
+    target.write_text(json.dumps({"artifact": artifact, **{field: "x" for field in required}}) if format_ == "json" else artifact, encoding="utf-8")
     return target
 
 
@@ -44,7 +46,7 @@ class StandIn:
     def execute(self, request: SkillRequest, instructions: str | None = None, allowed_skills: object = None) -> SkillResult:
         stage = self.snapshot.stages[request.stage_id]
         self.calls.append((request.stage_id, request.skill_id))
-        outputs = {artifact: make_content(request.workspace, artifact, self.snapshot.artifacts[artifact].format) for artifact in stage.outputs}
+        outputs = {artifact: make_content(request.workspace, artifact, self.snapshot.artifacts[artifact].format, self.snapshot.artifacts[artifact].required_fields) for artifact in stage.outputs}
         return SkillResult(outputs, [CriterionVerdict(name, True, "stand-in") for name in request.criteria])
 
     def decision(self, run_id: str, gate_id: str, artifact: ArtifactRef) -> GateDecision:
@@ -61,7 +63,8 @@ class MediaModelFlowTests(unittest.TestCase):
             root = Path(temporary)
             records, store = RecordStore(root / "records"), FileArtifactStore(root / "store")
             formats = {artifact: definition.format for snapshot in self.snapshots.values() for artifact, definition in snapshot.artifacts.items()}
-            pool = {artifact: make_content(root / "external", artifact, formats[artifact]) for artifact in externals}
+            required = {artifact: definition.required_fields for snapshot in self.snapshots.values() for artifact, definition in snapshot.artifacts.items()}
+            pool = {artifact: make_content(root / "external", artifact, formats[artifact], required[artifact]) for artifact in externals}
             order = []
             for name in chosen_lines:
                 snapshot = self.snapshots[name]
@@ -120,7 +123,7 @@ class MediaModelFlowTests(unittest.TestCase):
             records, store = RecordStore(root / "records"), FileArtifactStore(root / "store")
             recorder = Recorder(snapshot)
             coordinator = Coordinator(snapshot, records, store, Executors(logic=recorder, agent=recorder, human=recorder), FakeClock(), root / "work")  # type: ignore[arg-type]
-            inputs = {artifact: make_content(root / "in", artifact, snapshot.artifacts[artifact].format) for artifact in snapshot.line.inputs}
+            inputs = {artifact: make_content(root / "in", artifact, snapshot.artifacts[artifact].format, snapshot.artifacts[artifact].required_fields) for artifact in snapshot.line.inputs}
             coordinator.start(inputs, run_id="run-1")
             coordinator.advance("run-1")
         self.assertEqual(seen[0], ("scene.composition", []))

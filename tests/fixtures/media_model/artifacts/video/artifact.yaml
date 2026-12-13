@@ -1,7 +1,0 @@
-id: video
-version: 1.0.0
-name: Video
-description: The video of a video production.
-format: video/mp4
-contract:
-  kind: video/mp4

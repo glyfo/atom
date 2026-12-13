@@ -1,7 +1,0 @@
-id: thumbnail
-version: 1.0.0
-name: Thumbnail
-description: The thumbnail of a video production.
-format: image/png
-contract:
-  kind: image/png

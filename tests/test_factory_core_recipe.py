@@ -9,7 +9,7 @@ import unittest
 from factory_core.definitions import LineDefinition, Snapshot, load_definitions
 from factory_core.recipe import Recipe, RecipeError, all_choices, infer_choices, load_recipe, plan
 
-ROOT = Path(__file__).resolve().parent / "fixtures" / "media_model"
+ROOT = Path(__file__).resolve().parents[1] / "definitions"
 RECIPE = ROOT / "factories" / "media" / "recipes" / "newsletter-video.yaml"
 BASE = {"newsletter", "brand-profile", "composition-profile", "format-profile", "quality-profile"}
 

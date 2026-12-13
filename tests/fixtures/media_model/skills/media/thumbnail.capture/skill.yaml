@@ -1,7 +1,0 @@
-id: thumbnail.capture
-version: 1.0.0
-name: Thumbnail capture
-description: Take a still of a video.
-implementation:
-  type: executable
-  entrypoint: run.py

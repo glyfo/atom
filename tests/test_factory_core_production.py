@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -32,6 +33,7 @@ class Rig:
         self.gate = FileHumanGate(root / "gates")
         self.failing_stage = failing_stage
         self.formats = {artifact: definition.format for snapshot in self.snapshots.values() for artifact, definition in snapshot.artifacts.items()}
+        self.required = {artifact: definition.required_fields for snapshot in self.snapshots.values() for artifact, definition in snapshot.artifacts.items()}
 
     def production(self) -> Production:
         return Production(self.recipe, self.snapshots, self.records, self.artifacts, self.executors_for, FakeClock(), self.root / "work", keep_workspaces=False)
@@ -50,7 +52,7 @@ class Rig:
         return Executors(logic=stand_in, agent=stand_in, human=self.gate)  # type: ignore[arg-type]
 
     def inputs(self, *extra: str) -> dict[str, Path]:
-        return {name: make_content(self.root / "inputs", name, self.formats[name]) for name in (*BASE, *extra)}
+        return {name: make_content(self.root / "inputs", name, self.formats[name], self.required[name]) for name in (*BASE, *extra)}
 
     def approve_waiting(self, production: Production, production_id: str) -> int:
         wanted = production.decisions_wanted(production_id)
@@ -205,8 +207,8 @@ class SharingTests(unittest.TestCase):
         intake = rig.records.attempts("p1--newsletter-intake", "source.extract")[0]["outputs"]
         self.assertEqual(brief_ids, intake)
         self.assertEqual(len(list((rig.root / "store" / "instances").glob("content-brief-*"))), 1)
-        contents = {rig.artifacts.get("p1", path.name).sha256 for path in (rig.root / "store" / "instances").iterdir()}
-        self.assertEqual(len(list((rig.root / "store" / "objects").iterdir())), len({digest for digest in contents}))
+        files = {hashlib.sha256(path.read_bytes()).hexdigest() for path in (rig.root / "store" / "instances").rglob("*") if path.is_file() and path.name != "instance.json"}
+        self.assertEqual(len(list((rig.root / "store" / "objects").iterdir())), len(files))
 
     def test_a_second_production_on_the_same_inputs_adds_no_content(self) -> None:
         rig = rig_in(self)
