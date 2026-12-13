@@ -81,6 +81,9 @@ def needs_gpu(project: Path) -> bool:
 
 def render_project(project: Path, output: Path, quality: str = "high") -> None:
     """Render the project here, or on the GPU of the Atom Server when a scene needs WebGL. A preview asks for `draft` quality; the server takes `draft`, `standard` or `high`."""
+    # The renderer builds `hyperframes-project/` from the project. One that an earlier render left in the Artifact holds links to the same files,
+    # and the build refuses to copy a file onto itself. It is a product of the render, so it goes.
+    shutil.rmtree(project / "hyperframes-project", ignore_errors=True)
     if needs_gpu(project):
         from atom_client import AtomClientError, remote_hyperframes_render
         from media_hyperframes import HyperFramesRenderError, build_hyperframes_project

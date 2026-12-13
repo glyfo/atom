@@ -102,3 +102,18 @@ class RenderRoutingTests(unittest.TestCase):
             self.assertEqual(("remote.gpu",), remote.call_args.args[2:3])
             self.assertEqual("draft", remote.call_args.kwargs["quality"])
             local.assert_not_called()
+
+
+class StaleBuildTests(unittest.TestCase):
+    def test_the_folder_that_an_earlier_render_built_is_gone_when_the_renderer_is_called(self) -> None:
+        from unittest import mock
+
+        with TemporaryDirectory() as directory:
+            project = Path(directory)
+            (project / "hyperframes-project" / "assets").mkdir(parents=True)
+            (project / "hyperframes-project" / "assets" / "old.png").write_bytes(b"x")
+            seen = []
+            with mock.patch.object(scenes, "render", side_effect=lambda *args, **kwargs: seen.append((project / "hyperframes-project").exists())):
+                scenes.render_project(project, project / "out.mp4", "draft")
+        self.assertEqual([False], seen)
+
