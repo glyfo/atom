@@ -204,9 +204,9 @@ class SharingTests(unittest.TestCase):
         run = rig.records.latest_run("p1--editorial-development")
         self.assertIn("approved-storyboard", status.outputs)
         brief_ids = [item for item in run["inputs"] if item.startswith("content-brief-")]
-        intake = rig.records.attempts("p1--newsletter-intake", "source.extract")[0]["outputs"]
+        intake = rig.records.attempts("p1--newsletter-intake", "brief.verify")[0]["outputs"]
         self.assertEqual(brief_ids, intake)
-        self.assertEqual(len(list((rig.root / "store" / "instances").glob("content-brief-*"))), 1)
+        self.assertEqual(len(list((rig.root / "store" / "instances").glob("content-brief-[0-9a-f]*"))), 1)
         files = {hashlib.sha256(path.read_bytes()).hexdigest() for path in (rig.root / "store" / "instances").rglob("*") if path.is_file() and path.name != "instance.json"}
         self.assertEqual(len(list((rig.root / "store" / "objects").iterdir())), len(files))
 

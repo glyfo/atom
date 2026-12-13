@@ -1,0 +1,7 @@
+id: brief.verification
+version: 1.0.0
+name: Brief verification
+description: Check that every claim and number of a draft quotes the newsletter word for word, and drop the numbers that are not complete measurements.
+implementation:
+  type: executable
+  entrypoint: run.py

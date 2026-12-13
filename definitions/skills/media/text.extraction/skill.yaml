@@ -1,7 +1,7 @@
 id: text.extraction
 version: 1.0.0
 name: Text extraction
-description: Read a source text and extract its facts, claims and exact excerpts.
+description: Extract source-grounded claims, numbers and entities from a text.
 implementation:
-  type: hybrid
-  entrypoint: run.py
+  type: instructional
+  entrypoint: SKILL.md

@@ -63,7 +63,7 @@ class MediaModelTests(unittest.TestCase):
     NOT_REAL_YET = {
         "content.adaptation", "image.generation", "motion.camera", "motion.choreography", "motion.composition",
         "motion.effects", "motion.evaluation", "motion.graphics", "motion.scene", "motion.synchronization", "motion.transition", "motion.typography",
-        "scene.composition", "scene.planning", "text.extraction", "video.composition", "video.rendering",
+        "scene.composition", "scene.planning", "video.composition", "video.rendering",
     }
 
     def test_the_skills_that_still_have_a_placeholder_are_exactly_the_ones_listed(self) -> None:

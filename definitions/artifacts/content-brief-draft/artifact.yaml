@@ -1,0 +1,11 @@
+id: content-brief-draft
+version: 1.0.0
+name: Content brief draft
+description: The claims, numbers and entities that an agent proposes from a newsletter, before they are checked against it.
+format: json
+contract:
+  required_fields:
+    - topic
+    - claims
+    - metrics
+    - entities

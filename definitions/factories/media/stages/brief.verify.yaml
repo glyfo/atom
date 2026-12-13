@@ -1,0 +1,21 @@
+id: brief.verify
+version: 1.0.0
+name: Verify content brief
+objective: Check every excerpt of the draft against the newsletter and make the content brief.
+
+input_artifacts:
+  - newsletter
+  - content-brief-draft
+
+output_artifacts:
+  - content-brief
+
+execution:
+  mode: deterministic
+  executor: logic
+
+skills:
+  - brief.verification
+
+acceptance:
+  brief-is-grounded: Every claim and number quotes the newsletter exactly.

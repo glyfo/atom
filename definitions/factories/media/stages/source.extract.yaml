@@ -1,21 +1,21 @@
 id: source.extract
 version: 1.0.0
-name: Extract source
-objective: Extract the facts, claims and exact excerpts of a newsletter.
+name: Extract content
+objective: Propose the topic, claims, numbers and entities of the newsletter, each with an excerpt of the newsletter.
 
 input_artifacts:
   - newsletter
 
 output_artifacts:
-  - content-brief
+  - content-brief-draft
 
 execution:
-  mode: guided
-  executor: logic
+  mode: adaptive
+  executor: agent
 
 skills:
   - text.extraction
 
 acceptance:
-  source-coverage: Every claim in the brief cites its source.
-  exact-source-excerpts: Every excerpt equals the text of the source.
+  claims-are-quoted: Every claim and number has an excerpt copied word for word from the newsletter.
+  nothing-is-inferred: No fact or number is added that the newsletter does not state.

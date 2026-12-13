@@ -1,7 +1,15 @@
 id: content-brief
 version: 1.0.0
 name: Content brief
-description: The content brief of a video production.
+description: The topic, claims, numbers and entities of a newsletter, each one quoting the newsletter exactly, with the text of the newsletter.
 format: json
 contract:
-  kind: json
+  required_fields:
+    - schema
+    - topic
+    - key_points
+    - claims
+    - metrics
+    - entities
+    - source_sha256
+    - source_text
