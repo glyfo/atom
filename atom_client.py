@@ -62,8 +62,6 @@ from newsletter_storyboard import (
     source_quote_catalog,
     validate_storyboard,
 )
-from factory_runtime.runner import LocalRunner, RunError
-from factory_runtime.definitions import DefinitionRepository
 from atom_skill_registry import AtomSkillRegistry, AtomSkillRegistryError, SkillRequest, SkillResult
 
 DEFAULT_PORT = 9077
@@ -306,161 +304,6 @@ def save_connections(value: dict[str, Any]) -> None:
 def factory_root() -> Path:
     """Return the Factory, Artifact, and Skill definitions shipped with Atom."""
     return Path(__file__).resolve().parent
-
-
-def factory_runner(
-    factory_id: str = "media", line_id: str = "newsletter-to-video", *, runs_root: Optional[Path] = None,
-) -> LocalRunner:
-    root = Path(__file__).resolve().parent
-    selected_runs_root = (runs_root or factory_runs_root()).expanduser().resolve()
-    definitions_root = factory_root().resolve()
-    try:
-        selected_runs_root.relative_to(definitions_root)
-    except ValueError:
-        pass
-    else:
-        raise AtomClientError("Factory Run output must be outside the Factory definitions directory")
-    return LocalRunner.create(
-        factory_root=factory_root(),
-        runs_root=selected_runs_root,
-        atom_root=root,
-        binding_path=root / "factory_bindings" / "atom-local" / f"{line_id}.json",
-        factory_id=factory_id,
-        line_id=line_id,
-        skill_registry=atom_skill_registry(),
-    )
-
-
-def _profile_input(value: Optional[str], directory: Path, default_id: str, label: str) -> tuple[str, Path]:
-    """Resolve a shared catalog ID or a user-supplied profile JSON path."""
-    selected = value or default_id
-    candidate = Path(selected).expanduser()
-    if candidate.is_file():
-        try:
-            payload = json.loads(candidate.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError) as error:
-            raise AtomClientError(f"Cannot read {label} profile: {candidate}") from error
-        if not isinstance(payload, dict) or not isinstance(payload.get("id"), str) or not isinstance(payload.get("version"), str):
-            raise AtomClientError(f"{label} profile file needs string id and version fields: {candidate}")
-        return payload["id"], candidate.resolve()
-    catalog_path = directory / f"{selected}.json"
-    if catalog_path.is_file():
-        return selected, catalog_path
-    raise AtomClientError(f"Unknown {label} profile '{selected}'. Use a catalog ID or a profile JSON file.")
-
-
-def factory_preflight(
-    profile_id: Optional[str] = None, *, composition_id: Optional[str] = None,
-    format_id: Optional[str] = None, quality_id: Optional[str] = None,
-    factory_id: str = "media", line_id: str = "newsletter-to-video",
-    brand_profile_path: Optional[Path] = None,
-) -> dict[str, Any]:
-    runner = factory_runner(factory_id, line_id)
-    local = local_skills_status()
-    commands = sorted({command for stage in runner.binding.stages.values() for command in stage.commands})
-    remote_capabilities: dict[str, Any] = {}
-    remote_services: dict[str, Any] = {}
-    try:
-        client = client_for(None)
-        status = client.require("GET", "/status")
-        raw = status.get("capabilities", {})
-        remote_capabilities = raw if isinstance(raw, dict) else {}
-        services = status.get("services", {})
-        remote_services = services if isinstance(services, dict) else {}
-        text_connected, text_error = True, None
-    except (AtomClientError, AtomSkillRegistryError) as error:
-        text_connected, text_error = False, str(error)
-    remote_text_ready = text_connected and remote_capabilities.get("text") == "ready"
-    brand_status = "not_selected"
-    brand_error = None
-    if brand_profile_path is not None:
-        try:
-            brand_payload = json.loads(brand_profile_path.expanduser().read_text(encoding="utf-8"))
-            if not isinstance(brand_payload, dict) or brand_payload.get("schema") not in {None, "atom.brand-profile/v1"}:
-                raise ValueError("unsupported Brand Profile schema")
-            approval = brand_payload.get("approval", {})
-            brand_status = approval.get("status", "approved") if isinstance(approval, dict) else "invalid"
-            validation = brand_payload.get("validation", {})
-            if isinstance(validation, dict) and validation.get("result") not in {None, "passed"}:
-                brand_status = "needs_review"
-            if brand_status != "approved":
-                brand_error = f"Brand Profile status is {brand_status}"
-        except (OSError, json.JSONDecodeError, ValueError) as error:
-            brand_status, brand_error = "invalid", str(error)
-    needs_renderer = any(
-        command in {"scene-render", "scene-preview", "sequence-preview"}
-        for stage in runner.binding.stages.values() for command in stage.commands
-    )
-    needs_images = any("scene-assets" in stage.commands for stage in runner.binding.stages.values())
-    needs_text = any(command in {"content-extract", "scene-compose", "content-adapt"} for stage in runner.binding.stages.values() for command in stage.commands)
-    render_binding = runner.binding.stages.get("video.render")
-    render_provider = next((item.split("=", 1)[1] for item in (render_binding.arguments if render_binding else ()) if item.startswith("--provider=")), "local.cpu")
-    required_render_providers = {
-        argument.split("=", 1)[1]
-        for stage in runner.binding.stages.values()
-        for command in stage.commands
-        if command in {"scene-render", "scene-preview", "sequence-preview"}
-        for argument in stage.arguments
-        if argument.startswith("--provider=")
-    }
-    if needs_renderer and not required_render_providers:
-        required_render_providers.add(render_provider)
-    renderer_requirements = local.get("scene-render", {}).get("requirements", {})
-    requirements = renderer_requirements.get("hyperframes", {}) if isinstance(renderer_requirements, dict) else {}
-    provider_readiness: dict[str, bool] = {}
-    if any(provider.startswith("remote.") for provider in required_render_providers):
-        rendering = remote_services.get("hyperframes", {})
-        providers = rendering.get("providers", {}) if isinstance(rendering, dict) else {}
-        provider_readiness = {provider: providers.get(provider, {}).get("status") == "ready" for provider in required_render_providers}
-        render_ready = not needs_renderer or all(provider_readiness.values())
-    else:
-        provider_readiness = {render_provider: True} if not needs_renderer else {render_provider: False}
-        render_ready = not needs_renderer or (bool(requirements) and all(value is True for value in requirements.values()))
-    profiles = {name: render_ready for name in (*available_compositions(), *available_formats(), *available_quality_profiles())}
-    legacy_aliases = {"cinematic-editorial": "editorial", "data-newsroom": "data-story", "cinematic-premium-v2": "editorial"}
-    profiles.update({alias: profiles.get(target, False) for alias, target in legacy_aliases.items()})
-    if profile_id:
-        composition_id = composition_id or legacy_aliases.get(profile_id, composition_id)
-        quality_id = quality_id or "premium"
-    skills: dict[str, bool] = {}
-    for name in commands:
-        if name == "profile-resolve":
-            skills[name] = True
-        elif name in {"scene-compose", "content-extract", "content-adapt"}:
-            skills[name] = remote_text_ready
-        elif name == "scene-assets":
-            skills[name] = "scene-assets" in (runner.skill_registry.names if runner.skill_registry else ()) and remote_capabilities.get("image") == "ready"
-        elif name == "scene-render":
-            skills[name] = render_ready
-        elif name in {"scene-preview", "sequence-preview"}:
-            skills[name] = render_ready
-        elif name in {"scene-plan", "scene-components", "scene-review-submit", "sequence-review-submit"}:
-            skills[name] = name in (runner.skill_registry.names if runner.skill_registry else ())
-        elif name == "scene-review":
-            skills[name] = name in (runner.skill_registry.names if runner.skill_registry else ()) and local.get(name, {}).get("status") == "ready"
-        else:
-            skills[name] = name in (runner.skill_registry.names if runner.skill_registry else ()) and local.get(name, {}).get("status") == "ready"
-    profile_ids_valid = (composition_id is None or composition_id in available_compositions()) and (format_id is None or format_id in available_formats()) and (quality_id is None or quality_id in available_quality_profiles())
-    selected_profiles_ready = render_ready and profile_ids_valid
-    image_ready = not needs_images or remote_capabilities.get("image") == "ready"
-    brand_ready = brand_profile_path is None or brand_status == "approved"
-    result = "passed" if all(skills.values()) and (remote_text_ready or not needs_text) and selected_profiles_ready and image_ready and brand_ready else "blocked"
-    return {
-        "result": result,
-        "factory_root": str(factory_root()),
-        "runs_root": str(runner.store.root),
-        "factory": runner.line.factory,
-        "line": {"id": runner.line.id, "version": runner.line.version},
-        "skills": skills,
-        "profiles": profiles,
-        "selected_profile": profile_id,
-        "selected_inputs": {"composition": composition_id, "format": format_id, "quality": quality_id},
-        "brand_profile": {"status": brand_status, "path": str(brand_profile_path) if brand_profile_path else None, "error": brand_error},
-        "image_service": {"ready": remote_capabilities.get("image") == "ready" if needs_images else None},
-        "render_service": {"provider": render_provider if needs_renderer else None, "required_providers": sorted(required_render_providers), "providers": provider_readiness, "ready": render_ready if needs_renderer else None},
-        "text_service": {"connected": text_connected, "ready": remote_text_ready if needs_text else None, "execution": "atom-server", "error": text_error or ("Atom Server text inference is not ready" if needs_text and not remote_text_ready else None)},
-        "execution": {"text_and_image_generation": "atom-server", "deterministic_scene_and_motion_planning": "local.cpu", "previews_and_master": "remote.gpu", "voice_synthesis": "local.cpu", "transcription_and_audio_assembly": "local.cpu"},
-    }
 
 
 def factory_doctor() -> dict[str, Any]:
@@ -2669,20 +2512,12 @@ def main(argv: Optional[list[str]] = None) -> int:
     factory_sub.add_parser("doctor", help="Check local skills and the paired Atom Server")
     factory_sub.add_parser("list", help="List Lines available in the associated Factory")
     factory_sub.add_parser("profiles", help="List shared composition, format, and quality profiles")
-    factory_run = factory_sub.add_parser("run", help="Create and execute a local Factory Run")
-    factory_run.add_argument("factory", help="Factory id from factories/<factory>/factory.yaml")
+    factory_run = factory_sub.add_parser("run", help="Run the Brand Factory: turn a brand source into a Brand Profile candidate (media videos use `produce`)")
+    factory_run.add_argument("factory", help="Factory id; only 'brand' runs this way")
     factory_run.add_argument("line", help="Line id declared by that Factory")
-    factory_run.add_argument("--newsletter", type=Path)
-    factory_run.add_argument("--storyboard", dest="storyboard_seed", type=Path, help="Optional validated storyboard JSON; skips model drafting and keeps the same traced Line")
-    factory_run.add_argument("--brand-profile", type=Path)
-    factory_run.add_argument("--composition", help="Composition catalog ID or profile JSON path")
-    factory_run.add_argument("--format", dest="format_id", help="Format catalog ID or profile JSON path")
-    factory_run.add_argument("--deliverables", type=Path, help="JSON request for additional social copy, blog, or email outputs in this Run")
-    factory_run.add_argument("--quality", help="Quality catalog ID or profile JSON path")
-    factory_run.add_argument("--profile", choices=tuple(available_profiles()), help="Deprecated alias for the old combined visual presets")
     factory_run.add_argument("--brand-source", type=Path)
     factory_run.add_argument("--brand-brief", type=Path)
-    factory_run.add_argument("--output-dir", type=Path, help="Media: atom-run root for <line>/<run-uuid>. Brand: candidate output directory.")
+    factory_run.add_argument("--output-dir", type=Path, help="Brand: candidate output directory")
     produce = factory_sub.add_parser("produce", help="Start or resume a production with a Factory in the Core format, until it waits for a person or ends")
     produce.add_argument("production_id")
     produce.add_argument("--definitions", help="A set of definitions: a known name or the path of a directory with factories/ (needed to start)")
@@ -2702,44 +2537,6 @@ def main(argv: Optional[list[str]] = None) -> int:
         item.add_argument("--productions-dir", type=Path, help="Where productions live (defaults to <atom-run>/productions)")
     approve_brand = factory_sub.add_parser("approve-brand-profile", help="Approve and store a reviewed Brand Profile candidate")
     approve_brand.add_argument("candidate", type=Path)
-    factory_run.add_argument("--voice", type=Path, help="Optional supplied narration WAV, MP3, or M4A")
-    factory_run.add_argument("--music", type=Path, help="Optional licensed music, mixed below --voice")
-    for command, help_text in (
-        ("status", "Show a local Factory Run"),
-        ("approve-treatment", "Approve the current editorial treatment"),
-        ("approve-storyboard", "Approve the current storyboard and shot list"),
-        ("approve-assets", "Record review approval for generated assets"),
-        ("approve-release", "Record final review approval for delivery"),
-        ("submit-scene-review", "Submit scene-by-scene review decisions"),
-        ("submit-sequence-review", "Submit narrative and continuity review"),
-        ("resume", "Continue a paused Factory Run"),
-    ):
-        item = factory_sub.add_parser(command, help=help_text)
-        item.add_argument("run_id")
-        item.add_argument("--output-dir", type=Path, help="atom-run root used by `factory run` (defaults to ~/agents/atom-run)")
-        if command.startswith("submit-"):
-            item.add_argument("--input", required=True, type=Path, help="Edited review-template.json")
-    retry_stage = factory_sub.add_parser("retry-stage", help="Retry one Stage in the same Run and retain prior attempts")
-    retry_stage.add_argument("run_id")
-    retry_stage.add_argument("stage_id")
-    retry_stage.add_argument("--reason", required=True, help="What failed review or validation and must be corrected")
-    retry_stage.add_argument("--output-dir", type=Path, help="atom-run root used by `factory run` (defaults to ~/agents/atom-run)")
-    annotate_stage = factory_sub.add_parser("annotate-stage", help="Record criterion-level evaluation for a Stage attempt")
-    annotate_stage.add_argument("run_id")
-    annotate_stage.add_argument("stage_id")
-    annotate_stage.add_argument("--criterion", required=True, help="Acceptance criterion id declared by the Stage")
-    annotate_stage.add_argument("--result", required=True, choices=("passed", "failed", "needs_review"))
-    annotate_stage.add_argument("--source", required=True, choices=("deterministic", "semantic", "human"))
-    annotate_stage.add_argument("--actor", required=True, help="Evaluator or reviewer identifier")
-    annotate_stage.add_argument("--comment", default="", help="Evidence-based explanation of the result")
-    annotate_stage.add_argument("--attempt", type=int, help="Stage attempt number; defaults to latest")
-    annotate_stage.add_argument("--evidence", type=Path, help="Optional file copied into the Stage's evidence folder")
-    annotate_stage.add_argument("--output-dir", type=Path, help="atom-run root used by the original Run")
-    export_case = factory_sub.add_parser("export-case", help="Export a Stage attempt and its inputs as a regression case")
-    export_case.add_argument("run_id")
-    export_case.add_argument("stage_id")
-    export_case.add_argument("--output-dir", required=True, type=Path, help="New or empty folder for the portable case")
-    export_case.add_argument("--root", type=Path, help="atom-run root used by the original Run")
     skill_prompt = skills_sub.add_parser("prompt-to-image", help="Generate an image on the Windows GPU node")
     skill_prompt.add_argument("--prompt", required=True)
     skill_prompt.add_argument("--output", type=Path, default=Path("atom-image.png"))
@@ -3003,22 +2800,8 @@ def main(argv: Optional[list[str]] = None) -> int:
             if args.factory_command == "doctor":
                 output = factory_doctor()
             elif args.factory_command == "list":
-                definitions = DefinitionRepository(factory_root())
-                output = {
-                    "factories": [
-                        {
-                            "id": factory.id,
-                            "name": factory.name,
-                            "version": factory.version,
-                            "outputs": factory.outputs,
-                            "lines": [
-                                {"id": line.id, "version": line.version, "inputs": line.inputs, "outputs": line.outputs}
-                                for line in definitions.lines(factory.id)
-                            ],
-                        }
-                        for factory in definitions.factories()
-                    ]
-                }
+                from factory_adapters.produce import list_definitions
+                output = list_definitions()
             elif args.factory_command == "profiles":
                 def catalog(directory: Path) -> list[dict[str, Any]]:
                     values = []
@@ -3070,107 +2853,8 @@ def main(argv: Optional[list[str]] = None) -> int:
                 except BrandFactoryError as error:
                     raise AtomClientError(str(error)) from error
                 output = {"status": "candidate", "brand_profile": str(candidate), "next_step": f"Review the candidate, then run: atom factory approve-brand-profile {candidate}"}
-            elif args.factory_command == "run":
-                if args.factory != "media" or args.line not in {"newsletter-to-video", "newsletter-to-storyboard"}:
-                    raise AtomClientError(f"No local runner is configured for {args.factory}/{args.line}")
-                if args.deliverables is not None and args.line != "newsletter-to-video":
-                    raise AtomClientError("--deliverables is supported by media/newsletter-to-video")
-                if args.deliverables is not None:
-                    try:
-                        load_request(args.deliverables)
-                    except ContentAdaptError as error:
-                        raise AtomClientError(str(error)) from error
-                if args.newsletter is None or args.brand_profile is None:
-                    raise AtomClientError("Media Factory needs --newsletter FILE and --brand-profile FILE")
-                if args.profile and any((args.composition, args.format_id, args.quality)):
-                    raise AtomClientError("Use either deprecated --profile or the independent --composition, --format, and --quality inputs")
-                aliases = {
-                    "cinematic-editorial": ("editorial", "premium"),
-                    "data-newsroom": ("data-story", "premium"),
-                    "cinematic-premium-v2": ("editorial", "premium"),
-                }
-                legacy = aliases.get(args.profile) if args.profile else None
-                composition_id, composition_path = _profile_input(args.composition or (legacy[0] if legacy else None), COMPOSITION_DIR, "editorial", "composition")
-                format_id, format_path = _profile_input(args.format_id, FORMAT_DIR, "linkedin-vertical", "format")
-                quality_id, quality_path = _profile_input(args.quality or (legacy[1] if legacy else None), QUALITY_DIR, "premium", "quality")
-                if args.profile:
-                    print(f"Deprecated preset '{args.profile}' maps to --composition {composition_id} --format {format_id} --quality {quality_id}", file=sys.stderr)
-                doctor = factory_preflight(
-                    composition_id=composition_id if composition_id in available_compositions() else None,
-                    format_id=format_id if format_id in available_formats() else None,
-                    quality_id=quality_id if quality_id in available_quality_profiles() else None,
-                    factory_id=args.factory, line_id=args.line,
-                    brand_profile_path=args.brand_profile,
-                )
-                if doctor["result"] != "passed":
-                    text_error = doctor["text_service"]["error"]
-                    if doctor["brand_profile"]["status"] != "approved":
-                        raise AtomClientError(f"Factory is blocked: {doctor['brand_profile']['error'] or 'Brand Profile is not approved'}")
-                    if doctor["image_service"]["ready"] is False:
-                        raise AtomClientError("Factory is blocked: the connected Atom server does not report image generation ready. Check `atom status` on the node and `atom status --details` on this Mac.")
-                    if doctor["render_service"]["ready"] is False:
-                        providers = ", ".join(doctor["render_service"].get("required_providers", [])) or "remote.gpu"
-                        raise AtomClientError(f"Factory Run needs an unavailable Atom Server HyperFrames provider ({providers}). Inspect `atom status --details`, update or start the server, then retry the Run.")
-                    if doctor["text_service"].get("ready") is False:
-                        raise AtomClientError("Factory Run needs Atom Server text inference. Inspect `atom status --details` and server logs, then retry the Run.")
-                    if not doctor["profiles"].get(composition_id, False):
-                        raise AtomClientError("Factory Run needs local profile or renderer inputs that are unavailable. Check the Run preflight report and install the missing local dependency.")
-                    raise AtomClientError(f"Factory Run needs a connected Atom Server: {text_error or 'inspect atom status --details'}")
-                inputs = {
-                    "newsletter": args.newsletter,
-                    "brand-profile": args.brand_profile,
-                    "composition-profile": composition_path,
-                    "format-profile": format_path,
-                    "quality-profile": quality_path,
-                }
-                if args.voice is not None:
-                    inputs["voice-audio"] = args.voice
-                if args.music is not None:
-                    inputs["music-audio"] = args.music
-                if args.deliverables is not None:
-                    inputs["deliverable-request"] = args.deliverables
-                if args.storyboard_seed is not None:
-                    inputs["storyboard-seed"] = args.storyboard_seed
-                runner = factory_runner(args.factory, args.line, runs_root=args.output_dir)
-                run = runner.start(inputs=inputs)
-                output = runner.status(run.id)
             else:
-                runner_root = args.root if args.factory_command == "export-case" else args.output_dir
-                runner = factory_runner(runs_root=runner_root)
-                if args.factory_command == "status":
-                    output = runner.status(args.run_id)
-                elif args.factory_command == "approve-treatment":
-                    runner.approve_treatment(args.run_id)
-                    output = runner.status(args.run_id)
-                elif args.factory_command == "approve-storyboard":
-                    runner.approve_storyboard(args.run_id)
-                    output = runner.status(args.run_id)
-                elif args.factory_command == "approve-assets":
-                    runner.approve_assets(args.run_id)
-                    output = runner.status(args.run_id)
-                elif args.factory_command == "approve-release":
-                    runner.approve_release(args.run_id)
-                    output = runner.status(args.run_id)
-                elif args.factory_command == "submit-scene-review":
-                    run = runner.submit_scene_review(args.run_id, args.input)
-                    output = runner.status(run.id)
-                elif args.factory_command == "submit-sequence-review":
-                    run = runner.submit_sequence_review(args.run_id, args.input)
-                    output = runner.status(run.id)
-                elif args.factory_command == "retry-stage":
-                    run = runner.retry_stage(args.run_id, args.stage_id, args.reason)
-                    output = runner.status(run.id)
-                elif args.factory_command == "annotate-stage":
-                    output = runner.annotate_stage(
-                        args.run_id, args.stage_id, criterion_id=args.criterion, result=args.result,
-                        source=args.source, actor=args.actor, comment=args.comment,
-                        attempt_number=args.attempt, evidence_path=args.evidence,
-                    )
-                elif args.factory_command == "export-case":
-                    output = runner.export_regression_case(args.run_id, args.stage_id, args.output_dir)
-                else:
-                    run = runner.resume(args.run_id)
-                    output = runner.status(run.id)
+                raise AtomClientError(f"There is no runner for {args.factory}/{args.line}. A video is made with `atom factory produce`; the Brand Factory runs with `atom factory run brand identity-to-profile`")
         elif args.command == "connect":
             name = args.name or default_client_name()
             url = connection_url(args.url, args.host, args.port)
@@ -3307,7 +2991,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         return 0
     except (AtomClientError, AtomSkillRegistryError, MotionDesignError) as error:
         print(f"atom: {error}", file=sys.stderr); return 2
-    except (StoryboardError, SceneError, RenderError, MediaEffectsError, LocalSkillError, SceneAssetError, MediaAudioError, MediaTtsError, MediaReviewError, MediaPackageError, RunError, VoiceRuntimeError, OSError) as error:
+    except (StoryboardError, SceneError, RenderError, MediaEffectsError, LocalSkillError, SceneAssetError, MediaAudioError, MediaTtsError, MediaReviewError, MediaPackageError, VoiceRuntimeError, OSError) as error:
         print(f"atom: {error}", file=sys.stderr); return 2
     except StyleError as error:
         print(f"atom: {error}", file=sys.stderr); return 2

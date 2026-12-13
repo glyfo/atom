@@ -1,8 +1,0 @@
-id: deliverable-request
-version: 1.0.0
-description: Producer-supplied list of written adaptations requested in a media Factory Run.
-format: json
-contract:
-  required_fields:
-    - schema
-    - items

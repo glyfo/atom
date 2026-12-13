@@ -24,7 +24,7 @@ class Atom < Formula
                        media_tts.py media_quality.py media_hyperframes.py media_blocks.py media_review.py
                        newsletter_factory_stages.py newsletter_factory_reviews.py
                        media_package.py media_content.py voice_runtime.py]
-    libexec.install %w[artifacts factory_adapters factory_bindings factory_core factory_runtime factories hyperframes media-blocks schemas skills
+    libexec.install %w[artifacts definitions definitions-short-video factory_adapters factory_core factories hyperframes media-blocks media_profiles schemas skills
                        style_profiles voice]
     resource("node").stage do
       node_dir = libexec/"node"

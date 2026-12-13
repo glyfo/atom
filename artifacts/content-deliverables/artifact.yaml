@@ -1,7 +1,0 @@
-id: content-deliverables
-version: 1.0.0
-description: Run-scoped package of requested written adaptations with per-item metadata and source references.
-format: directory
-contract:
-  required_fields:
-    - manifest.json

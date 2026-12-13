@@ -84,52 +84,30 @@ atom factory approve-brand-profile PATH_TO_CANDIDATE
 
 The Media Factory selects brand identity, composition, output format, and quality as independent inputs. `premium` sets acceptance checks. It does not choose a color palette, font, or scene layout.
 
-Use `newsletter-to-storyboard` to create only the source-grounded narrative and editable storyboard from the same inputs. This Line can be used to review the creative plan before choosing a rendering workflow.
-
-List the installed shared options with `atom factory profiles`. Each selector accepts a catalog ID or a JSON profile path, so a team can add its own composition, format, or quality contract without editing the Factory Line or Atom binding. Composition profiles must choose a scene pattern and effects recipe supported by the installed renderer. The format profile sets the target duration; the Line's 35-second duration remains the fallback for older format profiles.
-
-To keep one execution isolated from the definition repository and other Runs, create a dedicated output root. Atom creates a unique Run-ID folder inside it. The default remains Atom's application support directory.
+A newsletter video is a production of the Media Factory in `definitions/`: thirteen Lines that an Artifact-by-Artifact graph orders, and a recipe, `newsletter-video`, that chooses the Lines. A person decides at six points: the treatment, the storyboard, the assets, the scenes, the timeline and the finished video.
 
 ```bash
-OUTPUT_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/atom-media-factory.XXXXXX")"
-
-atom factory doctor \
-  --brand-profile PATH_TO_APPROVED_BRAND_PROFILE \
-  --composition editorial \
-  --format linkedin-vertical \
-  --quality premium
-
-atom factory run media newsletter-to-video \
-  --newsletter newsletter.md \
-  --brand-profile PATH_TO_APPROVED_BRAND_PROFILE \
-  --composition editorial \
-  --format linkedin-vertical \
-  --quality premium \
-  --deliverables examples/media-factory-smoke/deliverables.json \
-  --output-dir "$OUTPUT_ROOT"
+EX=definitions/examples
+atom factory produce my-video --definitions newsletter-video --recipe newsletter-video \
+  --input newsletter=$EX/newsletter.md --input brand-profile=$EX/brand-profile.json \
+  --input composition-profile=$EX/composition-profile.json --input format-profile=$EX/format-profile.json \
+  --input quality-profile=$EX/quality-profile.json --input deliverable-request=$EX/deliverable-request.json
+atom factory progress my-video       # what the production waits for, and the path of what to look at
+atom factory decide my-video --role editor     # once for each decision, or --reject --reason "…"
+atom factory cost my-video           # what the Skills reported
 ```
 
-`--format` selects the Run's video master. `--deliverables` adds any requested social copy, blog article, or email to the same Run. The shared source facts and editorial direction run once. The current Line renders one video master per Run; the request can create distinct written adaptations for Instagram, TikTok, YouTube Shorts, LinkedIn, a blog, and email.
+What the inputs choose: a `deliverable-request` adds the written deliverables, an `operator-narration` records the narration instead of synthesizing it, and a `music-audio` replaces the silent soundtrack. `atom factory list` shows the Lines and the recipes. A production lives in `<atom-run>/productions/<id>/` and is resumed with the id alone.
 
-The Factory generates narration from the approved script by default. Pass `--voice narration.wav` to use a reviewed recording; pass `--music music.wav` to add licensed music below the narration. Atom mixes the audio, transcribes the final voice track, and validates the video, audio, and captions. The Run pauses for release approval. After approval, Atom creates the delivery package.
+A brand profile enters the production as one JSON file, so a brand whose typefaces are font files cannot be used yet: name an installed font family instead, and the production refuses a profile with font files and says so.
 
-The command prints a Run ID. Review the generated assets before you approve them. After you resume the Run, review the final video, audio, captions, and thumbnail. Approve the release only after that review. Atom creates the delivery package after approval.
+Everything runs on this machine: the agent Stages call `claude -p`, voice and transcription use the local models (`atom voice install`), and the render uses HyperFrames (`cd hyperframes && npm ci && npx hyperframes browser ensure`). Generated still images are the only work that needs an Atom Server; the `standard` quality profile asks for none. `atom factory profiles` lists the composition, format and quality profiles, and each input accepts a profile JSON of your own.
 
-```bash
-atom factory status RUN_ID --output-dir "$OUTPUT_ROOT"
-atom factory approve-assets RUN_ID --output-dir "$OUTPUT_ROOT"
-atom factory resume RUN_ID --output-dir "$OUTPUT_ROOT"
-atom factory approve-release RUN_ID --output-dir "$OUTPUT_ROOT"
-atom factory resume RUN_ID --output-dir "$OUTPUT_ROOT"
-```
-
-Each Run stores the selected profile versions and hashes in `resolved-media-profile.json`, along with Stage attempts, Artifact instances, quality evidence, the project workspace, and, after release approval, the delivery package. Composition, format, and quality catalogs are shared inputs, not settings embedded in the newsletter Line. The old `--profile` names remain as deprecated aliases for one CLI migration cycle.
-
-`factories/brand/` defines the Brand Factory and its profile-generation Line. `factories/media/` defines the Media Factory and production Lines. Each Stage declares its Artifact inputs and outputs, dependencies, Skills, and approval gates. `factory_bindings/atom-local/newsletter-to-video.json` maps Skills to local implementations; it does not select a brand or style. `factory_runtime/` resolves profile inputs and records each Run.
+`factories/brand/` defines the Brand Factory (`atom factory run brand identity-to-profile`). `definitions/` defines the Media Factory and `definitions-short-video/` a Factory for short videos (see its README). Each Stage declares its Artifact inputs and outputs, its Skills and its acceptance criteria, and every Artifact has a contract that the runtime checks.
 
 ## Create a LinkedIn video with individual Skills
 
-The commands below are the manual or diagnostic route. Use them when you need to inspect, repair, or rerun one Skill; use `atom factory run` for the complete standard workflow.
+The commands below are the manual or diagnostic route. Use them when you need to inspect, repair, or rerun one Skill; use `atom factory produce` for the complete standard workflow.
 
 Install the local legacy renderer only when you use a non-premium style:
 

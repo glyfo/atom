@@ -13,7 +13,6 @@ import shutil
 import subprocess
 from typing import Mapping, Sequence
 
-from PIL import Image, ImageDraw, ImageFont
 
 from factory_adapters.media.atom_skill import AtomSkillError, input_path, invoke
 
@@ -238,8 +237,10 @@ def read_storyboard(path: Path, canvas: Format, duration: float) -> list[dict[st
     return scenes
 
 
-def draw_overlay(canvas: Format, text: str, position: str) -> Image.Image:
-    """A transparent canvas with one overlay: a band in the accent color and the text in the text color."""
+def draw_overlay(canvas: Format, text: str, position: str):  # type: ignore[no-untyped-def]
+    """A transparent canvas with one overlay: a band in the accent color and the text in the text color. Needs Pillow."""
+    from PIL import Image, ImageDraw, ImageFont
+
     image = Image.new("RGBA", (canvas.width, canvas.height), (0, 0, 0, 0))
     draw = ImageDraw.Draw(image)
     font = ImageFont.truetype(str(FONT), max(24, canvas.height // 26))
@@ -276,6 +277,8 @@ def overlay_rendering(request: Mapping[str, object], workspace: Path) -> dict[st
         middle = (float(scene["start"]) + float(scene["end"])) / 2
         frame = preview / f"scene-{index:02d}.png"
         _ffmpeg("-ss", f"{middle:.3f}", "-i", str(track / "picture.mp4"), "-frames:v", "1", str(frame))
+        from PIL import Image
+
         picture = Image.open(frame).convert("RGBA")
         for overlay in scene.get("overlays", []):
             picture = Image.alpha_composite(picture, draw_overlay(canvas, str(overlay["text"]).strip(), str(overlay.get("position", "bottom"))))

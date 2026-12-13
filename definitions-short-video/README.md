@@ -13,3 +13,4 @@ atom factory cost demo
 ```
 
 For a recording, use `--choose source=talking-head --input source-recording=<video>`. A production lives in `<atom-run>/productions/<id>/` and is resumed with the id alone. The agent Stages call `claude -p`; voice and transcription need `atom voice install`.
+Overlays of the short-video Factory are drawn with Pillow, which has to be installed (`pip install pillow`).

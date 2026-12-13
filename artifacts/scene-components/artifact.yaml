@@ -1,7 +1,0 @@
-id: scene-components
-version: 1.0.0
-description: Deterministic per-scene HyperFrames component fragments and dependency manifests.
-format: directory
-contract:
-  required_fields:
-    - manifest.json

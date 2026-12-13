@@ -1,8 +1,0 @@
-id: subtitles
-version: 0.1.0
-description: Timed text accompanying a video.
-format: vtt
-contract:
-  required_properties:
-    - language
-    - cues

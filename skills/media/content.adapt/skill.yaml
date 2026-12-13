@@ -1,6 +1,0 @@
-id: content.adapt
-version: 1.0.0
-description: Produce source-grounded social copy, blog articles, and email editions from a shared editorial direction.
-implementation:
-  type: executable
-  entrypoint: atom skill content-adapt

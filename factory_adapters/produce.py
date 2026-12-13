@@ -23,7 +23,7 @@ from factory_core.recipe import load_recipe
 from factory_core.records import RecordStore
 
 REPOSITORY = Path(__file__).resolve().parents[1]
-DEFINITION_SETS = {"short-video": REPOSITORY / "definitions-short-video", "media-delivery": REPOSITORY / "definitions"}
+DEFINITION_SETS = {"short-video": REPOSITORY / "definitions-short-video", "newsletter-video": REPOSITORY / "definitions"}
 ExecutorsFor = Callable[[Snapshot, "FileArtifactStore", "FileHumanGate"], Executors]
 
 
@@ -168,3 +168,18 @@ def parse_pairs(items: Sequence[str], what: str) -> dict[str, str]:
             raise ProduceError(f"{what} '{name}' is given twice")
         pairs[name] = value
     return pairs
+
+
+def list_definitions() -> dict[str, object]:
+    """The sets of definitions that Atom knows, with the Lines and the recipes of each Factory they hold."""
+    sets = []
+    for name, root in sorted(DEFINITION_SETS.items()):
+        factories = []
+        for folder in sorted(path for path in (root / "factories").iterdir() if path.is_dir()):
+            lines = []
+            for path in sorted((folder / "lines").glob("*.yaml")):
+                snapshot = load_definitions(root, folder.name, path.stem)
+                lines.append({"id": snapshot.line.id, "inputs": list(snapshot.line.inputs), "outputs": list(snapshot.line.outputs)})
+            factories.append({"id": folder.name, "lines": lines, "recipes": sorted(path.stem for path in (folder / "recipes").glob("*.yaml"))})
+        sets.append({"definitions": name, "factories": factories})
+    return {"sets": sets}
