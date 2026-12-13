@@ -1,0 +1,8 @@
+id: content-deliverables-draft
+version: 1.0.0
+name: Content deliverables draft
+description: The texts that an agent wrote for the requested deliverables, before they are checked.
+format: json
+contract:
+  required_fields:
+    - deliverables

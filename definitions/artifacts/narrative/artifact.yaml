@@ -1,7 +1,10 @@
 id: narrative
 version: 1.0.0
 name: Narrative
-description: The narrative of a video production.
+description: The words of the video, spoken in order: an opening, the beats and a closing.
 format: json
 contract:
-  kind: json
+  required_fields:
+    - opening
+    - beats
+    - closing

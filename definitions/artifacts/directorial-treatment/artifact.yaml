@@ -1,7 +1,14 @@
 id: directorial-treatment
 version: 1.0.0
 name: Directorial treatment
-description: The directorial treatment of a video production.
+description: The director's thesis, the role of every scene, the motifs and the intent of the sound.
 format: json
 contract:
-  kind: json
+  required_fields:
+    - schema
+    - thesis
+    - opening_promise
+    - narrative_progression
+    - conclusion
+    - visual_motifs
+    - constraints

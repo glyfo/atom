@@ -1,7 +1,10 @@
 id: video-blueprint
 version: 1.0.0
 name: Video blueprint
-description: The video blueprint of a video production.
+description: The title, the narrative and the scenes of a video, each scene with the excerpts of the newsletter that support it.
 format: json
 contract:
-  kind: json
+  required_fields:
+    - title
+    - narrative
+    - scenes

@@ -1,7 +1,9 @@
 id: deliverable-request
 version: 1.0.0
 name: Deliverable request
-description: The deliverable request of a video production.
+description: What written deliverables are wanted: their kind, destination, audience, objective and call to action.
 format: json
 contract:
-  kind: json
+  required_fields:
+    - schema
+    - items

@@ -1,0 +1,7 @@
+id: content.verification
+version: 1.0.0
+name: Content verification
+description: Check the written deliverables against the facts of the content brief and render them as files.
+implementation:
+  type: executable
+  entrypoint: run.py

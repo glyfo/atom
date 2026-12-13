@@ -5,18 +5,19 @@ objective: Write the social, article and email versions of the story that the re
 
 input_artifacts:
   - content-brief
-  - directorial-treatment
+  - approved-treatment
   - deliverable-request
 
 output_artifacts:
-  - content-deliverables
+  - content-deliverables-draft
 
 execution:
   mode: adaptive
-  executor: logic
+  executor: agent
 
 skills:
   - content.adaptation
+  - brand.composition
 
 acceptance:
   source-grounded: Every statement follows the content brief.

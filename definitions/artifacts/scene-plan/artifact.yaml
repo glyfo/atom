@@ -1,7 +1,10 @@
 id: scene-plan
 version: 1.0.0
 name: Scene plan
-description: The scene plan of a video production.
+description: The plan of every scene: its role, text, layout, duration and the sources that back it.
 format: json
 contract:
-  kind: json
+  required_fields:
+    - schema
+    - scenes
+    - duration_seconds

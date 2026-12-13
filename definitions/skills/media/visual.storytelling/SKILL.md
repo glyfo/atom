@@ -1,3 +1,20 @@
 # Visual storytelling
 
-Choose the visual language, pacing and imagery that carry a narrative.
+Choose the scenes of the video, and the visual that carries each one.
+
+Write the Artifact `video-blueprint`, a JSON object `{"title": "…", "narrative": {…}, "scenes": [{…}], "quality_requirements": ["source-coverage", "brand-consistency", "scene-completeness"]}`. `narrative` is a copy of the Artifact `narrative` that you write with the Skill `narrative.design`, and `title` is a short headline of at most the screen-text limits of the profile.
+
+`scenes` has 3 to 5 scenes. Each scene is an object:
+
+```json
+{"id": "scene-1", "narration": "…", "on_screen_text": "…", "visual_mode": "typography",
+ "visual_direction": "…", "image_prompt": "", "diagram_steps": [], "source_quotes": ["exact sentence of the newsletter"],
+ "layout": "split-editorial", "asset_required": false}
+```
+
+- Ids are `scene-1`, `scene-2`, … in order. The video adds its own `hook` and `cta` scenes, so do not write them.
+- The `narration` of the scenes, read in order, is the `beats` of the narrative.
+- `source_quotes` has one or more sentences copied word for word from `source_text`: the evidence of the scene. Every scene has them. Never write or paraphrase evidence, and never state in the scene what its quotes do not support.
+- `on_screen_text` is a short headline, not narration: at most `screen_text.max_characters` characters and `screen_text.max_words` words of the profile. It never contains a design direction or an image description.
+- `visual_mode` is one of `generated_image`, `supplied_image`, `data_graphic`, `diagram`, `typography`. Use `generated_image` (with `asset_required` true and a text-free `image_prompt` of one subject, framing, light and negative space) only as many times as `quality_policy.minimum_approved_image_scenes` requires, and never more than the quality policy allows typography scenes in total. Use `data_graphic` for a figure copied exactly from a source excerpt, `diagram` (with 2 to 5 `diagram_steps` copied verbatim from the newsletter) for a process, and `typography` for a quote or a concise idea. A scene that is not `generated_image` has an empty `image_prompt`.
+- `layout` is one of `hero-image`, `split-editorial`, `process-flow`, `evidence-card`, `closing-frame`, and it is separate from `visual_mode`. Keep to the distinct layouts and repetitions that the quality policy asks for.

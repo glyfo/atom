@@ -1,0 +1,23 @@
+id: content.verify
+version: 1.0.0
+name: Verify content
+objective: Check each written deliverable against the content brief and make the deliverables.
+
+input_artifacts:
+  - content-brief
+  - approved-treatment
+  - deliverable-request
+  - content-deliverables-draft
+
+output_artifacts:
+  - content-deliverables
+
+execution:
+  mode: deterministic
+  executor: logic
+
+skills:
+  - content.verification
+
+acceptance:
+  source-grounded: Every statement follows the content brief.

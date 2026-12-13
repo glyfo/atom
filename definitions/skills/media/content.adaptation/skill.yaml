@@ -1,7 +1,7 @@
 id: content.adaptation
 version: 1.0.0
 name: Content adaptation
-description: Write social copy, articles and email editions from a shared editorial direction.
+description: Write finished publication copy from the facts of a story, for a destination and an audience.
 implementation:
-  type: hybrid
-  entrypoint: run.py
+  type: instructional
+  entrypoint: SKILL.md

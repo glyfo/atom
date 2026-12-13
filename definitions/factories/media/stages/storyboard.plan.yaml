@@ -6,6 +6,7 @@ objective: Split the blueprint into scenes with timing, sources and shots.
 input_artifacts:
   - video-blueprint
   - approved-treatment
+  - content-brief
   - resolved-media-profile
 
 output_artifacts:

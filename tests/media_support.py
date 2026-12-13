@@ -21,14 +21,14 @@ def request(workspace: Path, inputs: dict[str, Path], produced: dict[str, Path] 
     return {"workspace": str(workspace), "inputs": [{"type": name, "path": str(path)} for name, path in inputs.items()], "outputs": list(outputs), "produced": {k: str(v) for k, v in (produced or {}).items()}}
 
 
-def profile_inputs(directory: Path, composition: str = "editorial") -> dict[str, Path]:
+def profile_inputs(directory: Path, composition: str = "editorial", quality: str = "standard") -> dict[str, Path]:
     directory.mkdir(parents=True, exist_ok=True)
     (directory / "brand.json").write_text(json.dumps(BRAND), encoding="utf-8")
     return {
         "brand-profile": directory / "brand.json",
         "composition-profile": ROOT / "media_profiles/compositions" / f"{composition}.json",
         "format-profile": ROOT / "media_profiles/formats/linkedin-vertical.json",
-        "quality-profile": ROOT / "media_profiles/quality/premium.json",
+        "quality-profile": ROOT / "media_profiles/quality" / f"{quality}.json",
     }
 
 
@@ -50,3 +50,53 @@ def video(path: Path, seconds: float, width: int = 1080, height: int = 1920, aud
         command += ["-f", "lavfi", "-i", f"sine=frequency=440:duration={seconds}", "-c:a", "aac", "-shortest"]
     subprocess.run([*command, "-c:v", "libx264", "-pix_fmt", "yuv420p", str(path)], check=True)
     return path
+
+
+NEWSLETTER = (
+    "A six-month test in a Chilean vineyard used soil sensors to schedule irrigation. "
+    "The field team checked the sensors between vine rows every week. "
+    "The pilot report recorded 18% less water use than the previous season. "
+    "It also recorded no reduction in grape yield. "
+    "The team replaced its weekly irrigation schedule with shorter, sensor-triggered cycles. "
+    "Growers can now plan irrigation around root-zone moisture instead of the calendar."
+)
+QUOTES = [
+    "A six-month test in a Chilean vineyard used soil sensors to schedule irrigation.",
+    "The pilot report recorded 18% less water use than the previous season.",
+    "The team replaced its weekly irrigation schedule with shorter, sensor-triggered cycles.",
+]
+
+
+def sample_brief() -> dict:
+    import hashlib
+
+    digest = hashlib.sha256(NEWSLETTER.encode()).hexdigest()
+    return {
+        "schema": "atom.content-brief/v1", "topic": "Soil sensors cut vineyard water use", "key_points": ["Sensors scheduled irrigation.", "Water use fell 18%.", "Yield held."],
+        "claims": [{"id": "C1", "text": "Sensors scheduled irrigation.", "evidence_excerpt": QUOTES[0]}, {"id": "C2", "text": "Water use fell 18%.", "evidence_excerpt": QUOTES[1]},
+                   {"id": "C3", "text": "Irrigation cycles became shorter.", "evidence_excerpt": QUOTES[2]}],
+        "metrics": [{"id": "M1", "value": "18%", "label": "less water use", "evidence_excerpt": QUOTES[1]}], "entities": ["Chilean vineyard"],
+        "source_sha256": digest, "sources": [{"path": "newsletter.md", "sha256": digest}], "source_text": NEWSLETTER, "extraction": {"discarded_incomplete_metrics": []},
+    }
+
+
+def sample_blueprint() -> dict:
+    scenes = [
+        {"id": "scene-1", "narration": "A six-month test in a Chilean vineyard used soil sensors to schedule irrigation instead of the calendar.", "on_screen_text": "Sensors scheduled irrigation", "visual_mode": "typography",
+         "visual_direction": "calm typographic opener", "image_prompt": "", "diagram_steps": [], "source_quotes": [QUOTES[0]], "layout": "split-editorial", "asset_required": False},
+        {"id": "scene-2", "narration": "The pilot report recorded eighteen percent less water use than the previous season, and no loss of grape yield.", "on_screen_text": "18% less water", "visual_mode": "typography",
+         "visual_direction": "one large number", "image_prompt": "", "diagram_steps": [], "source_quotes": [QUOTES[1]], "layout": "evidence-card", "asset_required": False},
+        {"id": "scene-3", "narration": "The team replaced its weekly irrigation schedule with shorter cycles that the sensors trigger when the roots need water.", "on_screen_text": "Shorter, sensor-triggered cycles", "visual_mode": "typography",
+         "visual_direction": "a simple list", "image_prompt": "", "diagram_steps": [], "source_quotes": [QUOTES[2]], "layout": "split-editorial", "asset_required": False},
+    ]
+    narrative = {"language": "en", "opening": "18% less water, same grape yield", "beats": [scene["narration"] for scene in scenes], "closing": "See how sensor timing saves water"}
+    return {"title": "Soil sensors cut vineyard water use", "narrative": narrative, "scenes": scenes, "quality_requirements": ["source-coverage", "brand-consistency", "scene-completeness"]}
+
+
+def sample_treatment() -> dict:
+    return {
+        "schema": "atom.directorial-treatment/v1", "thesis": "Soil sensors cut vineyard water use", "opening_promise": "18% less water, same grape yield",
+        "narrative_progression": [{"beat_id": "hook", "role": "opening"}, {"beat_id": "scene-1", "role": "evidence"}, {"beat_id": "scene-2", "role": "evidence"}, {"beat_id": "scene-3", "role": "implication"}, {"beat_id": "cta", "role": "conclusion"}],
+        "conclusion": "See how sensor timing saves water", "visual_motifs": ["sensor", "vine row"], "pacing_curve": [3.5, 6, 6, 6, 4],
+        "audio_intent": {"narration": "open with the result", "music": "stay under the voice"}, "constraints": ["Use only source-backed claims"], "source_claim_ids": ["C1", "C2", "C3"],
+    }

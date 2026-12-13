@@ -1,7 +1,8 @@
 id: content-deliverables
 version: 1.0.0
 name: Content deliverables
-description: The content deliverables of a video production.
+description: The written deliverables as files, with a manifest of what was checked.
 format: directory
 contract:
-  kind: directory
+  required_fields:
+    - manifest.json
