@@ -356,6 +356,26 @@ def keychain_read(name: str) -> str:
     return result.stdout.strip()
 
 
+def read_with_deadline(response: Any, limit: int, deadline: float, chunk: int = 65536) -> bytes:
+    """Read a response in chunks and give up at the deadline.
+
+    The timeout of a socket measures the silence between two reads, so a response that keeps arriving a few bytes at a time never
+    expires by itself. The deadline bounds the whole transfer.
+    """
+    parts: list[bytes] = []
+    size = 0
+    while size < limit:
+        if time.monotonic() > deadline:
+            raise AtomClientError(f"Atom response was too slow: {size} bytes arrived before the deadline")
+        # read1 returns what has arrived, so the deadline is checked after every packet and not after every chunk.
+        data = getattr(response, "read1", response.read)(min(chunk, limit - size))
+        if not data:
+            break
+        parts.append(data)
+        size += len(data)
+    return b"".join(parts)
+
+
 class AtomClient:
     def __init__(self, base_url: str, token: str):
         self.base_url, self.token = base_url.rstrip("/"), token
@@ -366,9 +386,10 @@ class AtomClient:
         try:
             hyperframes_render = path == "/skills/run" and isinstance(payload, dict) and payload.get("skill") == "hyperframes.render"
             timeout = 14400 if path == "/video" or hyperframes_render else 300 if path in ("/image", "/skills/run", "/decide", "/run", "/v1/chat/completions") else 30
+            deadline = time.monotonic() + (timeout if path == "/video" or hyperframes_render else 2 * timeout)
             with urllib.request.urlopen(request, timeout=timeout) as response:
                 limit = MEDIA_RESPONSE_LIMIT if path in ("/image", "/video", "/skills/run") else 32 * 1024 * 1024
-                raw = response.read(limit + 1)
+                raw = read_with_deadline(response, limit + 1, deadline)
                 if len(raw) > limit:
                     raise AtomClientError("Atom response exceeds the media limit")
                 return response.status, json.loads(raw or b"{}")

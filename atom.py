@@ -44,6 +44,7 @@ MAX_MEDIA_RESPONSE = 384 * 1024 * 1024
 MAX_INIT_IMAGE_BYTES = 12 * 1024 * 1024
 RUNTIME_TIMEOUT = 30
 GPU_SAMPLE_INTERVAL_SECONDS = 0.5
+RESPONSE_SOCKET_TIMEOUT_SECONDS = 300
 PAIRING_TTL_SECONDS = 600
 PAIRING_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 _NVIDIA_INFO_LOCK = threading.Lock()
@@ -1314,11 +1315,24 @@ class AtomHTTPServer(ThreadingHTTPServer):
 class AtomHandler(BaseHTTPRequestHandler):
     server: AtomHTTPServer
     protocol_version = "HTTP/1.1"
+    # A socket that sends or receives nothing for this long is dropped, so a client that stops reading does not hold a thread for ever.
+    timeout = RESPONSE_SOCKET_TIMEOUT_SECONDS
     def log_message(self, format: str, *args: Any) -> None: return
     def _json(self, status: int, value: dict, no_store: bool = False) -> None:
         body = json.dumps(value).encode("utf-8"); self.send_response(status); self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", str(len(body)))
         if no_store: self.send_header("Cache-Control", "no-store")
-        self.end_headers(); self.wfile.write(body)
+        self.end_headers()
+        started = time.monotonic()
+        try:
+            self.wfile.write(body); self.wfile.flush()
+        except (OSError, TimeoutError) as error:
+            # The work is done and the answer cannot be delivered: say so in the log, because the client only sees a silence.
+            log_event("response not delivered", path=self.path, status=status, bytes=len(body), seconds=round(time.monotonic() - started, 1), reason=type(error).__name__)
+            self.close_connection = True
+            return
+        elapsed = time.monotonic() - started
+        if len(body) > 1024 * 1024 or elapsed > 5:
+            log_event("response delivered", path=self.path, status=status, bytes=len(body), seconds=round(elapsed, 1))
     def _error(self, error: AtomError) -> None: self._json(error.status, {"error": {"code": error.code, "message": str(error)}})
     def _authorized(self) -> bool:
         header = self.headers.get("Authorization", ""); prefix = "Bearer "

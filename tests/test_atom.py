@@ -141,6 +141,40 @@ class AtomTestCase(unittest.TestCase):
         self.assertEqual(body["execution"]["backend"], "WebGL2/ANGLE-D3D11")
         self.assertEqual(body["execution"]["gpu_metrics"]["name"], "NVIDIA RTX")
 
+    def test_a_large_response_is_delivered_whole_and_a_logged_line_says_so(self):
+        image = {"status": "completed", "profile": "p", "data": [{"b64_json": "A" * (2 * 1024 * 1024)}], "gpu_metrics": {}, "resource_policy": {}}
+        with patch.object(atom.AtomHandler, "_generate_image", return_value=image), patch.object(atom, "log_event") as log:
+            status, body = self.request("POST", "/skills/run", json.dumps({"skill": "image.generate", "input": {"prompt": "A test image"}}))
+        self.assertEqual(200, status)
+        self.assertEqual(2 * 1024 * 1024, len(body["data"][0]["b64_json"]))
+        delivered = [call for call in log.call_args_list if call.args and call.args[0] == "response delivered"]
+        self.assertEqual(1, len(delivered))
+        self.assertGreater(delivered[0].kwargs["bytes"], 2 * 1024 * 1024)
+
+    def test_an_answer_that_cannot_be_delivered_is_logged_and_does_not_leave_the_thread_blocked(self):
+        handler = atom.AtomHandler.__new__(atom.AtomHandler)
+        handler.path, handler.close_connection = "/skills/run", False
+        handler.send_response = lambda *args, **kwargs: None
+        handler.send_header = lambda *args, **kwargs: None
+        handler.end_headers = lambda: None
+
+        class Broken:
+            def write(self, body):
+                raise BrokenPipeError("the client went away")
+
+            def flush(self):
+                pass
+
+        handler.wfile = Broken()
+        with patch.object(atom, "log_event") as log:
+            handler._json(200, {"a": 1})
+        self.assertTrue(handler.close_connection)
+        self.assertEqual("response not delivered", log.call_args.args[0])
+        self.assertEqual("BrokenPipeError", log.call_args.kwargs["reason"])
+
+    def test_a_socket_that_says_nothing_is_dropped_and_not_held_for_ever(self):
+        self.assertEqual(300, atom.AtomHandler.timeout)
+
     def test_pairing_issues_one_client_token(self):
         code, _ = atom.create_pairing(self.workspace)
         with patch.object(atom, "log_event") as log:
