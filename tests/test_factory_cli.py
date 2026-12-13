@@ -61,7 +61,7 @@ class FactoryCliTests(unittest.TestCase):
     def test_media_profiles_are_independent_catalog_inputs(self) -> None:
         self.assertIn("editorial", atom_client.available_compositions())
         self.assertIn("linkedin-vertical", atom_client.available_formats())
-        self.assertEqual(["premium"], atom_client.available_quality_profiles())
+        self.assertEqual(["premium", "standard"], atom_client.available_quality_profiles())
 
     def test_legacy_profile_aliases_use_the_only_quality_profile(self) -> None:
         runner = atom_client.factory_runner()

@@ -1,0 +1,21 @@
+{
+  "schema": "atom.brand-profile/v1",
+  "brand": {
+    "id": "test-brand",
+    "version": "1.0.0"
+  },
+  "palette": {
+    "background": "#10131E",
+    "foreground": "#F7F0E4",
+    "accent": "#FF7757"
+  },
+  "typography": {
+    "fonts": {
+      "sans": "Arial",
+      "serif": "Georgia"
+    }
+  },
+  "voice": {
+    "tone": "clear and conversational"
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "schema": "atom.deliverable-request/v1",
+  "items": [
+    {
+      "id": "linkedin-post",
+      "type": "social-post",
+      "destination": "LinkedIn",
+      "audience": "vineyard managers",
+      "objective": "share the result",
+      "editorial_angle": "what the pilot recorded",
+      "call_to_action": "Read the report"
+    }
+  ]
+}

@@ -28,6 +28,7 @@ def make_content(directory: Path, artifact: str, format_: str, required: tuple[s
         target.mkdir(exist_ok=True)
         (target / "item.txt").write_text(artifact, encoding="utf-8")
         for name in required:
+            (target / name).parent.mkdir(parents=True, exist_ok=True)
             (target / name).write_text("{}", encoding="utf-8")
         return target
     suffix = {"json": ".json", "text/markdown": ".md", "text/plain": ".txt", "video/mp4": ".mp4", "audio/wav": ".wav", "image/png": ".png"}[format_]
