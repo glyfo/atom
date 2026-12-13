@@ -11,7 +11,7 @@ Status: done. The plan was carried out, and the old runner is gone.
 | The model: thirteen Lines, 28 Stages, 34 Skills and the Artifacts they pass, and a recipe | In `definitions/`. Loads, passes the validator of Core, runs every combination of the recipe, and its design rules have tests. No Skill is a placeholder |
 | The runtime core | Runs Factories in the Core format, chains the Lines of a recipe, resumes, and records cost and tokens in the Attempts |
 | The newsletter video | Real Skills in all thirteen Lines, run on this machine from the newsletter to the delivery package: 35 s, 1080x1920, with sound and subtitles, 0.36 USD of agent cost |
-| The short-video Factory (`definitions-short-video/`) | Real Skills and agents, from the brief or the recording to the approved video |
+| The short-video Factory (`definitions/short-video/`) | Real Skills and agents, from the brief or the recording to the approved video |
 | The command line | `atom factory produce`, `decide`, `progress`, `cost` and `list`. The old runner, its definitions, its bindings and its commands are removed |
 
 ## The sequence and why

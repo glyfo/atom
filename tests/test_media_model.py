@@ -11,7 +11,7 @@ from factory_core import yamlsubset
 from factory_core.definitions import DefinitionError, Snapshot, load_definitions
 from factory_core.recipe import load_recipe
 
-ROOT = Path(__file__).resolve().parents[1] / "definitions"
+ROOT = Path(__file__).resolve().parents[1] / "definitions" / "newsletter-video"
 FACTORY = ROOT / "factories" / "media"
 EXTERNAL = {"newsletter", "brand-profile", "composition-profile", "format-profile", "quality-profile", "operator-narration", "music-audio", "deliverable-request"}
 MOST_STAGES_IN_A_LINE = 7
@@ -74,7 +74,7 @@ class MediaModelTests(unittest.TestCase):
 
     def test_a_skill_id_means_one_thing_in_every_set_of_definitions(self) -> None:
         ids: dict[str, list[str]] = {}
-        for root in (ROOT, ROOT.parent / "definitions-short-video"):
+        for root in sorted(ROOT.parent.iterdir()):
             for path in (root / "skills").glob("*/*/skill.yaml"):
                 ids.setdefault(path.parent.name, []).append(root.name)
         self.assertEqual({}, {skill: roots for skill, roots in ids.items() if len(roots) > 1}, "the same id in two sets of definitions is two capabilities with one name")

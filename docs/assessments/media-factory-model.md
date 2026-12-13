@@ -140,7 +140,7 @@ The recipe is checked for every combination before anything runs: eight combinat
 
 ## Changes after the first real Line
 
-The real delivery Line (`definitions/`) taught three things that the model now carries:
+The real delivery Line (`definitions/newsletter-video/`) taught three things that the model now carries:
 
 - The composition of a video is a directory (scene, manifest, storyboard and assets), so `timeline` and `approved-timeline` are directory Artifacts, and a Skill that evaluates the video reads the directory and only reads it.
 - `caption-cues` ended. The subtitles come from the speech of the video, and the check of the subtitles reads what the Skill before it in the same Stage produced.

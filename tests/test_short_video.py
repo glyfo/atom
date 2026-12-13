@@ -15,7 +15,7 @@ from factory_core.recipe import all_choices, load_recipe, plan as make_plan
 from factory_core.records import RecordStore
 from tests.test_factory_core_scenarios import FakeClock
 
-ROOT = Path(__file__).resolve().parents[1] / "definitions-short-video"
+ROOT = Path(__file__).resolve().parents[1] / "definitions" / "short-video"
 FACTORY = ROOT / "factories" / "media"
 EXTERNAL = {"video-brief", "source-recording"}
 

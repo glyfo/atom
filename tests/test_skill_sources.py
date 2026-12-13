@@ -11,7 +11,7 @@ from pathlib import Path
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCES = sorted([*(ROOT / "atom_media").glob("*.py"), *(ROOT / "atom_skill").glob("*.py"), *ROOT.glob("definitions/skills/*/*/run.py"), *ROOT.glob("definitions-short-video/skills/*/*/run.py")])
+SOURCES = sorted([*(ROOT / "atom_media").glob("*.py"), *(ROOT / "atom_skill").glob("*.py"), *ROOT.glob("definitions/*/skills/*/*/run.py")])
 BUILTINS = set(dir(builtins)) | {"__file__", "__name__"}
 
 

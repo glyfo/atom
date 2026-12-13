@@ -84,10 +84,10 @@ atom factory approve-brand-profile PATH_TO_CANDIDATE
 
 The Media Factory selects brand identity, composition, output format, and quality as independent inputs. `premium` sets acceptance checks. It does not choose a color palette, font, or scene layout.
 
-A newsletter video is a production of the Media Factory in `definitions/`: thirteen Lines that an Artifact-by-Artifact graph orders, and a recipe, `newsletter-video`, that chooses the Lines. A person decides at six points: the treatment, the storyboard, the assets, the scenes, the timeline and the finished video.
+A newsletter video is a production of the Media Factory in `definitions/newsletter-video/`: thirteen Lines that an Artifact-by-Artifact graph orders, and a recipe, `newsletter-video`, that chooses the Lines. A person decides at six points: the treatment, the storyboard, the assets, the scenes, the timeline and the finished video.
 
 ```bash
-EX=definitions/examples
+EX=definitions/newsletter-video/examples
 atom factory produce my-video --definitions newsletter-video --recipe newsletter-video \
   --input newsletter=$EX/newsletter.md --input brand-profile=$EX/brand-profile.json \
   --input composition-profile=$EX/composition-profile.json --input format-profile=$EX/format-profile.json \
@@ -103,7 +103,7 @@ A brand profile enters the production as one JSON file, so a brand whose typefac
 
 Everything runs on this machine: the agent Stages call `claude -p`, voice and transcription use the local models (`atom voice install`), and the render uses HyperFrames (`cd hyperframes && npm ci && npx hyperframes browser ensure`). Generated still images are the only work that needs an Atom Server; the `standard` quality profile asks for none. `atom factory profiles` lists the composition, format and quality profiles, and each input accepts a profile JSON of your own.
 
-`factories/brand/` defines the Brand Factory (`atom factory run brand identity-to-profile`). `definitions/` defines the Media Factory and `definitions-short-video/` a Factory for short videos (see its README). Each Stage declares its Artifact inputs and outputs, its Skills and its acceptance criteria, and every Artifact has a contract that the runtime checks.
+Every Factory has its own folder of definitions: `definitions/brand/` (`atom factory run brand identity-to-profile`), `definitions/newsletter-video/` and `definitions/short-video/` (see its README). Each Stage declares its Artifact inputs and outputs, its Skills and its acceptance criteria, and every Artifact has a contract that the runtime checks.
 
 ## Create a LinkedIn video with individual Skills
 

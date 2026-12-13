@@ -4,8 +4,8 @@ Definitions in the Core format with real Skills. Two ways in (a brief with no on
 
 ```
 atom factory produce demo --definitions short-video --recipe short-video \
-  --input video-brief=definitions-short-video/examples/brief.json \
-  --input resolved-media-profile=definitions-short-video/examples/profile.json \
+  --input video-brief=definitions/short-video/examples/brief.json \
+  --input resolved-media-profile=definitions/short-video/examples/profile.json \
   --choose source=faceless
 atom factory decide demo --role editor      # once for each decision that `produce` reports
 atom factory progress demo

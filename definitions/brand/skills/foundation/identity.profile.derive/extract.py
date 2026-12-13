@@ -12,9 +12,7 @@ from pathlib import Path
 import re
 import sys
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
-
-from brand_factory import BrandFactoryError, create_candidate  # noqa: E402
+from brand_factory import BrandFactoryError, create_candidate
 
 HEX = re.compile(r"#[0-9a-fA-F]{6}")
 SHA256 = re.compile(r"[0-9a-f]{64}")

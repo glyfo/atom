@@ -25,7 +25,7 @@ Atom sets `HYPERFRAMES_NO_TELEMETRY=1` for its HyperFrames subprocesses. Renderi
 
 ## Official authoring skills
 
-The compatible official skill files shipped with the pinned upstream source are preserved under [`skills/upstream/hyperframes/skills`](../skills/upstream/hyperframes/skills/). They are authoring references for agents and operators; Atom does not execute their scripts or instructions automatically during deterministic rendering. The Remotion migration skill is excluded because Atom no longer uses Remotion.
+The compatible official skill files shipped with the pinned upstream source are preserved under [`vendor/skills-upstream/hyperframes/skills`](../vendor/skills-upstream/hyperframes/skills/). They are authoring references for agents and operators; Atom does not execute their scripts or instructions automatically during deterministic rendering. The Remotion migration skill is excluded because Atom no longer uses Remotion.
 
 Use Atom's pinned HyperFrames CLI to search its upstream component catalog and install approved components into the current project when needed:
 
@@ -62,4 +62,4 @@ Browser GPU rendering and hardware video encoding are separate controls. Atom ch
 
 ## Licensing
 
-HyperFrames is distributed under Apache-2.0; its upstream license, credits, and pinned commit are included under `skills/upstream/hyperframes/`. Other packages and media assets keep their own terms. GSAP has separate licensing terms, so review the current [GSAP terms](https://webflow.com/legal/product-terms) for the intended commercial deployment. Atom does not automatically import registry assets or enable paid services.
+HyperFrames is distributed under Apache-2.0; its upstream license, credits, and pinned commit are included under `vendor/skills-upstream/hyperframes/`. Other packages and media assets keep their own terms. GSAP has separate licensing terms, so review the current [GSAP terms](https://webflow.com/legal/product-terms) for the intended commercial deployment. Atom does not automatically import registry assets or enable paid services.

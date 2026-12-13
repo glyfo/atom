@@ -19,7 +19,7 @@ from tests.skills import skill
 from atom_media.tools import duration_of, has_audio
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFINITIONS = ROOT / "definitions-short-video"
+DEFINITIONS = ROOT / "definitions" / "short-video"
 HOME = Path.home() / "Library" / "Application Support" / "Atom"
 PROFILE = {"schema": "1", "brand": {"background": "#102030", "text": "#FFFFFF", "accent": "#C0392B", "voice": "plain and direct"},
            "format": {"width": 360, "height": 640, "fps": 24, "max_overlay_characters": 40}}

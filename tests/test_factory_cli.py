@@ -41,7 +41,8 @@ class FactoryCliTests(unittest.TestCase):
         code, out, _err = self.run_cli("list")
         self.assertEqual(0, code)
         sets = {item["definitions"]: item for item in json.loads(out)["sets"]}
-        self.assertEqual({"newsletter-video", "short-video"}, set(sets))
+        self.assertEqual({"brand", "newsletter-video", "short-video"}, set(sets))
+        self.assertEqual(["identity-to-profile"], [line["id"] for line in sets["brand"]["factories"][0]["lines"]])
         newsletter = sets["newsletter-video"]["factories"][0]
         self.assertEqual(13, len(newsletter["lines"]))
         self.assertEqual(["newsletter-video"], newsletter["recipes"])

@@ -27,7 +27,7 @@ from factory_core.recipe import load_recipe
 from factory_core.records import RecordStore
 
 REPOSITORY = Path(__file__).resolve().parents[1]
-DEFINITION_SETS = {"short-video": REPOSITORY / "definitions-short-video", "newsletter-video": REPOSITORY / "definitions"}
+DEFINITION_SETS = {"short-video": REPOSITORY / "definitions" / "short-video", "newsletter-video": REPOSITORY / "definitions" / "newsletter-video", "brand": REPOSITORY / "definitions" / "brand"}
 ExecutorsFor = Callable[[Snapshot, "FileArtifactStore", "FileHumanGate"], Executors]
 
 

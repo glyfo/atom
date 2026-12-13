@@ -10,7 +10,7 @@ from atom_media.motion import MOTION_SKILLS
 
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFINITIONS = ROOT / "definitions"
+DEFINITIONS = ROOT / "definitions" / "newsletter-video"
 BRAND = {
     "schema": "atom.brand-profile/v1", "brand": {"id": "test-brand", "version": "1.0.0"},
     "palette": {"background": "#10131E", "foreground": "#F7F0E4", "accent": "#FF7757"},

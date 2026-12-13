@@ -24,7 +24,7 @@ class FormulaTests(unittest.TestCase):
         shipped_modules = {Path(name).stem for name in shipped}
         ours = {path.stem for path in ROOT.glob("*.py")} | {path.name for path in ROOT.iterdir() if path.is_dir() and (path / "__init__.py").is_file()}
         sources = [path for package in ("factory_adapters", "factory_core", "atom_media", "atom_skill") for path in (ROOT / package).rglob("*.py")]
-        sources += [path for tree in ("definitions", "definitions-short-video") for path in (ROOT / tree / "skills").glob("*/*/run.py")]
+        sources += list((ROOT / "definitions").glob("*/skills/*/*/run.py"))
         for path in sources:
             for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
                 if isinstance(node, ast.ImportFrom) and node.level == 0 and node.module and node.module.split(".")[0] in ours:
@@ -34,7 +34,7 @@ class FormulaTests(unittest.TestCase):
     def test_the_formula_ships_the_definitions_and_the_profile_catalog_that_a_production_reads(self) -> None:
         formula = (ROOT / "Formula" / "atom.rb").read_text(encoding="utf-8")
         shipped = {name for group in re.findall(r"libexec\.install %w\[(.*?)\]", formula, re.S) for name in group.split()}
-        for name in ("definitions", "definitions-short-video", "media_profiles", "factories", "skills", "artifacts"):
+        for name in ("definitions", "media_profiles", "vendor"):
             self.assertIn(name, shipped)
         for old in ("factory_runtime", "factory_bindings"):
             self.assertNotIn(old, shipped)

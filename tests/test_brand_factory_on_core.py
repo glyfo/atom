@@ -39,10 +39,10 @@ class BrandOnCoreTests(unittest.TestCase):
         self._directory = TemporaryDirectory()
         self.addCleanup(self._directory.cleanup)
         self.root = Path(self._directory.name)
-        self.snapshot = load_definitions(ROOT, "brand", "identity-to-profile")
+        self.snapshot = load_definitions(ROOT / "definitions" / "brand", "brand", "identity-to-profile")
         self.records = RecordStore(self.root / "records")
         self.artifacts = FileArtifactStore(self.root / "store")
-        logic = CommandSkillExecutor(commands_from_definitions(self.snapshot), self.artifacts, timeout_seconds=120)
+        logic = CommandSkillExecutor(commands_from_definitions(self.snapshot), self.artifacts, timeout_seconds=120, environment={"PYTHONPATH": str(ROOT)})
         self.coordinator = Coordinator(self.snapshot, self.records, self.artifacts, Executors(logic=logic), FakeClock(), self.root / "work")
 
     def run_line(self, source: Path) -> str:

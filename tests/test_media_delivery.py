@@ -18,7 +18,7 @@ from newsletter_storyboard import validate_storyboard
 from tests.skills import skill
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFINITIONS = ROOT / "definitions"
+DEFINITIONS = ROOT / "definitions" / "newsletter-video"
 SOURCE = "A clear claim. A second clear claim. A third clear claim."
 
 
