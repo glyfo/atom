@@ -13,7 +13,6 @@ input_artifacts:
 output_artifacts:
   - approved-timeline
   - motion-plan
-  - caption-cues
   - sequence-preview
 
 stages:

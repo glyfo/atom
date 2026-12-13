@@ -12,7 +12,6 @@ input_artifacts:
 
 output_artifacts:
   - timeline-draft
-  - caption-cues
 
 execution:
   mode: guided

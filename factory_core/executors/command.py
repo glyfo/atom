@@ -39,6 +39,7 @@ class CommandSkillExecutor:
             "run": request.run_id, "stage": request.stage_id, "attempt": request.attempt, "skill": request.skill_id,
             "inputs": [{"type": ref.type, "id": ref.artifact_id, "sha256": ref.sha256, "path": str(self.artifacts.resolve(ref))} for ref in request.inputs],
             "outputs": list(request.outputs), "criteria": dict(request.criteria), "params": dict(request.params),
+            "produced": {name: str(path) for name, path in request.produced.items()},
             "workspace": str(request.workspace),
         })
         result = run_process(argv, cwd=request.workspace, stdin_text=payload, timeout_seconds=self.timeout_seconds, max_output_bytes=self.max_output_bytes, environment=self.environment)

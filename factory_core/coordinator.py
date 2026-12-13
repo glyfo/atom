@@ -276,8 +276,8 @@ class Coordinator:
             outcome.result = None
         return outcome
 
-    def _request(self, run_id: str, stage: StageDefinition, refs: list[ArtifactRef], number: int, workspace: Path, skill: str) -> SkillRequest:
-        return SkillRequest(run_id, stage.id, number, skill, tuple(refs), workspace, stage.outputs, dict(stage.acceptance))
+    def _request(self, run_id: str, stage: StageDefinition, refs: list[ArtifactRef], number: int, workspace: Path, skill: str, produced: Mapping[str, Path] | None = None) -> SkillRequest:
+        return SkillRequest(run_id, stage.id, number, skill, tuple(refs), workspace, stage.outputs, dict(stage.acceptance), dict(produced or {}))
 
     def _logic(self, run_id: str, stage: StageDefinition, refs: list[ArtifactRef], number: int, workspace: Path, outcome: _Outcome) -> None:
         executor = self.executors.logic
@@ -288,7 +288,7 @@ class Coordinator:
         outputs: dict[str, Path] = {}
         verdicts: list[CriterionVerdict] = []
         for skill in stage.skills:
-            result = executor.execute(self._request(run_id, stage, refs, number, workspace, skill))
+            result = executor.execute(self._request(run_id, stage, refs, number, workspace, skill, outputs))
             if result.not_covered is not None:
                 outcome.entries.append({"executor": "logic", "result": "not_covered", "reason": result.not_covered, "skills": [skill]})
                 outcome.failure, outcome.retryable = "not covered", False

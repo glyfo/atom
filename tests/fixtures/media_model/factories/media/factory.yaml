@@ -19,7 +19,6 @@ outputs:
   - scene-previews
   - approved-timeline
   - motion-plan
-  - caption-cues
   - sequence-preview
   - video
   - rendered-video

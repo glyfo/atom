@@ -277,3 +277,14 @@ class AgentExecutorTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+
+class ProducedChainingTests(unittest.TestCase):
+    def test_the_command_receives_what_the_skills_before_it_produced(self) -> None:
+        with TemporaryDirectory() as temporary:
+            store = FileArtifactStore(Path(temporary) / "store")
+            request = SkillRequest("run-1", "stage", 1, "second", (), Path(temporary), ("outline",), {}, {"outline": Path(temporary) / "first.json"})
+            code = "import json,sys; r=json.load(sys.stdin); print(json.dumps({'outputs': {}, 'verdicts': {}, 'notes': r['produced']['outline']}))"
+            result = CommandSkillExecutor({"second": [PYTHON, "-c", code]}, store).execute(request)
+            self.assertTrue(result.notes.endswith("first.json"))

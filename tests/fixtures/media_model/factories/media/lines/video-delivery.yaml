@@ -8,7 +8,6 @@ input_artifacts:
   - approved-timeline
   - motion-report
   - audio-report
-  - caption-cues
   - resolved-media-profile
 
 output_artifacts:

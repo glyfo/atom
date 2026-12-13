@@ -10,6 +10,7 @@ input_artifacts:
   - validation-report
   - review-report
   - audio-report
+  - motion-report
 
 output_artifacts:
   - video-package

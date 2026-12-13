@@ -5,7 +5,6 @@ objective: Generate timed subtitles from the speech of the video.
 
 input_artifacts:
   - video
-  - caption-cues
   - resolved-media-profile
 
 output_artifacts:

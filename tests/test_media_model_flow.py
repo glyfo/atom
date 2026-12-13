@@ -105,6 +105,27 @@ class MediaModelFlowTests(unittest.TestCase):
         self.assertEqual(every_artifact - made - EXTERNAL, set(), "an Artifact is defined and nobody produces it")
         self.assertEqual(made - used - delivered, set(), "an Artifact is produced and neither consumed nor delivered")
 
+    def test_a_skill_of_a_stage_receives_what_the_skills_before_it_in_the_stage_produced(self) -> None:
+        snapshot = self.snapshots["scene-assembly"]
+        self.assertEqual(snapshot.stages["scenes.build"].skills, ("scene.composition", "video.composition"))
+        seen: list[tuple[str, list[str]]] = []
+
+        class Recorder(StandIn):
+            def execute(self, request: SkillRequest, instructions: str | None = None, allowed_skills: object = None) -> SkillResult:
+                seen.append((request.skill_id, sorted(request.produced)))
+                return super().execute(request, instructions, allowed_skills)
+
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            records, store = RecordStore(root / "records"), FileArtifactStore(root / "store")
+            recorder = Recorder(snapshot)
+            coordinator = Coordinator(snapshot, records, store, Executors(logic=recorder, agent=recorder, human=recorder), FakeClock(), root / "work")  # type: ignore[arg-type]
+            inputs = {artifact: make_content(root / "in", artifact, snapshot.artifacts[artifact].format) for artifact in snapshot.line.inputs}
+            coordinator.start(inputs, run_id="run-1")
+            coordinator.advance("run-1")
+        self.assertEqual(seen[0], ("scene.composition", []))
+        self.assertEqual(seen[1], ("video.composition", ["scene-components", "scene-previews"]))
+
     def test_the_only_agent_is_the_stage_that_designs_the_treatment(self) -> None:
         agents = sorted(stage.id for snapshot in self.snapshots.values() for stage in snapshot.stages.values() if stage.executor == "agent")
         self.assertEqual(agents, ["treatment.design"])

@@ -30,6 +30,7 @@ class SkillRequest:
     workspace: Path
     outputs: tuple[str, ...] = ()
     criteria: Mapping[str, str] = field(default_factory=dict)
+    produced: Mapping[str, Path] = field(default_factory=dict)
     params: Mapping[str, object] = field(default_factory=dict)
 
 

@@ -41,6 +41,14 @@ def input_path(request: Mapping[str, object], artifact_type: str) -> Path:
     raise AtomSkillError(f"the request has no '{artifact_type}' input")
 
 
+def produced_path(request: Mapping[str, object], artifact_type: str) -> Path:
+    """What a Skill before this one in the same Stage produced, which is how a check Skill reaches the result it checks."""
+    produced = request.get("produced", {})
+    if isinstance(produced, dict) and artifact_type in produced:
+        return Path(str(produced[artifact_type]))
+    raise AtomSkillError(f"no Skill before this one produced '{artifact_type}'")
+
+
 def serve(handler: Handler) -> int:
     """Read the request, call the handler with the request and the workspace, and print its result."""
     request = json.load(sys.stdin)
