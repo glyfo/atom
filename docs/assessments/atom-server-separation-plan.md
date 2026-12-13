@@ -60,34 +60,52 @@ Why not apart, runtime and command line: there is no second consumer. They share
 
 Why the server apart: another runtime, another audience, another release cadence, a security boundary, and no code in common once its motion Skills go.
 
-The names: `atom` stays the name of the product and of the command. "Runtime" and "CLI" are layers inside it, not repositories.
+### The names
+
+| Name | What it is | Why |
+| --- | --- | --- |
+| `atom` | the repository, the product, the command and the Homebrew formula | It already is all four. `glyfo/atom` is in the formula (`homepage`, `url`), in the installer (`raw.githubusercontent.com/glyfo/atom`) and in the README of every user. A rename keeps redirects for git and the web, but any new repository that takes the old name breaks them |
+| `atom-server` | the new repository, and the service that it holds | Says what it is, and matches the `server-v...` tags that already exist |
+| a **node** | a machine that runs `atom-server` | In this project it already means that: `connections.json` has `nodes`, the error says "No Atom node is configured", the formula says "a remote Atom inference node" |
+
+Not `atom-cli`: the repository holds the runtime, the Factories, the Skills and the media libraries, and the command is the thinnest of those layers. Not `atom-node`: in this project that would name the server. "Runtime" and "CLI" are layers inside `atom`, not repositories.
 
 ## Plan
 
+The end state is the repository `glyfo/atom-server`. There is no intermediate folder: `git filter-repo` takes the server files where they are now, at the root, and in the new repository they stay at the root, which is where the Windows installer already looks for them (`$Repository/$Version/atom.py`). Moving them into a `server/` folder first would be work that is undone the day after.
+
 ### Stage 0: a safety net (1 to 2 days)
 
-- A CI workflow that runs the full suite on every push, with `ffmpeg` and without GPU, and a second one that runs the server tests alone.
+- A CI workflow that runs the full suite on every push, with `ffmpeg` and without GPU.
 - A written contract of the four paths that the client uses, `contract/atom-server-api.v1.json`: request, response, errors, and the `api_version` and capabilities of `/status`.
 - Contract tests on both sides against the same document: the client against a fake server built from it, the server against the same cases.
 - Exit: both halves are green in CI, and a change to a path breaks a test on the other side.
 
-### Stage 1: separate the server inside the repository (2 to 3 days)
+### Stage 1: make the server able to leave (1 to 2 days)
 
-- `git mv` the server files, the installer, `atom.json` and the server tests into `server/`, and update the installer base URL.
-- Retire the server motion Skills (recommended) so that the server shares nothing. If someone uses them, vendor `media_motion` with a test that both copies agree.
-- An import-boundary test in each direction: `server/` imports nothing of the client, and the client imports nothing of `server/`.
-- Exit: `server/` could be copied out and its tests would pass alone. Verify the install on the Windows node (this needs its owner).
+- Retire the server motion Skills (recommended), the only code that the server shares with the client. If someone uses them, vendor `media_motion` with a test that both copies agree.
+- A boundary test, today in this repository: the server files (`atom.py`, `server_*.py`) import nothing of the client, and the client imports nothing of them. The list of files that leave is written in the test.
+- Exit: the test passes, and the list of files that go to the new repository is closed.
 
-### Stage 2: layer the client (3 to 4 days)
+### Stage 2: the new repository `atom-server` (1 to 2 days)
 
-- Split `atom_client.py` into `atom_cli/` (parsers and dispatch), `atom_capabilities/atom_server.py` (the HTTP client, the pairing, the keychain, the generation of images, the remote render), and `atom_media/` (the composition of a video, the assets, the previews). The GPU test bench goes with the server tests or to a `tools/` directory.
+- Create `glyfo/atom-server` with the history of those files (`git filter-repo`). In `atom`, remove them and leave a pointer in the README. Old tags stay where they are, so a node installed from `server-v0.4.35` keeps working.
+- A release workflow in the new repository that publishes one zip of the server and its SHA-256 for each tag, and an installer that downloads that asset and verifies the checksum, instead of eight raw files.
+- The contract lives in `atom-server`, which owns it. `atom` pins it by tag and states the minimum `api_version` it needs. A compatibility table lives in both READMEs.
+- Exit: a clean Windows install from the new repository passes `atom factory doctor`. This needs the owner at the node.
+
+### Stage 3: layer the client, in `atom` (3 to 4 days)
+
+It does not depend on the server and can run at the same time as Stage 2.
+
+- Split `atom_client.py` into `atom_cli/` (parsers and dispatch), `atom_capabilities/atom_server.py` (the HTTP client, the pairing, the keychain, the generation of images, the remote render), and `atom_media/` (the composition of a video, the assets, the previews). The GPU test bench goes to the server repository, where its subject lives.
 - `factory_adapters` stops importing `atom_client`. The cycle goes away.
-- An import-boundary test for the layers above: each one imports only those below it, `factory_core` imports no media and no server, `atom_media` imports no CLI.
-- Exit: the two imports of `atom_client` by `factory_adapters` are gone and the boundary test passes. No change of behavior: the whole suite stays green, and one complete production runs.
+- An import-boundary test for the layers: each one imports only those below it, `factory_core` imports no media and no server, `atom_media` imports no CLI.
+- Exit: the two imports of `atom_client` by `factory_adapters` are gone and the boundary test passes. No change of behavior: the whole suite stays green and one complete production runs.
 
-### Stage 3: harden the server (4 to 5 days)
+### Stage 4: harden the server, in `atom-server` (4 to 5 days)
 
-The improvement of the server itself; it also stands without the rest.
+The improvement of the server itself. It is done in its own repository, with its own CI, and published as one of its own releases.
 
 - **Asynchronous jobs.** `POST /jobs` for an image or a render returns an id at once; `GET /jobs/{id}` says state, progress and estimated time; `GET /jobs/{id}/result` gives the file, with `Range` and a SHA-256 so that a transfer resumes. An idempotency key makes a retry ask for the same job instead of a new one. `DELETE /jobs/{id}` cancels. A response is never one long request again.
 - **Leases.** A GPU slot is a lease with a heartbeat and a time limit, so that one that nobody renews is released by itself.
@@ -95,32 +113,25 @@ The improvement of the server itself; it also stands without the rest.
 - **`/health` and `/ready`** with the meaning of each written down.
 - Exit: a client that is killed in the middle of a render reconnects and gets the result; a stuck slot frees itself; the cause of a stall is in the log.
 
-### Stage 4: the new repository (1 to 2 days)
+### Stage 5: providers, in `atom` (1 to 2 days)
 
-- Create `glyfo/atom-server` with its history (`git filter-repo` on the server paths) and archive the paths in `atom` with a pointer. Old tags stay where they are, so installed nodes keep working.
-- A release workflow that publishes one zip of the server and its SHA-256 for each tag, and an installer that downloads that asset and verifies the checksum, instead of eight raw files.
-- `atom` pins `contract/atom-server-api.v1.json` by tag and states the minimum `api_version` it needs. A compatibility table lives in both READMEs.
-- Exit: a clean Windows install from the new repository passes `atom factory doctor`.
-
-### Stage 5: providers (1 to 2 days)
-
-The ports exist after Stage 2, so this stage is the adapter for the new job API of the server and a second provider (Cloudflare Workers AI for images), chosen by configuration with a fallback.
+The ports exist after Stage 3, so this stage is the adapter for the job API of the server and a second provider (Cloudflare Workers AI for images), chosen by configuration with a fallback.
 
 - Exit: `image.generation` and the GPU render choose their provider from configuration, and a production records which provider made each image.
 
 ## Effort
 
-| Stage | Days | Can stand alone |
-| --- | --- | --- |
-| 0 Safety net | 1 to 2 | yes |
-| 1 Separate the server inside | 2 to 3 | yes |
-| 2 Layer the client | 3 to 4 | yes |
-| 3 Harden the server | 4 to 5 | yes |
-| 4 New repository | 1 to 2 | after 0 and 1 |
-| 5 Providers | 1 to 2 | after 2 and 3 |
-| **Total** | **12 to 18** | |
+| Stage | Where | Days | Can stand alone |
+| --- | --- | --- | --- |
+| 0 Safety net | `atom` | 1 to 2 | yes |
+| 1 Make the server able to leave | `atom` | 1 to 2 | yes |
+| 2 The new repository | `atom-server` | 1 to 2 | after 0 and 1 |
+| 3 Layer the client | `atom` | 3 to 4 | yes, and in parallel with 2 |
+| 4 Harden the server | `atom-server` | 4 to 5 | after 2 |
+| 5 Providers | `atom` | 1 to 2 | after 3 and 4 |
+| **Total** | | **11 to 17** | |
 
-The days are an estimate for one person who knows this code. Stages 0 to 3 (10 to 14 days) give most of the value, and the repository can be split afterwards without more design. The layering of the client (Stage 2) is worth doing even if the server never leaves: it removes the cycle that makes every change to the command line a risk for the runtime.
+The days are an estimate for one person who knows this code. The server is its own repository after 3 to 6 days (Stages 0 to 2), and what is left is done in the repository that owns it. The layering of the client (Stage 3) is worth doing even if the server never left: it removes the cycle that makes every change to the command line a risk for the runtime.
 
 ## Risks
 
@@ -132,8 +143,7 @@ The days are an estimate for one person who knows this code. Stages 0 to 3 (10 t
 
 ## Decisions for the owner
 
-1. Do the split of the repository (Stage 4) after Stage 3, or start with it? The recommendation is after.
-2. Retire the server motion Skills, or keep them and vendor `media_motion`?
-3. Who runs the install on the Windows node at the end of Stages 1 and 3, and when.
-4. Release assets with a checksum, or keep downloading files by tag?
-5. The name of the new repository.
+1. Retire the server motion Skills, or keep them and vendor `media_motion`? Retiring them leaves the server with no code in common; it stops serving `atom skill motion-*` through the server, which the Factory does not use.
+2. Who runs the install on the Windows node at the end of Stage 2, and when. Only its owner can.
+3. Release assets with a checksum (recommended), or keep downloading files by tag?
+4. Names: keep `atom` and create `atom-server` (recommended), or rename. A rename of `glyfo/atom` breaks the formula, the installer and the README unless each is updated first.
