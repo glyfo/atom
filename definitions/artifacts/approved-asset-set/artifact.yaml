@@ -1,7 +1,9 @@
 id: approved-asset-set
 version: 1.0.0
 name: Approved asset set
-description: The approved asset set of a video production.
+description: The asset set that a person approved.
 format: directory
 contract:
-  kind: directory
+  required_fields:
+    - asset-plan.json
+    - storyboard.json

@@ -1,7 +1,9 @@
 id: asset-set
 version: 1.0.0
 name: Asset set
-description: The asset set of a video production.
+description: The still images of a video with the record of where each one came from, and the storyboard that points to them.
 format: directory
 contract:
-  kind: directory
+  required_fields:
+    - asset-plan.json
+    - storyboard.json

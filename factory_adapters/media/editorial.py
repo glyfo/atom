@@ -65,6 +65,8 @@ def scene_planning(request: Mapping[str, object], workspace: Path) -> dict[str, 
         build_scene_plan(project.root, target_duration_seconds=duration)
     except (AtomClientError, ValueError) as error:
         raise AtomSkillError(str(error)) from error
+    # Later Lines have no content brief, so the storyboard carries the text of the newsletter that its quotes come from.
+    project.write_json("storyboard.json", {**read_json(project.path("storyboard.json")), "source_text": brief["source_text"]})
     plan = read_json(project.path("scene-plan.json"))
     planned = [str(scene["scene_id"]) for scene in plan["scenes"]]  # type: ignore[index,union-attr]
     wanted = [str(scene["id"]) for scene in scenes if isinstance(scene, dict) and "id" in scene]
