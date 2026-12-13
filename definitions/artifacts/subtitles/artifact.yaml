@@ -1,0 +1,7 @@
+id: subtitles
+version: 1.0.0
+name: Subtitles
+description: The subtitles of a video production.
+format: text/plain
+contract:
+  kind: text/plain

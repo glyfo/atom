@@ -1,0 +1,7 @@
+id: video.validation
+version: 1.0.0
+name: Video validation
+description: Decode a video completely and check its format, audio and duration.
+implementation:
+  type: executable
+  entrypoint: run.py

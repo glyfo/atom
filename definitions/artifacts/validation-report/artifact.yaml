@@ -1,0 +1,12 @@
+id: validation-report
+version: 1.0.0
+name: Validation report
+description: The validation report of a video production.
+format: json
+contract:
+  required_fields:
+    - status
+    - duration_seconds
+    - width
+    - height
+    - full_decode

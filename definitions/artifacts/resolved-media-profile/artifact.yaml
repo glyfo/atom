@@ -1,0 +1,13 @@
+id: resolved-media-profile
+version: 1.0.0
+name: Resolved media profile
+description: The resolved media profile of a video production.
+format: json
+contract:
+  required_fields:
+    - schema
+    - brand
+    - composition
+    - format
+    - quality
+    - sha256

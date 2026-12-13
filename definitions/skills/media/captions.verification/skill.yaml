@@ -1,0 +1,7 @@
+id: captions.verification
+version: 1.0.0
+name: Captions verification
+description: Check subtitles against the audio and the script.
+implementation:
+  type: executable
+  entrypoint: run.py

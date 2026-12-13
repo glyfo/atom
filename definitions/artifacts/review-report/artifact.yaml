@@ -1,0 +1,8 @@
+id: review-report
+version: 1.0.0
+name: Review report
+description: The review report of a video production.
+format: directory
+contract:
+  required_fields:
+    - report.json

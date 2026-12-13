@@ -1,0 +1,7 @@
+id: speech.transcription
+version: 1.0.0
+name: Speech transcription
+description: Transcribe speech into timed subtitles.
+implementation:
+  type: executable
+  entrypoint: run.py

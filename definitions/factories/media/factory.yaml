@@ -1,0 +1,13 @@
+id: media
+name: Media Factory
+version: 2.0.0
+purpose: Turn a story that a business has told into finished videos and the content around them, with a person's approval at each decision.
+outputs:
+  - video-package
+  - subtitles
+  - thumbnail
+  - validation-report
+  - review-report
+  - approved-video
+lines:
+  - video-delivery

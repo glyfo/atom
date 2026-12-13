@@ -1,0 +1,21 @@
+id: thumbnail.generate
+version: 1.0.0
+name: Generate thumbnail
+objective: Take a still of the video for its thumbnail.
+
+input_artifacts:
+  - video
+  - resolved-media-profile
+
+output_artifacts:
+  - thumbnail
+
+execution:
+  mode: guided
+  executor: logic
+
+skills:
+  - thumbnail.capture
+
+acceptance:
+  still-exists: The still is an image that is not empty.

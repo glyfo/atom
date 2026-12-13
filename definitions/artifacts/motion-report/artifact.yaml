@@ -1,0 +1,10 @@
+id: motion-report
+version: 1.0.0
+name: Motion report
+description: The motion report of a video production.
+format: json
+contract:
+  required_fields:
+    - schema
+    - result
+    - checks

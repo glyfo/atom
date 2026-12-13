@@ -1,0 +1,11 @@
+id: video-package
+version: 1.0.0
+name: Video package
+description: The video package of a video production.
+format: directory
+contract:
+  required_fields:
+    - video.mp4
+    - poster.png
+    - subtitles.srt
+    - manifest.json
