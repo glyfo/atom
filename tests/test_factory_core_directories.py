@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -55,7 +56,9 @@ class DirectoryArtifactTests(unittest.TestCase):
         (source / "a.txt").write_text("changed after storing", encoding="utf-8")
         self.assertTrue(store.verify(ref))
         self.assertEqual((store.resolve(ref) / "a.txt").read_text(encoding="utf-8"), "one")
-        (store.resolve(ref) / "dir" / "b.txt").write_text("tampered", encoding="utf-8")
+        stored = store.resolve(ref) / "dir" / "b.txt"
+        os.chmod(stored, 0o644)
+        stored.write_text("tampered", encoding="utf-8")
         self.assertFalse(store.verify(ref))
 
     def test_a_stored_file_and_a_stored_directory_keep_their_names_and_extensions(self) -> None:
@@ -66,6 +69,7 @@ class DirectoryArtifactTests(unittest.TestCase):
         ref = store.put("run-1", "video", "1.0.0", video, origin, "passed")
         self.assertEqual(store.resolve(ref).name, "final video.mp4")
         self.assertTrue(ref.location.endswith("/data/final video.mp4"))
+        self.assertTrue(ref.location.startswith("instances/"))
         folder = tree(self.root / "review", {"report.json": "{}"})
         self.assertEqual(store.resolve(store.put("run-1", "review", "1.0.0", folder, origin, "passed")).name, "review")
 
@@ -74,7 +78,7 @@ class DirectoryArtifactTests(unittest.TestCase):
         source = self.root / "a.json"
         source.write_text("{}", encoding="utf-8")
         ref = store.put("run-1", "outline", "1.0.0", source, {"kind": "imported", "source": "t"}, "passed")
-        for location in ("../../x", "artifacts/other/data/a.json", f"artifacts/{ref.artifact_id}/data/../../x", "artifacts"):
+        for location in ("../../x", "instances/other/data/a.json", f"instances/{ref.artifact_id}/data/../../x", "instances"):
             with self.assertRaises(FileNotFoundError):
                 store.resolve(ref.__class__(ref.run_id, ref.artifact_id, ref.type, ref.type_version, location, ref.sha256, ref.validation))
 

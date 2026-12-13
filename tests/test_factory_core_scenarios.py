@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 import json
+import os
 from pathlib import Path
 import shutil
 from tempfile import TemporaryDirectory
@@ -327,6 +328,7 @@ class InputsAndIntegrity(unittest.TestCase):
         rig.coordinator.advance(run_id)
         outline_id = rig.records.attempts(run_id, "outline.make")[0]["outputs"][0]
         content = rig.artifacts.resolve(rig.artifacts.get(run_id, outline_id))
+        os.chmod(content, 0o644)
         content.write_text(json.dumps({"sections": ["tampered"]}), encoding="utf-8")
         rig.coordinator.rerun_stage(run_id, "draft.write", "again")
         self.assertEqual(rig.coordinator.advance(run_id)["status"], "failed")
@@ -352,7 +354,7 @@ class InputsAndIntegrity(unittest.TestCase):
         rig = rig_in(self)
         run_id = rig.start()
         ref = rig.artifacts.get(run_id, rig.records.latest_run(run_id)["inputs"][0])
-        record = json.loads((rig.root / "store" / run_id / "artifacts" / ref.artifact_id / "instance.json").read_text(encoding="utf-8"))
+        record = rig.artifacts.record(ref.artifact_id)
         self.assertEqual(record["produced_by"]["kind"], "imported")
 
     def test_outputs_carry_the_factory_origin_with_the_run_line_and_stage(self) -> None:
@@ -361,7 +363,7 @@ class InputsAndIntegrity(unittest.TestCase):
         run_id = rig.start()
         rig.coordinator.advance(run_id)
         ref = rig.artifacts.get(run_id, rig.records.attempts(run_id, "outline.make")[0]["outputs"][0])
-        record = json.loads((rig.root / "store" / run_id / "artifacts" / ref.artifact_id / "instance.json").read_text(encoding="utf-8"))
+        record = rig.artifacts.record(ref.artifact_id)
         self.assertEqual(record["produced_by"], {"factory_version": "1.0.0", "line": "brief-to-package", "stage": "outline.make", "run": run_id})
 
 

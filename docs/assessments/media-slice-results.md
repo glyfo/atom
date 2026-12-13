@@ -59,3 +59,37 @@ Each of these was invisible to the toy Factory and to Brand.
 | The adapter stays small | Passed: about 100 lines |
 | The records and the trace are valid | Passed |
 | Variations by Run are practical | Not yet: they need a shared store |
+
+## After the shared store
+
+Phase 0 of the plan for the Media model (see [media-factory-plan.md](media-factory-plan.md)): the same slice, with the same real data, after the store became shared by content. Two measurements of the full experiment, with two Runs that share one store.
+
+What changed:
+
+- Content is kept once in `objects/<sha256>`, read-only, and an instance is a record whose files are hard links to the objects. The same bytes are stored once whatever the type, the name or the Run.
+- A file is hashed while it is copied, in one read.
+- An approval that carries a result forward is a record over the same content. Nothing is read and nothing is copied.
+- A directory is stored file by file, so a package that holds the video shares the object of the video.
+- A Run can start from instances that another Run made, and keeps their origin.
+- The store remembers the digest of a file while its size, its time and its inode do not change, and checks again when any of them does. A store can be set to hash every time.
+- The workspace of an accepted attempt can be removed after its outputs are stored. The workspace of a failed attempt stays.
+
+| Figure | Before | After |
+| --- | --- | --- |
+| Disk used by the store for 104 MB of input | 237 MB, 2.3 times | 98.3 MB, 0.94 times |
+| Disk used by the workspaces of the Skills | Not counted, 69 MB | 0 once accepted attempts are cleaned |
+| Added by a second Run on the same input | 237 MB | about 3 KB, the records |
+| Overhead of the core, first Run | 19 percent of the Skill time | 7.5 and 7.6 percent |
+| Overhead of the core, second Run | 19 percent | 9.3 and 9.6 percent |
+| Time to verify the digests | 0.94 s | 0.00 s first Run, 0.23 s second Run |
+| Time to store the files | 0.95 s | 0.5 to 0.6 s |
+
+The targets set before the work were: storage at most 1.2 times the input, overhead at most 10 percent of the Skill time, and no copy for a second Run. All three hold.
+
+What the numbers do not say:
+
+- The second Run is near the limit because it starts with a store that has not seen the files, so it hashes them once, and because it reads the input files again to find that they are the same. Starting a Run from instances that already exist, which is what the Lines of the model do, avoids both.
+- The remembered check trusts a file whose size, time and inode are unchanged. A change that keeps all three is not noticed until the file is hashed again. The content is read-only, and a store set to hash every time notices it.
+- Hard links need the objects and the instances on one disk. When they are not, the store copies and the savings in space are lost.
+- Nothing removes content that no instance uses any more. A policy for that is needed before the store is used for long.
+- Variations by Run: ten variations that start from the approved instances would add the records, and the render and the delivery of each. This was not measured.

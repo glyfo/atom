@@ -9,6 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
+import shutil
 from typing import Mapping
 import uuid
 
@@ -70,7 +71,7 @@ def iso(unix_nano: int) -> str:
 class Coordinator:
     def __init__(
         self, snapshot: Snapshot, records: RecordStore, artifacts: ArtifactStore, executors: Executors, clock: Clock,
-        workspace_root: Path, policy: RecoveryPolicy = RecoveryPolicy(),
+        workspace_root: Path, policy: RecoveryPolicy = RecoveryPolicy(), keep_workspaces: bool = True,
     ) -> None:
         if policy.max_attempts < 1 or any(limit < 1 for limit in policy.per_stage.values()):
             raise ValueError("every attempt limit must be at least 1")
@@ -79,11 +80,16 @@ class Coordinator:
             raise ValueError(f"The recovery policy names Stages that the Line does not have: {sorted(unknown)}")
         self.snapshot, self.records, self.artifacts, self.executors = snapshot, records, artifacts, executors
         self.clock, self.workspace_root, self.policy = clock, workspace_root, policy
+        self.keep_workspaces = keep_workspaces
 
     # -- starting and resuming -------------------------------------------------
 
-    def start(self, inputs: Mapping[str, Path], run_id: str | None = None) -> str:
-        """Create a Run, register its inputs as instances and record the Run as requested. Nothing executes yet."""
+    def start(self, inputs: Mapping[str, Path | ArtifactRef], run_id: str | None = None) -> str:
+        """Create a Run and record it as requested. Nothing executes yet.
+
+        An input that is a path is stored as an instance of imported origin. An input that is a reference to an instance that
+        another Run made is used as it is, with its origin, after it has been checked like any input of a Stage.
+        """
         line = self.snapshot.line
         if set(inputs) != set(line.inputs):
             raise RunStateError(f"The Line needs exactly these inputs: {sorted(line.inputs)}")
@@ -97,10 +103,17 @@ class Coordinator:
         refs = []
         for artifact_type in line.inputs:
             definition = self.snapshot.artifacts[artifact_type]
-            problems = contract_problems(definition, inputs[artifact_type])
+            given = inputs[artifact_type]
+            if isinstance(given, ArtifactRef):
+                problems = input_problems(given, definition, self.artifacts)
+                if problems:
+                    raise RunStateError(f"Input '{artifact_type}' cannot be used: " + "; ".join(problems))
+                refs.append(given)
+                continue
+            problems = contract_problems(definition, given)
             if problems:
                 raise RunStateError(f"Input '{artifact_type}' does not meet its contract: " + "; ".join(problems))
-            refs.append(self.artifacts.put(run_id, artifact_type, definition.version, inputs[artifact_type], {"kind": "imported", "source": str(inputs[artifact_type])}, "passed"))
+            refs.append(self.artifacts.put(run_id, artifact_type, definition.version, given, {"kind": "imported", "source": str(given)}, "passed"))
         self.records.append_run({
             "id": run_id, "factory": self.snapshot.factory_id, "factory_version": self.snapshot.factory_version, "line": line.id,
             "line_version": line.version, "status": "requested", "inputs": [ref.artifact_id for ref in refs],
@@ -208,6 +221,8 @@ class Coordinator:
         if outcome.waiting:
             return "waiting"
         record = self._conclude(run_id, stage, number, started, refs, outcome)
+        if record["outcome"] == "accepted" and not self.keep_workspaces:
+            shutil.rmtree(self.workspace_root / run_id / stage.id / f"{number:03d}", ignore_errors=True)
         streak = 0
         for item in reversed(self.records.attempts(run_id, stage_id)):
             if item["outcome"] == "accepted":
@@ -339,7 +354,11 @@ class Coordinator:
         accepted = outcome.failure is None and not problems
         if accepted:
             produced_by = {"factory_version": self.snapshot.factory_version, "line": self.snapshot.line.id, "stage": stage.id, "run": run_id}
-            ids = [self.artifacts.put(run_id, artifact, self.snapshot.artifacts[artifact].version, outputs[artifact], produced_by, "passed").artifact_id for artifact in stage.outputs]
+            carried = outcome.decision is not None and outcome.decision.approved and not outcome.decision.outputs
+            for artifact in stage.outputs:
+                version = self.snapshot.artifacts[artifact].version
+                made = self.artifacts.derive(refs[0], artifact, version, produced_by, "passed") if carried else self.artifacts.put(run_id, artifact, version, outputs[artifact], produced_by, "passed")
+                ids.append(made.artifact_id)
         elif problems:
             outcome.entries[-1] = {**outcome.entries[-1], "reason": "; ".join(problems)}
         record: AttemptRecord = {

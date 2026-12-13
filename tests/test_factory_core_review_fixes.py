@@ -62,19 +62,21 @@ class RunIdentityTests(unittest.TestCase):
 
 
 class ArtifactStoreTests(unittest.TestCase):
-    def test_a_leftover_content_file_that_does_not_match_the_digest_is_replaced(self) -> None:
+    def test_a_half_written_instance_is_never_seen_and_is_cleaned_when_it_is_old(self) -> None:
         with TemporaryDirectory() as temporary:
             root = Path(temporary)
             source = root / "source.json"
             source.write_text(json.dumps({"a": 1}), encoding="utf-8")
             store = FileArtifactStore(root / "store")
-            digest = sha256_of(source)
-            leftover = root / "store" / "run-1" / "artifacts" / f"outline-{digest[:16]}"
-            (leftover / "data").mkdir(parents=True)
-            (leftover / "data" / "source.json").write_text("partial", encoding="utf-8")
             ref = store.put("run-1", "outline", "1.0.0", source, {"kind": "imported", "source": "t"}, "passed")
-            self.assertTrue(store.verify(ref))
-            self.assertEqual(sha256_of(store.resolve(ref)), digest)
+            leftover = root / "store" / "instances" / ".staging-crashed"
+            (leftover / "data").mkdir(parents=True)
+            (leftover / "data" / "partial").write_text("half", encoding="utf-8")
+            self.assertEqual(sorted(path.name for path in (root / "store" / "instances").iterdir() if not path.name.startswith(".")), [ref.artifact_id])
+            old = time.time() - 7200
+            os.utime(leftover, (old, old))
+            FileArtifactStore(root / "store")
+            self.assertFalse(leftover.exists())
 
     def test_many_writers_of_the_same_content_get_one_instance_and_no_error(self) -> None:
         with TemporaryDirectory() as temporary:
@@ -98,17 +100,16 @@ class ArtifactStoreTests(unittest.TestCase):
             self.assertEqual({item for item in results if isinstance(item, str)}, {results[0]})
             self.assertEqual([item for item in results if not isinstance(item, str)], [])
 
-    def test_a_stored_file_has_the_permissions_the_umask_allows(self) -> None:
+    def test_stored_content_is_read_only_so_that_a_link_cannot_be_used_to_change_it(self) -> None:
         with TemporaryDirectory() as temporary:
             root = Path(temporary)
             source = root / "source.json"
             source.write_text("{}", encoding="utf-8")
-            previous = os.umask(0o022)
-            try:
-                ref = FileArtifactStore(root / "store").put("run-1", "outline", "1.0.0", source, {"kind": "imported", "source": "t"}, "passed")
-            finally:
-                os.umask(previous)
-            self.assertEqual(FileArtifactStore(root / "store").resolve(ref).stat().st_mode & 0o777, 0o644)
+            store = FileArtifactStore(root / "store")
+            ref = store.put("run-1", "outline", "1.0.0", source, {"kind": "imported", "source": "t"}, "passed")
+            self.assertEqual(store.resolve(ref).stat().st_mode & 0o777, 0o444)
+            with self.assertRaises(PermissionError):
+                store.resolve(ref).write_text("changed", encoding="utf-8")
 
 
 class DefinitionPathTests(unittest.TestCase):

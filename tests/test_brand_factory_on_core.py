@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 import shutil
 from tempfile import TemporaryDirectory
@@ -72,7 +73,9 @@ class BrandOnCoreTests(unittest.TestCase):
         ref = self.artifacts.get("run-1", self.records.latest_run("run-1")["inputs"][0])
         self.assertTrue(self.artifacts.resolve(ref).is_dir())
         self.assertTrue(self.artifacts.verify(ref))
-        (self.artifacts.resolve(ref) / "logo.svg").write_text("changed", encoding="utf-8")
+        stored = self.artifacts.resolve(ref) / "logo.svg"
+        os.chmod(stored, 0o644)
+        stored.write_text("changed", encoding="utf-8")
         self.assertFalse(self.artifacts.verify(ref))
 
     def test_a_source_without_its_brief_does_not_meet_its_contract_and_no_run_starts(self) -> None:

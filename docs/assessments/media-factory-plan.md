@@ -17,7 +17,9 @@ Status: plan. It follows [media-factory-model.md](media-factory-model.md), which
 
 The Lines are connected by approved Artifacts, so the first work is what makes a handover cheap, and the last work is the cut-over.
 
-### Phase 0: a store that makes the handover cheap
+### Phase 0: a store that makes the handover cheap (done)
+
+Built and measured on real data: storage 0.94 times the input, overhead of the core 7.5 to 9.6 percent of the Skill time, and a second Run that adds about 3 KB. The measurements and their limits are in [media-slice-results.md](media-slice-results.md#after-the-shared-store). Left for later: a policy that removes content that nothing uses, and a remembered digest for source files that are imported again.
 
 This is a condition for the Line split, and not an optimization. Nine Artifacts cross from one Line to another, and every approval carries an Artifact forward as a copy. The slice showed 2.3 times the disk and a copy and a hash for every use.
 

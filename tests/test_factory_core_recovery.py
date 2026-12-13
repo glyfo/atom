@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -81,6 +82,7 @@ class RecoveryPolicyTests(unittest.TestCase):
         run_id = rig.start()
         rig.coordinator.advance(run_id)
         outline = rig.artifacts.get(run_id, rig.records.attempts(run_id, "outline.make")[0]["outputs"][0])
+        os.chmod(rig.artifacts.resolve(outline), 0o644)
         rig.artifacts.resolve(outline).write_text(json.dumps({"sections": ["tampered"]}), encoding="utf-8")
         rig.coordinator.rerun_stage(run_id, "draft.write", "again")
         self.assertEqual(rig.coordinator.advance(run_id)["status"], "failed")

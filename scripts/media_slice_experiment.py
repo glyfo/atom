@@ -58,7 +58,16 @@ class Meter:
 
 
 def size_of(path: Path) -> int:
-    return sum(item.stat().st_size for item in path.rglob("*") if item.is_file()) if path.is_dir() else path.stat().st_size
+    """The bytes a path takes on disk. A file that is linked from many places is counted once."""
+    seen: set[tuple[int, int]] = set()
+    total = 0
+    for item in ([path] if path.is_file() else path.rglob("*")):
+        if item.is_file() and not item.is_symlink():
+            stat = item.stat()
+            if (stat.st_dev, stat.st_ino) not in seen:
+                seen.add((stat.st_dev, stat.st_ino))
+                total += stat.st_size
+    return total
 
 
 def direct(run: Path, scratch: Path) -> dict[str, float]:
@@ -77,9 +86,9 @@ def direct(run: Path, scratch: Path) -> dict[str, float]:
     return seconds
 
 
-def run_slice(run: Path, scratch: Path, label: str) -> dict[str, object]:
+def run_slice(run: Path, scratch: Path, label: str, store: Path | None = None) -> dict[str, object]:
     snapshot = load_definitions(FIXTURE, "media-slice", "finish-video")
-    records, artifacts, gate = RecordStore(scratch / "records"), FileArtifactStore(scratch / "store"), FileHumanGate(scratch / "gates")
+    records, artifacts, gate = RecordStore(scratch / "records"), FileArtifactStore(store or scratch / "store"), FileHumanGate(scratch / "gates")
     logic = CommandSkillExecutor(commands_from_definitions(snapshot), artifacts, timeout_seconds=900)
     meter = Meter()
     meter.wrap(artifacts, "put", "store.put")
@@ -88,7 +97,7 @@ def run_slice(run: Path, scratch: Path, label: str) -> dict[str, object]:
     meter.wrap(records, "append_run", "records")
     meter.wrap(records, "append_stage_execution", "records")
     meter.wrap(records, "write_attempt", "records")
-    coordinator = Coordinator(snapshot, records, artifacts, Executors(logic=logic, human=gate), Clock(), scratch / "work")
+    coordinator = Coordinator(snapshot, records, artifacts, Executors(logic=logic, human=gate), Clock(), scratch / "work", keep_workspaces=False)
     inputs = {"video": run / "delivery/video.mp4", "subtitles": run / "delivery/subtitles.srt", "review-evidence": run / "project/review"}
     started = time.perf_counter()
     run_id = coordinator.start(inputs, run_id=f"run-{label}")
@@ -105,7 +114,8 @@ def run_slice(run: Path, scratch: Path, label: str) -> dict[str, object]:
         "seconds_total": round(total, 2), "seconds_start_copy_inputs": round(after_start - started, 2),
         "seconds_skills": round(meter.seconds.get("skills", 0), 2), "seconds_store_put": round(meter.seconds.get("store.put", 0), 2),
         "seconds_store_verify": round(meter.seconds.get("store.verify", 0), 2), "seconds_records": round(meter.seconds.get("records", 0), 3),
-        "calls": meter.calls, "bytes_inputs": sum(size_of(path) for path in inputs.values()), "bytes_store": size_of(scratch / "store"),
+        "calls": meter.calls, "bytes_inputs": sum(size_of(path) for path in inputs.values()), "bytes_store_now": size_of(store or scratch / "store"),
+        "bytes_workspaces": size_of(scratch / "work"),
         "record_files": sum(1 for item in (scratch / "records").rglob("*.json")), "trace_spans": len(trace["resourceSpans"][0]["scopeSpans"][0]["spans"]),
         "trace_problems": minimum_problems(trace),
     }
@@ -121,9 +131,10 @@ def main() -> int:
         (base / "direct").mkdir()
         results["direct_seconds"] = {key: round(value, 2) for key, value in direct(args.run, base / "direct").items()}
         results["direct_total"] = round(sum(results["direct_seconds"].values()), 2)  # type: ignore[union-attr]
+        shared = base / "shared-store"
         for label in ("one", "two"):
             (base / label).mkdir()
-            results[f"core_{label}"] = run_slice(args.run, base / label, label)
+            results[f"core_{label}"] = run_slice(args.run, base / label, label, shared)
     print(json.dumps(results, indent=2))
     return 0
 
