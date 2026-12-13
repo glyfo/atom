@@ -1,7 +1,11 @@
 id: motion-plan
 version: 1.0.0
 name: Motion plan
-description: The motion plan of a video production.
+description: The motion of every scene: the techniques applied, the track of each scene and the frames it lasts.
 format: json
 contract:
-  kind: json
+  required_fields:
+    - schema
+    - components
+    - scene_tracks
+    - duration_frames

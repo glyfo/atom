@@ -1,7 +1,13 @@
 id: scene-components
 version: 1.0.0
 name: Scene components
-description: The scene components of a video production.
+description: The composed project of a video, as a directory: its timeline, its scene components, its plan, its storyboard and its assets.
 format: directory
 contract:
-  kind: directory
+  required_fields:
+    - scene.json
+    - manifest.json
+    - index.html
+    - scene-plan.json
+    - storyboard.json
+    - scene-components/manifest.json

@@ -1,7 +1,8 @@
 id: scene-previews
 version: 1.0.0
 name: Scene previews
-description: The scene previews of a video production.
+description: A still of every scene, for a person to look at.
 format: directory
 contract:
-  kind: directory
+  required_fields:
+    - manifest.json

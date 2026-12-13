@@ -74,3 +74,16 @@ def put_brief(scratch: Scratch, brief: Mapping[str, object]) -> None:
     document = {key: value for key, value in brief.items() if key != "source_text"}
     scratch.write_json("content-brief.json", document)
     scratch.write_text("source.md", str(brief["source_text"]))
+
+
+def bring_project(source: Path, target: Path, *, small: int = 1_000_000) -> Path:
+    """A working copy of a project: big files are linked and read only, small ones are copied because a command may rewrite them."""
+    def copy(source_file: str | Path, target_file: str | Path) -> str:
+        if Path(source_file).stat().st_size > small:
+            return link_or_copy(source_file, target_file)
+        shutil.copyfile(source_file, target_file)
+        return str(target_file)
+
+    shutil.rmtree(target, ignore_errors=True)
+    shutil.copytree(source, target, copy_function=copy)
+    return target

@@ -1,7 +1,12 @@
 id: timeline-draft
 version: 1.0.0
 name: Timeline draft
-description: The timeline draft of a video production.
-format: json
+description: The composed project with the effects of its profile, before its motion is designed.
+format: directory
 contract:
-  kind: json
+  required_fields:
+    - scene.json
+    - manifest.json
+    - index.html
+    - scene-plan.json
+    - storyboard.json

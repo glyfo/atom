@@ -100,3 +100,69 @@ def sample_treatment() -> dict:
         "conclusion": "See how sensor timing saves water", "visual_motifs": ["sensor", "vine row"], "pacing_curve": [3.5, 6, 6, 6, 4],
         "audio_intent": {"narration": "open with the result", "music": "stay under the voice"}, "constraints": ["Use only source-backed claims"], "source_claim_ids": ["C1", "C2", "C3"],
     }
+
+
+class Pipeline:
+    """The Artifacts of the first Lines of a video, made by the real Skills from the sample newsletter, one step at a time."""
+
+    def __init__(self, root: Path) -> None:
+        self.root = root
+        self.files: dict[str, Path] = {}
+
+    def store(self, name: str, value: dict) -> Path:
+        path = self.root / f"{name}.json"
+        path.write_text(json.dumps(value), encoding="utf-8")
+        self.files[name] = path
+        return path
+
+    def work(self, name: str) -> Path:
+        path = self.root / f"work-{name}"
+        path.mkdir(exist_ok=True)
+        return path
+
+    def run(self, handler, name: str, inputs: dict[str, Path], **keywords) -> dict:  # type: ignore[no-untyped-def]
+        work = self.work(name)
+        result = handler(request(work, inputs), work, **keywords)
+        for artifact, relative in result["outputs"].items():
+            self.files[artifact] = work / relative
+        return result
+
+    def up_to_assets(self) -> "Pipeline":
+        from factory_adapters.media import assets, editorial
+
+        self.files["resolved-media-profile"] = resolved_profile(self.root)
+        self.store("content-brief", sample_brief())
+        self.store("video-blueprint", sample_blueprint())
+        self.store("approved-treatment", sample_treatment())
+        self.run(editorial.scene_planning, "plan", {name: self.files[name] for name in ("content-brief", "resolved-media-profile", "video-blueprint", "approved-treatment")})
+        self.files["approved-storyboard"] = self.files["storyboard"]
+        self.run(assets.produce_assets, "assets", {name: self.files[name] for name in ("approved-storyboard", "scene-plan", "resolved-media-profile")})
+        self.files["approved-asset-set"] = self.files["asset-set"]
+        return self
+
+    def up_to_components(self) -> "Pipeline":
+        from factory_adapters.media import scenes
+
+        self.up_to_assets()
+        self.run(scenes.scene_composition, "components", {name: self.files[name] for name in ("approved-asset-set", "scene-plan", "video-blueprint", "resolved-media-profile")})
+        self.files["approved-scene-components"] = self.files["scene-components"]
+        return self
+
+
+def up_to_timeline(pipeline: Pipeline) -> Pipeline:
+    """The motion of every scene, designed and judged, and the timeline that a person would approve."""
+    from factory_adapters.media import motion
+
+    pipeline.up_to_components()
+    files = pipeline.files
+    files["voice-audio"] = tone(pipeline.root / "voice.wav", 34.5, 220, 0.8)
+    pipeline.run(motion.timeline_composition, "timeline", {name: files[name] for name in ("approved-scene-components", "approved-asset-set", "voice-audio", "video-blueprint", "resolved-media-profile")})
+    work, produced = pipeline.work("motion"), {}
+    for name in motion.MOTION_SKILLS:
+        result = motion.motion_skill(name)(request(work, {"timeline-draft": files["timeline-draft"]}, produced, outputs=("motion-plan", "timeline", "sequence-preview")), work)
+        produced["timeline"] = work / result["outputs"]["timeline"]
+    result = motion.composition_evaluation(request(work, {}, produced, outputs=("motion-plan", "timeline", "sequence-preview")), work)
+    for artifact, relative in result["outputs"].items():
+        files[artifact] = work / relative
+    files["approved-timeline"] = files["timeline"]
+    return pipeline

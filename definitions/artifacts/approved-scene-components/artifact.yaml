@@ -1,7 +1,13 @@
 id: approved-scene-components
 version: 1.0.0
 name: Approved scene components
-description: The approved scene components of a video production.
+description: The composed project that a person approved.
 format: directory
 contract:
-  kind: directory
+  required_fields:
+    - scene.json
+    - manifest.json
+    - index.html
+    - scene-plan.json
+    - storyboard.json
+    - scene-components/manifest.json

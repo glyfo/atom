@@ -60,15 +60,9 @@ class MediaModelTests(unittest.TestCase):
                 before, after = snapshot.artifacts[stage.inputs[0]], snapshot.artifacts[stage.outputs[0]]
                 self.assertEqual((before.format, before.required_fields), (after.format, after.required_fields), stage.id)
 
-    NOT_REAL_YET = {
-        "motion.camera", "motion.choreography", "motion.composition",
-        "motion.effects", "motion.evaluation", "motion.graphics", "motion.scene", "motion.synchronization", "motion.transition", "motion.typography",
-        "scene.composition", "video.composition", "video.rendering",
-    }
-
-    def test_the_skills_that_still_have_a_placeholder_are_exactly_the_ones_listed(self) -> None:
+    def test_no_executable_skill_is_a_placeholder(self) -> None:
         placeholders = {path.parent.name for path in (ROOT / "skills" / "media").glob("*/run.py") if "Placeholder" in path.read_text(encoding="utf-8")}
-        self.assertEqual(self.NOT_REAL_YET, placeholders, "a Skill became real (remove it from the list) or went back to a placeholder")
+        self.assertEqual(set(), placeholders)
 
     def test_what_a_line_receives_is_either_external_or_delivered_by_another_line(self) -> None:
         delivered = {artifact for snapshot in self.lines.values() for artifact in snapshot.line.outputs}

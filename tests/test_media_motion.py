@@ -1,79 +1,59 @@
+"""The timeline of a video, the motion of its scenes and the check of the whole, on a project made by the real Skills."""
+
 from __future__ import annotations
 
-import json
-import tempfile
-import unittest
 from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
 
-from media_motion import MotionDesignError, SCHEMA, SKILLS, apply_skill, evaluate_render
+from factory_adapters.media import motion
+from factory_adapters.media.atom_skill import AtomSkillError
+from factory_adapters.media.dispatch import by_output
+from factory_core.artifacts import contract_problems
+from factory_core.definitions import load_definitions
+
+from tests.media_support import DEFINITIONS, Pipeline, request, tone
 
 
-class MotionSkillsTests(unittest.TestCase):
-    def setUp(self) -> None:
-        self.temporary = tempfile.TemporaryDirectory()
-        self.addCleanup(self.temporary.cleanup)
-        self.project_dir = Path(self.temporary.name)
-        project = {
-            "schema_version": "atom.media-scene/v1",
-            "title": "A newsletter story",
-            "fps": 30,
-            "target_duration_seconds": 12,
-            "scenes": [
-                {"id": "hook", "kind": "hook", "layout": "hero-image", "duration_seconds": 3, "image": "assets/a.png"},
-                {"id": "result", "kind": "content", "layout": "metric-highlight", "duration_seconds": 6},
-                {"id": "close", "kind": "cta", "layout": "closing-frame", "duration_seconds": 3},
-            ],
-        }
-        (self.project_dir / "scene.json").write_text(json.dumps(project), encoding="utf-8")
-        (self.project_dir / "caption-cues.json").write_text(json.dumps({"cues": [
-            {"start_seconds": 0, "end_seconds": 2.5, "text": "The opening fact."},
-            {"start_seconds": 2.5, "end_seconds": 8.5, "text": "The measured result."},
-            {"start_seconds": 8.5, "end_seconds": 12, "text": "The conclusion."},
-        ]}), encoding="utf-8")
+class MotionTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls._directory = TemporaryDirectory()
+        cls.pipeline = Pipeline(Path(cls._directory.name)).up_to_components()
+        files = cls.pipeline.files
+        files["voice-audio"] = tone(cls.pipeline.root / "voice.wav", 30)
+        cls.pipeline.run(motion.timeline_composition, "timeline", {name: files[name] for name in ("approved-scene-components", "approved-asset-set", "voice-audio", "video-blueprint", "resolved-media-profile")})
 
-    def test_skills_compose_into_one_deterministic_frame_timeline(self) -> None:
-        results = [apply_skill(self.project_dir, skill) for skill in SKILLS]
-        self.assertEqual(len(results), 9)
-        plan = json.loads((self.project_dir / "motion-plan.json").read_text(encoding="utf-8"))
-        project = json.loads((self.project_dir / "scene.json").read_text(encoding="utf-8"))
-        self.assertEqual(plan["schema"], SCHEMA)
-        self.assertEqual(plan["fps"], 30)
-        self.assertEqual(plan["duration_frames"], 360)
-        self.assertEqual(set(plan["components"]), set(SKILLS))
-        self.assertEqual(sum(track["duration_frames"] for track in plan["scene_tracks"]), 360)
-        self.assertEqual(project["motion_timeline"]["duration_frames"], 360)
-        self.assertEqual(plan["scene_tracks"][0]["synchronization"]["narration_cues"][0]["text"], "The opening fact.")
-        self.assertEqual(plan["scene_tracks"][0]["synchronization"]["title_start_frame"], 0)
-        self.assertEqual(plan["scene_tracks"][0]["choreography"]["entrance_start_frame"], 8)
-        self.assertGreater(plan["scene_tracks"][-1]["choreography"]["entrance_start_frame"], 8)
-        self.assertEqual([item["id"] for item in plan["persistent_elements"]], ["atom-progress", "section-marker"])
+    @classmethod
+    def tearDownClass(cls) -> None:
+        cls._directory.cleanup()
 
-    def test_motion_config_rejects_unknown_parameters_before_writing(self) -> None:
-        config_path = self.project_dir / "bad-config.json"
-        config_path.write_text(json.dumps({
-            "schema": "atom.motion-skill-config/v1",
-            "skill": "motion.camera",
-            "config": {"intensity": 0.9},
-        }), encoding="utf-8")
-        with self.assertRaisesRegex(MotionDesignError, "outside its supported range"):
-            apply_skill(self.project_dir, "motion.camera", config_path=config_path)
-        self.assertFalse((self.project_dir / "motion-plan.json").exists())
+    def test_the_timeline_draft_follows_the_plan(self) -> None:
+        folder = self.pipeline.files["timeline-draft"]
+        self.assertEqual([], contract_problems(load_definitions(DEFINITIONS, "media", "video-composition").artifacts["timeline-draft"], folder))
 
-    def test_scene_specific_component_only_updates_selected_scene(self) -> None:
-        apply_skill(self.project_dir, "motion.camera", scene_id="result")
-        project = json.loads((self.project_dir / "scene.json").read_text(encoding="utf-8"))
-        scenes = {scene["id"]: scene for scene in project["scenes"]}
-        self.assertIn("default", scenes["result"]["motion"]["camera"])
-        self.assertNotIn("default", scenes["hook"]["motion"]["camera"])
+    def test_each_technique_builds_on_the_work_of_the_one_before_and_the_evaluation_judges_the_result(self) -> None:
+        work = self.pipeline.work("motion")
+        produced: dict[str, Path] = {}
+        for name in motion.MOTION_SKILLS:
+            inputs = {"timeline-draft": self.pipeline.files["timeline-draft"]}
+            result = motion.motion_skill(name)(request(work, inputs, produced, outputs=("motion-plan", "timeline", "sequence-preview")), work)
+            produced["timeline"] = work / result["outputs"]["timeline"]
+        final = motion.composition_evaluation(request(work, {}, produced, outputs=("motion-plan", "timeline", "sequence-preview")), work)
+        self.assertEqual({"quality-policy-passes", "motion-plan-valid", "motion-synchronized", "preview-plays"}, set(final["verdicts"]))
+        self.assertTrue(all(item["passed"] for item in final["verdicts"].values()), final)
+        snapshot = load_definitions(DEFINITIONS, "media", "video-composition")
+        self.assertEqual([], contract_problems(snapshot.artifacts["motion-plan"], work / final["outputs"]["motion-plan"]))
+        self.assertEqual([], contract_problems(snapshot.artifacts["timeline"], work / final["outputs"]["timeline"]))
 
-    def test_unknown_scene_is_rejected(self) -> None:
-        with self.assertRaisesRegex(MotionDesignError, "Unknown scene id"):
-            apply_skill(self.project_dir, "motion.typography", scene_id="missing")
+    def test_a_technique_without_the_motion_scene_before_it_has_nothing_to_work_on(self) -> None:
+        work = self.pipeline.work("alone")
+        with self.assertRaises(AtomSkillError):
+            motion.motion_skill("motion.camera")(request(work, {"timeline-draft": self.pipeline.files["timeline-draft"]}), work)
 
-    def test_render_evaluation_rejects_an_uncomposed_skill_plan(self) -> None:
-        apply_skill(self.project_dir, "motion.scene")
-        with self.assertRaisesRegex(MotionDesignError, "apply all design skills"):
-            evaluate_render(self.project_dir, self.project_dir / "missing.mp4")
+    def test_a_skill_shared_by_two_stages_refuses_a_result_it_does_not_make(self) -> None:
+        with self.assertRaises(ValueError):
+            by_output({"a": lambda request, workspace: {}})({"outputs": ["b"]}, Path("."))
 
 
 if __name__ == "__main__":
