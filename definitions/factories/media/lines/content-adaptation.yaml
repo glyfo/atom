@@ -7,6 +7,7 @@ input_artifacts:
   - content-brief
   - approved-treatment
   - deliverable-request
+  - resolved-media-profile
 
 output_artifacts:
   - content-deliverables

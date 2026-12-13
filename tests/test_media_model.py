@@ -60,6 +60,18 @@ class MediaModelTests(unittest.TestCase):
                 before, after = snapshot.artifacts[stage.inputs[0]], snapshot.artifacts[stage.outputs[0]]
                 self.assertEqual((before.format, before.required_fields), (after.format, after.required_fields), stage.id)
 
+    def test_an_agent_is_given_every_artifact_that_the_instructions_of_its_skills_tell_it_to_read(self) -> None:
+        import re
+
+        artifacts = {path.parent.name for path in (ROOT / "artifacts").glob("*/artifact.yaml")}
+        for snapshot in self.lines.values():
+            for stage in snapshot.stages.values():
+                if stage.executor != "agent":
+                    continue
+                for name in stage.skills:
+                    mentioned = {item for item in re.findall(r"`([a-z][a-z-]+)`", snapshot.skills[name].instructions) if item in artifacts}
+                    self.assertLessEqual(mentioned, set(stage.inputs) | set(stage.outputs), f"{stage.id} runs {name}, which names an Artifact that the Stage does not give the agent")
+
     def test_no_executable_skill_is_a_placeholder(self) -> None:
         placeholders = {path.parent.name for path in (ROOT / "skills" / "media").glob("*/run.py") if "Placeholder" in path.read_text(encoding="utf-8")}
         self.assertEqual(set(), placeholders)
