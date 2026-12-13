@@ -15,11 +15,11 @@ from media_audio import _loudness
 LIMITS = {"max_true_peak_dbtp": 0.0, "min_integrated_lufs": -30.0, "music_target_lufs": -24.0, "max_silence_seconds": 2.0, "max_tail_silence_seconds": 5.0, "plan_tolerance_seconds": 0.6}
 
 
-def levels(path: Path) -> dict[str, object]:
+def measure_levels(path: Path) -> dict[str, object]:
     return dict(_loudness(path))
 
 
-def within(levels: Mapping[str, object], bound: Mapping[str, float]) -> tuple[bool, str]:
+def within_limits(levels: Mapping[str, object], bound: Mapping[str, float]) -> tuple[bool, str]:
     peak, lufs = levels.get("true_peak_dbtp"), levels.get("integrated_lufs")
     if peak is None or lufs is None:
         return False, "loudness could not be measured"
@@ -34,7 +34,7 @@ def to_wav(source: Path, target: Path, *filters: str) -> None:
     ffmpeg(*arguments, "-ac", "1", "-ar", "48000", "-c:a", "pcm_s16le", str(target))
 
 
-def silences(path: Path, total: float, longest: float, longest_tail: float) -> list[dict[str, float]]:
+def find_silences(path: Path, total: float, longest: float, longest_tail: float) -> list[dict[str, float]]:
     """The silences that nobody planned. One inside the video must be shorter than `longest`; the quiet at the very end may last up to
     `longest_tail`, because a closing scene often outlasts the narration."""
     completed = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-i", str(path), "-vn", "-af", f"silencedetect=noise=-50dB:d={min(longest, longest_tail)}", "-f", "null", "-"], capture_output=True, text=True, check=False)

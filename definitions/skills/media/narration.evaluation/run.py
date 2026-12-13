@@ -5,7 +5,8 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Mapping
 
-from atom_media.audio import levels
+from atom_media.audio import measure_levels
+from atom_media.audio import measure_levels, within_limits
 from atom_media.tools import duration_of
 from atom_skill import local, serve
 from atom_skill import produced_path
@@ -17,7 +18,7 @@ from atom_skill.media import planned_seconds
 def handle(request: Mapping[str, object], workspace: Path) -> dict[str, object]:
     bound = limits(request)
     voice, seconds = produced_path(request, "voice-audio"), planned_seconds(request)
-    within, detail = within(levels(voice), bound)
+    within, detail = within_limits(measure_levels(voice), bound)
     length = duration_of(voice)
     return {"outputs": {}, "verdicts": {"narration-fits-plan": verdict(length <= seconds + bound["plan_tolerance_seconds"], f"{length:.1f} s for a plan of {seconds:.1f} s"), "audio-within-limits": verdict(within, detail)}}
 
