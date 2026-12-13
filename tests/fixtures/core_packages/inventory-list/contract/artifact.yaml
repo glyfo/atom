@@ -1,5 +1,6 @@
 id: inventory-list
 version: 1.0.0
+name: Inventory list
 description: A list of items with a quantity each.
 format: application/json
 contract:

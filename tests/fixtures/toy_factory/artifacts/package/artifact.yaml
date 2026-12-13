@@ -1,5 +1,6 @@
 id: package
 version: 1.0.0
+name: Package
 description: The package of the toy Factory.
 format: json
 contract:

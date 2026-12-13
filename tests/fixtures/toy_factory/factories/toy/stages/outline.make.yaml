@@ -1,5 +1,6 @@
 id: outline.make
 version: 1.0.0
+name: Make outline
 objective: Turn the brief into an outline with sections.
 
 input_artifacts:

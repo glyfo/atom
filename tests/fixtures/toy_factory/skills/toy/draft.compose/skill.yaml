@@ -1,5 +1,6 @@
 id: draft.compose
 version: 1.0.0
+name: Compose drafts
 description: Compose a draft that follows an outline.
 implementation:
   type: instructional

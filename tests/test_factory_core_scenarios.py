@@ -390,7 +390,7 @@ class PlanningAndDefinitions(unittest.TestCase):
             shutil.copytree(FIXTURE, copy)
             (copy / "factories/toy/stages/draft.write.yaml").write_text("id: draft.write\nversion: 1.0.0\nobjective: x\nunknown_field: y\n", encoding="utf-8")
             (copy / "factories/toy/lines/brief-to-package.yaml").write_text(
-                "id: brief-to-package\nversion: 1.0.0\ninput_artifacts:\n  - brief\noutput_artifacts:\n  - package\nstages:\n  - outline.make\n  - draft.write\n  - package.build\n", encoding="utf-8")
+                "id: brief-to-package\nversion: 1.0.0\nname: Brief to package\ndescription: A line.\ninput_artifacts:\n  - brief\noutput_artifacts:\n  - package\nstages:\n  - outline.make\n  - draft.write\n  - package.build\n", encoding="utf-8")
             with self.assertRaises(DefinitionError) as raised:
                 load_definitions(copy, "toy", "brief-to-package")
             self.assertTrue(any("unsupported field 'unknown_field'" in problem for problem in raised.exception.problems))

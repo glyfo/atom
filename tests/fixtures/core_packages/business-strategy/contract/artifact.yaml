@@ -1,5 +1,6 @@
 id: business-strategy
 version: 2.0.0
+name: Business strategy
 description: The ends and the means of a company: its identity, its objectives, the diagnosis of its situation, the guiding policy it chose and the coherent actions that follow, with the constraints it accepts.
 format: json
 contract:

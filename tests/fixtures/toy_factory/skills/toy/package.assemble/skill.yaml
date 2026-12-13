@@ -1,5 +1,6 @@
 id: package.assemble
 version: 1.0.0
+name: Assemble packages
 description: Assemble an approved draft into a package.
 implementation:
   type: executable

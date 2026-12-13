@@ -1,5 +1,6 @@
 id: brief
 version: 1.0.0
+name: Brief
 description: The brief of the toy Factory.
 format: json
 contract:

@@ -1,5 +1,7 @@
 id: identity-to-profile
 version: 2.0.0
+name: Identity to profile
+description: Turn supplied brand materials into a reviewable brand profile that is not approved.
 
 input_artifacts:
   - brand-source

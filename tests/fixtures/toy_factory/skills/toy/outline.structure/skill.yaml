@@ -1,5 +1,6 @@
 id: outline.structure
 version: 1.0.0
+name: Structure outlines
 description: Structure a brief into sections.
 implementation:
   type: executable

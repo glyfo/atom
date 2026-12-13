@@ -1,5 +1,6 @@
 id: brand-profile
 version: 1.0.0
+name: Brand profile
 description: Versioned and approved brand identity reusable across Factories.
 format: json
 contract:

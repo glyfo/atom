@@ -22,8 +22,8 @@
     {
       "path": "contract/artifact.yaml",
       "media_type": "application/yaml",
-      "sha256": "e2917c1b36f7727b3f79eb333f5658e981aaf4f320043fd9c9a13126da08d968",
-      "size": 156
+      "sha256": "02d4917e9497b24fa319e674dd7e11011750b234f82ff8f0147cc22c64998022",
+      "size": 174
     }
   ],
   "instance": {

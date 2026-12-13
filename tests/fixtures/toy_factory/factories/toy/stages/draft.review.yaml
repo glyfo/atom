@@ -1,5 +1,6 @@
 id: draft.review
 version: 1.0.0
+name: Review draft
 objective: Record a person's decision on the draft.
 
 input_artifacts:

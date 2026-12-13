@@ -1,5 +1,6 @@
 id: brand.profile.extract
 version: 2.0.0
+name: Extract brand profile
 objective: Extract a reviewable Brand Profile from supplied assets and a structured brand brief.
 
 input_artifacts:

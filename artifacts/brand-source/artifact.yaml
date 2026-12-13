@@ -1,5 +1,6 @@
 id: brand-source
 version: 1.0.0
+name: Brand source
 description: Operator-supplied brand assets and structured identity brief.
 format: directory
 contract:

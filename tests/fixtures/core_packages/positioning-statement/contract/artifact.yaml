@@ -1,5 +1,6 @@
 id: positioning-statement
 version: 1.0.0
+name: Positioning statement
 description: Approved market position that guides every published asset.
 format: json
 contract:

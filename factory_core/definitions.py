@@ -203,13 +203,20 @@ def _safe(value: object, kind: str, problems: list[str]) -> bool:
 
 
 def _load_skills(root: Path, stages: dict[str, StageDefinition], problems: list[str]) -> dict[str, SkillDefinition]:
-    wanted = {skill for stage in stages.values() for skill in stage.skills}
+    """Load the Skills that the Stages name, each from skills/<group>/<id>/skill.yaml. Other Skills are not read."""
     found: dict[str, SkillDefinition] = {}
-    for path in sorted((root / "skills").glob("*/*/skill.yaml")):
-        raw = _read(path, "skill", problems, path.parent.name)
-        if raw is not None and raw.get("id") in wanted:
-            found[str(raw["id"])] = _skill(raw, path.parent, problems)
-    problems.extend(f"unknown Skill '{skill}'" for skill in sorted(wanted - set(found)))
+    for skill_id in sorted({skill for stage in stages.values() for skill in stage.skills}):
+        if not _safe(skill_id, "Skill id", problems):
+            continue
+        matches = sorted((root / "skills").glob(f"*/{skill_id}/skill.yaml"))
+        if not matches:
+            problems.append(f"unknown Skill '{skill_id}'")
+        elif len(matches) > 1:
+            problems.append(f"Skill '{skill_id}' is defined in more than one group")
+        else:
+            raw = _read(matches[0], "skill", problems, skill_id)
+            if raw is not None:
+                found[skill_id] = _skill(raw, matches[0].parent, problems)
     return found
 
 

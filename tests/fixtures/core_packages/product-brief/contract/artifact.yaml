@@ -1,5 +1,6 @@
 id: product-brief
 version: 1.0.0
+name: Product brief
 description: A narrative brief with structured facts beside it.
 format: text/markdown
 contract:

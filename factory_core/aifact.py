@@ -451,7 +451,7 @@ def create(directory: Path, identifier: str, version: str) -> list[str]:
     (directory / "contract").mkdir(parents=True, exist_ok=True)
     (directory / "content").mkdir(parents=True, exist_ok=True)
     (directory / "contract" / "artifact.yaml").write_text(
-        f"id: {identifier}\nversion: {version}\ndescription: Describe the result this Artifact is expected to be.\nformat: text/markdown\ncontract:\n  required_sections:\n    - Summary\n", encoding="utf-8")
+        f"id: {identifier}\nversion: {version}\nname: {identifier.replace('-', ' ').capitalize()}\ndescription: Describe the result this Artifact is expected to be.\nformat: text/markdown\ncontract:\n  required_sections:\n    - Summary\n", encoding="utf-8")
     (directory / entry).write_text("# Summary\n\nWrite the content here.\n", encoding="utf-8")
     manifest = {"package_version": "1.0", "artifact": {"id": identifier, "version": version}, "contract": "contract/artifact.yaml", "entrypoint": entry, "files": []}
     (directory / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")

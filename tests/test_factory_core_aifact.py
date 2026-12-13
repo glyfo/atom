@@ -40,7 +40,7 @@ def manifest_for(files: dict[str, bytes], **changes: object) -> dict[str, object
 
 
 BASE_FILES = {
-    "contract/artifact.yaml": b"id: sample\nversion: 1.0.0\ndescription: A sample.\nformat: text/markdown\ncontract:\n  required_sections:\n    - Summary\n",
+    "contract/artifact.yaml": b"id: sample\nversion: 1.0.0\nname: Sample\ndescription: A sample.\nformat: text/markdown\ncontract:\n  required_sections:\n    - Summary\n",
     "content/sample.md": b"# Summary\n\nText.\n",
 }
 
@@ -174,13 +174,13 @@ class PackageTests(unittest.TestCase):
     # PKG-006, PKG-012: definition and content layers
 
     def test_the_definition_layer_requires_the_contract_the_manifest_names(self) -> None:
-        files = {**BASE_FILES, "contract/artifact.yaml": BASE_FILES["contract/artifact.yaml"].replace(b"1.0.0", b"2.0.0")}
+        files = {**BASE_FILES, "contract/artifact.yaml": BASE_FILES["contract/artifact.yaml"].replace(b"version: 1.0.0", b"version: 2.0.0")}
         self.assertIn("definition", self.failing_layers(self.analyse(valid_entries(files))))
         broken = {**BASE_FILES, "contract/artifact.yaml": b"id: sample\nversion: 1.0.0\n"}
         self.assertIn("definition", self.failing_layers(self.analyse(valid_entries(broken))))
 
     def test_the_content_layer_checks_format_structure_and_schema(self) -> None:
-        contract = b"id: sample\nversion: 1.0.0\ndescription: A sample.\nformat: application/json\ncontract:\n  required_fields:\n    - name\n"
+        contract = b"id: sample\nversion: 1.0.0\nname: Sample\ndescription: A sample.\nformat: application/json\ncontract:\n  required_fields:\n    - name\n"
         schema = json.dumps({"type": "object", "required": ["name"], "properties": {"name": {"type": "string", "minLength": 1}}}).encode()
 
         def build(content: bytes, media: str = "application/json", with_schema: bool = True) -> list[tuple[str, bytes]]:
@@ -204,7 +204,7 @@ class PackageTests(unittest.TestCase):
                 self.assertIn("content", self.failing_layers(self.analyse(entries)))
 
     def test_schema_keywords_the_tool_does_not_evaluate_are_reported_and_never_passed_silently(self) -> None:
-        contract = b"id: sample\nversion: 1.0.0\ndescription: A sample.\nformat: application/json\ncontract:\n  required_fields:\n    - name\n"
+        contract = b"id: sample\nversion: 1.0.0\nname: Sample\ndescription: A sample.\nformat: application/json\ncontract:\n  required_fields:\n    - name\n"
         files = {"contract/artifact.yaml": contract, "content/sample.json": b'{"name": "x"}', "contract/schema.json": json.dumps({"type": "object", "if": {}}).encode()}
         report = self.analyse(valid_entries(files, manifest_for(files, entrypoint="content/sample.json")))
         self.assertTrue(any("not evaluated" in note and "if" in note for note in report.notes["content"]))

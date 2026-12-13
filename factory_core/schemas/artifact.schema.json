@@ -2,10 +2,11 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "AI Factory Artifact type",
   "type": "object",
-  "required": ["id", "version", "description", "format", "contract"],
+  "required": ["id", "version", "name", "description", "format", "contract"],
   "properties": {
     "id": {"type": "string", "pattern": "^[a-z][a-z0-9-]*$"},
     "version": {"type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+$"},
+    "name": {"type": "string", "minLength": 1, "maxLength": 80},
     "description": {"type": "string", "minLength": 1},
     "format": {"type": "string", "minLength": 1},
     "contract": {"type": "object"}

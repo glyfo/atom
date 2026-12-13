@@ -1,5 +1,6 @@
 id: draft.write
 version: 1.0.0
+name: Write draft
 objective: Write a draft that follows the outline.
 
 input_artifacts:

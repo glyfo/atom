@@ -1,5 +1,6 @@
 id: static-site
 version: 1.0.0
+name: Static site
 description: A small website that opens without a build step.
 format: text/html
 contract:

@@ -1,5 +1,6 @@
 id: approved-draft
 version: 1.0.0
+name: Approved draft
 description: The approved-draft of the toy Factory.
 format: json
 contract:

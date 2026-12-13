@@ -1,5 +1,6 @@
 id: outline
 version: 1.0.0
+name: Outline
 description: The outline of the toy Factory.
 format: json
 contract:

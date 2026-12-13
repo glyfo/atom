@@ -1,19 +1,19 @@
 {
-  "core_tag": "v0.7.18",
-  "core_commit": "cbbb20970c1593c5a6a232839548872e803b5dba",
+  "core_tag": "v0.7.19",
+  "core_commit": "f714c6bb71fbe438408c0b51f17fe02c645b4dc4",
   "published": true,
   "note": "Schemas copied from AI Factory Core at this tag. Replace them only with the files of another tag, and update this lock.",
   "files": {
     "aifact-manifest.schema.json": "d873eb808144575fce4c99125a5e2c6d64d32c9c2de03bf86c43b706e11aac40",
     "artifact-instance.schema.json": "86cdbe5f68fe698919d88a248533e3348544199a5b1fe0f3794154cb5d8ed01d",
-    "artifact.schema.json": "2a59fd305ffc68b972d2331485760a38c9428400559ff8e053f662106638efdc",
+    "artifact.schema.json": "19d28f02ffca3e33b50ac2fe909bb08a83acb280d1a23714fc0563d3527f41d1",
     "attempt.schema.json": "0dbbd2ab3b7e17ad26589be220e045cf75811327644c2c200e077ea6d8c1ac90",
     "evidence.schema.json": "b46c1426105365a5aeb8064ec88be2626b9d8d36f9f7c454a32cba8c6f2f839d",
     "factory.schema.json": "fed231829ea73f61a0a289ff1e949ddcea014da9c3e70ffdb4bfdcdf4b8be3ba",
-    "line.schema.json": "7f3629e2ced675fc05ab619d604f4e62eb4e292a97ea560e2a2fa1295d7ef040",
+    "line.schema.json": "8131de1f7fdb41be4c70a1efadc14306720739d098017b0a931cc6b6d833c238",
     "run.schema.json": "7f8dad3912d95ad96105cd36d772d954b9b896de27a77aa204d208effc13ac77",
-    "skill.schema.json": "4aa369aaae2d2a62c4091f5ee581aba1352e9f05024cf046de91eeae7a0dd017",
+    "skill.schema.json": "e4f6d2863bfc7c83a12d8e8a628b4635f5aa8bc143f4915727e6e92d93bc3944",
     "stage-execution.schema.json": "c8776b1ccfd13aa053605ccdb90c049363aa3dfeeab805d17fa3b704a919ef2e",
-    "stage.schema.json": "c1bb29ecb41b4820cd9b8595d29abce584c327d469a7a281a7ae1f1c3d49acfe"
+    "stage.schema.json": "d18b92086a4fab7f666332ee2149c455fb887c92d1ac0da865c70e03357bbf2a"
   }
 }

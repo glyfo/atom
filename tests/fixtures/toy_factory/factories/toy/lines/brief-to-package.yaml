@@ -1,5 +1,7 @@
 id: brief-to-package
 version: 1.0.0
+name: Brief to package
+description: Turn a short brief into a reviewed package.
 
 input_artifacts:
   - brief

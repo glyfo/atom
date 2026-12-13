@@ -1,5 +1,6 @@
 id: plain-note
 version: 1.0.0
+name: Plain note
 description: A short narrative note with a summary.
 format: text/markdown
 contract:

@@ -1,5 +1,6 @@
 id: package.build
 version: 1.0.0
+name: Build package
 objective: Assemble the approved draft into a package.
 
 input_artifacts:
