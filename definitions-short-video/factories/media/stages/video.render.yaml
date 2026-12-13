@@ -16,7 +16,7 @@ execution:
   executor: logic
 
 skills:
-  - video.rendering
+  - storyboard.rendering
 
 acceptance:
   video-has-audio: The video carries the base track.

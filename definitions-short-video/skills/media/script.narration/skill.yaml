@@ -1,0 +1,7 @@
+id: script.narration
+version: 1.0.0
+name: Script narration
+description: Speak the lines of a script and give the voice a plain picture.
+implementation:
+  type: executable
+  entrypoint: run.py

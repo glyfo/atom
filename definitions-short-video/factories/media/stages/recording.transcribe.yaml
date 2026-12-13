@@ -14,7 +14,7 @@ execution:
   executor: logic
 
 skills:
-  - speech.transcription
+  - recording.transcription
 
 acceptance:
   transcript-timed: Every segment is timed inside the recording.

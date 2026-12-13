@@ -72,6 +72,13 @@ class MediaModelTests(unittest.TestCase):
                     mentioned = {item for item in re.findall(r"`([a-z][a-z-]+)`", snapshot.skills[name].instructions) if item in artifacts}
                     self.assertLessEqual(mentioned, set(stage.inputs) | set(stage.outputs), f"{stage.id} runs {name}, which names an Artifact that the Stage does not give the agent")
 
+    def test_a_skill_id_means_one_thing_in_every_set_of_definitions(self) -> None:
+        ids: dict[str, list[str]] = {}
+        for root in (ROOT, ROOT.parent / "definitions-short-video"):
+            for path in (root / "skills").glob("*/*/skill.yaml"):
+                ids.setdefault(path.parent.name, []).append(root.name)
+        self.assertEqual({}, {skill: roots for skill, roots in ids.items() if len(roots) > 1}, "the same id in two sets of definitions is two capabilities with one name")
+
     def test_no_executable_skill_is_a_placeholder(self) -> None:
         placeholders = {path.parent.name for path in (ROOT / "skills" / "media").glob("*/run.py") if "Placeholder" in path.read_text(encoding="utf-8")}
         self.assertEqual(set(), placeholders)

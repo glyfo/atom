@@ -1,7 +1,0 @@
-id: voice.synthesis
-version: 1.0.0
-name: Voice synthesis
-description: Turn a script into speech.
-implementation:
-  type: executable
-  entrypoint: run.py

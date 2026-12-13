@@ -1,0 +1,7 @@
+id: storyboard.rendering
+version: 1.0.0
+name: Storyboard rendering
+description: Render an approved storyboard over its base track into a video.
+implementation:
+  type: executable
+  entrypoint: run.py

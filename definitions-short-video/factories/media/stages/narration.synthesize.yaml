@@ -15,7 +15,7 @@ execution:
   executor: logic
 
 skills:
-  - voice.synthesis
+  - script.narration
 
 acceptance:
   track-has-voice: The track holds speech for the whole script.

@@ -1,0 +1,7 @@
+id: recording.transcription
+version: 1.0.0
+name: Recording transcription
+description: Transcribe the speech of a recording into timed segments.
+implementation:
+  type: executable
+  entrypoint: run.py
