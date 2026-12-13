@@ -70,6 +70,35 @@ Why the server apart: another runtime, another audience, another release cadence
 
 Not `atom-cli`: the repository holds the runtime, the Factories, the Skills and the media libraries, and the command is the thinnest of those layers. Not `atom-node`: in this project that would name the server. "Runtime" and "CLI" are layers inside `atom`, not repositories.
 
+## The plan in one table
+
+### What each repository holds afterwards
+
+| Repository | Holds | Does not hold |
+| --- | --- | --- |
+| `ai-factory` | The specification of Core and its conformance suite | Unchanged |
+| `atom` | `atom_cli/`, `atom_capabilities/`, `atom_media/`, `factory_adapters/`, `factory_core/`, `definitions*/`, `factories/brand`, the voice and local-render code, the Homebrew formula, the local `hyperframes/` project | The server, its installer, its tests |
+| `atom-server` | `atom.py`, `server_gpu.py`, `server_graphics.py`, `server_hyperframes.py`, its own `hyperframes/` (`server.mjs`, `package.json`, `package-lock.json`), `install.ps1`, `atom.json`, `tests/test_atom.py`, `tests/test_server_hyperframes.py`, the GPU test bench, `contract/atom-server-api.v1.json` | Anything of the client |
+
+### The changes, by stage
+
+| # | Repo | Change | Exit test | Days | Needs |
+| --- | --- | --- | --- | --- | --- |
+| 0 | `atom` | CI that runs the full suite; the contract of `/status`, `/skills/run`, `/logs`, `/health`; contract tests on both sides | A change to a path breaks a test on the other side | 1-2 | |
+| 1 | `atom` | Retire the server motion Skills; a boundary test between the server files and the client; the list of files that leave | Boundary test green | 1-2 | 0 |
+| 2 | `atom-server` (new) | `git filter-repo` of the server files; release workflow with zip and SHA-256; installer that verifies the checksum; the contract moves here; `atom` removes the files and pins the contract by tag | Clean Windows install passes `atom factory doctor` | 1-2 | 0, 1, and the owner at the node |
+| 3 | `atom` | Split `atom_client.py` into `atom_cli/`, `atom_capabilities/atom_server.py` and `atom_media/`; `factory_adapters` stops importing `atom_client`; layer boundary test | Cycle gone, suite green, one full production runs | 3-4 | |
+| 4 | `atom-server` | Asynchronous jobs with resume, leases for the GPU, `/status` with what runs, timestamps and request ids in every log line, `/health` and `/ready` defined | A killed client reconnects and gets the render; a stuck slot frees itself | 4-5 | 2 |
+| 5 | `atom` | Adapter for the job API, a second provider (Cloudflare) chosen by configuration with a fallback | A production records the provider of each image | 1-2 | 3, 4 |
+
+### The changes, by repository
+
+| Repo | Stages | Days |
+| --- | --- | --- |
+| `atom` | 0, 1, 3, 5 | 6-10 |
+| `atom-server` | 2, 4 | 5-7 |
+| Total | | 11-17 |
+
 ## Plan
 
 The end state is the repository `glyfo/atom-server`. There is no intermediate folder: `git filter-repo` takes the server files where they are now, at the root, and in the new repository they stay at the root, which is where the Windows installer already looks for them (`$Repository/$Version/atom.py`). Moving them into a `server/` folder first would be work that is undone the day after.
