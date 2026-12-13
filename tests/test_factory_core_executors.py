@@ -186,6 +186,23 @@ class AgentExecutorTests(unittest.TestCase):
         self.assertEqual(json.loads(result.outputs["draft"].read_text(encoding="utf-8"))["text"], "written by the fake agent")
         self.assertTrue(result.verdicts[0].passed)
 
+    def test_a_directory_input_keeps_its_tree_and_a_file_keeps_its_suffix(self) -> None:
+        package = self.root / "package"
+        (package / "nested").mkdir(parents=True)
+        (package / "manifest.json").write_text("{}", encoding="utf-8")
+        (package / "nested" / "audio.wav").write_bytes(b"RIFF")
+        folder = self.store.put("run-1", "track", "1.0.0", package, {"kind": "imported", "source": "test"}, "passed")
+        recording = self.root / "talk.mp4"
+        recording.write_bytes(b"video")
+        movie = self.store.put("run-1", "recording", "1.0.0", recording, {"kind": "imported", "source": "test"}, "passed")
+        executor = HeadlessAgentExecutor(ClaudeCodeCli([PYTHON, str(script(self.root, "claude.py", FAKE_CLAUDE))]), self.store)
+        executor.execute(make_request(self.root / "w", (self.ref, folder, movie)), "# Compose\n\nWrite one paragraph for each section.", ("draft.compose",))
+        inputs = self.root / "w" / "inputs"
+        self.assertEqual(b"RIFF", (inputs / "track" / "nested" / "audio.wav").read_bytes())
+        self.assertTrue((inputs / "track" / "manifest.json").is_file())
+        self.assertTrue((inputs / "recording.mp4").is_file())
+        self.assertFalse((inputs / "track" / "manifest.json").stat().st_mode & stat.S_IWUSR)
+
     def test_the_codex_adapter_reads_the_last_message(self) -> None:
         result = self.run_agent(CodexCli([PYTHON, str(script(self.root, "codex.py", FAKE_CODEX))]))
         self.assertEqual(result.outputs["draft"].name, "draft.json")

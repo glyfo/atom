@@ -1,0 +1,21 @@
+id: recording.cut
+version: 1.0.0
+name: Cut recording
+objective: Choose the spans of the recording to keep so that the video holds attention and keeps the point.
+
+input_artifacts:
+  - transcript
+
+output_artifacts:
+  - cut-plan
+
+execution:
+  mode: adaptive
+  executor: agent
+
+skills:
+  - cut.editing
+
+acceptance:
+  cut-keeps-the-point: The kept spans keep what the speaker means to say.
+  spans-are-valid: Every span lies inside the recording, starts before it ends, and none overlap.

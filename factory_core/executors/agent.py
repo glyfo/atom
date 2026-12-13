@@ -106,6 +106,16 @@ def prompt_for(request: SkillRequest, instructions: str, allowed_skills: Sequenc
     return "\n".join(lines)
 
 
+def _link_or_copy(source: str | Path, target: str | Path) -> str:
+    """A read-only link to the stored file when the disk allows it, else a read-only copy."""
+    try:
+        os.link(source, target)
+    except OSError:
+        shutil.copyfile(source, target)
+        os.chmod(target, 0o444)
+    return str(target)
+
+
 class HeadlessAgentExecutor:
     def __init__(
         self, cli: AgentCli, artifacts: ArtifactStore, *, timeout_seconds: int = DEFAULT_AGENT_TIMEOUT_SECONDS,
@@ -115,14 +125,20 @@ class HeadlessAgentExecutor:
         self.timeout_seconds, self.max_output_bytes, self.environment = timeout_seconds, max_output_bytes, dict(environment or {})
 
     def _stage_inputs(self, request: SkillRequest) -> dict[str, str]:
+        """Give the agent read-only copies of the inputs: a file keeps its suffix and a directory keeps its tree."""
         directory = request.workspace / "inputs"
         directory.mkdir(parents=True, exist_ok=True)
         copied: dict[str, str] = {}
         for ref in request.inputs:
-            target = directory / f"{ref.type}.json"
-            target.unlink(missing_ok=True)
-            shutil.copyfile(self.artifacts.resolve(ref), target)
-            os.chmod(target, 0o444)
+            source = Path(self.artifacts.resolve(ref))
+            if source.is_dir():
+                target = directory / ref.type
+                shutil.rmtree(target, ignore_errors=True)
+                shutil.copytree(source, target, copy_function=_link_or_copy)
+            else:
+                target = directory / f"{ref.type}{source.suffix or '.json'}"
+                target.unlink(missing_ok=True)
+                _link_or_copy(source, target)
             copied[ref.type] = f"inputs/{target.name}"
         (request.workspace / "outputs").mkdir(exist_ok=True)
         return copied

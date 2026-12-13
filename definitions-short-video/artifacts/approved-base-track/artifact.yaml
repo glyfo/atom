@@ -1,0 +1,10 @@
+id: approved-base-track
+version: 1.0.0
+name: Approved base track
+description: The base track that a person approved.
+format: directory
+contract:
+  required_fields:
+    - manifest.json
+    - audio.wav
+    - picture.mp4

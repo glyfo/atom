@@ -15,7 +15,7 @@ from factory_core.recipe import all_choices, load_recipe, plan as make_plan
 from factory_core.records import RecordStore
 from tests.test_factory_core_scenarios import FakeClock
 
-ROOT = Path(__file__).resolve().parents[1] / "tests" / "fixtures" / "short_video"
+ROOT = Path(__file__).resolve().parents[1] / "definitions-short-video"
 FACTORY = ROOT / "factories" / "media"
 EXTERNAL = {"video-brief", "source-recording"}
 
@@ -92,7 +92,7 @@ class ShortVideoTests(unittest.TestCase):
         self.assertIn("resolved-media-profile", self.snapshots["short-video-production"].stages["storyboard.design"].inputs)
 
     def test_both_producers_of_the_base_track_make_the_audio_its_contract_requires(self) -> None:
-        self.assertEqual(("manifest.json", "audio.wav"), self.snapshots["faceless-intake"].artifacts["base-track"].required_fields)
+        self.assertEqual(("manifest.json", "audio.wav", "picture.mp4"), self.snapshots["faceless-intake"].artifacts["base-track"].required_fields)
 
     def test_stages_that_run_commands_have_commands_and_agents_only_have_instructions(self) -> None:
         for snapshot in self.snapshots.values():

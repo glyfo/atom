@@ -1,0 +1,24 @@
+id: recording.assemble
+version: 1.0.0
+name: Assemble track
+objective: Cut the recording to the chosen spans and make the base track of its picture and its audio.
+
+input_artifacts:
+  - source-recording
+  - transcript
+  - cut-plan
+  - resolved-media-profile
+
+output_artifacts:
+  - base-track
+
+execution:
+  mode: deterministic
+  executor: logic
+
+skills:
+  - track.assembly
+
+acceptance:
+  track-has-audio: The track holds the audio of the kept spans.
+  track-timed: The manifest gives the duration and the timing of every kept line.

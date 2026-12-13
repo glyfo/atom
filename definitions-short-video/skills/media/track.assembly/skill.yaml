@@ -1,0 +1,7 @@
+id: track.assembly
+version: 1.0.0
+name: Track assembly
+description: Cut a recording to the spans that were chosen and make its picture and its audio.
+implementation:
+  type: executable
+  entrypoint: run.py

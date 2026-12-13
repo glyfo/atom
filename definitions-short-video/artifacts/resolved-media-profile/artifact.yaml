@@ -1,0 +1,10 @@
+id: resolved-media-profile
+version: 1.0.0
+name: Resolved media profile
+description: The brand (voice and colors) and the format (canvas, frame rate and limits of overlay text) that a short video follows.
+format: json
+contract:
+  required_fields:
+    - schema
+    - brand
+    - format

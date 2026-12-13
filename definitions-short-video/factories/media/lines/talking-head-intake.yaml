@@ -1,0 +1,16 @@
+id: talking-head-intake
+version: 1.0.0
+name: Talking-head intake
+description: Transcribe a recording of a person, choose what to keep of it and cut it into the base track.
+
+input_artifacts:
+  - source-recording
+  - resolved-media-profile
+
+output_artifacts:
+  - base-track
+
+stages:
+  - recording.transcribe
+  - recording.cut
+  - recording.assemble

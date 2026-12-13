@@ -1,0 +1,8 @@
+id: cut-plan
+version: 1.0.0
+name: Cut plan
+description: The spans of a recording that a short video keeps, in order.
+format: json
+contract:
+  required_fields:
+    - keep
