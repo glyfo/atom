@@ -119,9 +119,19 @@ class SoundTests(unittest.TestCase):
         self.assertEqual({"audio-within-limits", "no-unplanned-silence"}, set(report["verdicts"]))
         self.assertEqual([], contract_problems(artifact("master-render", "audio-report"), work / "audio-report.json"))
 
+    def test_a_quiet_ending_shorter_than_the_limit_is_not_a_silence_nobody_planned(self) -> None:
+        work = self.work("tail")
+        picture = video(self.root / "picture3.mp4", 6, audio=False)
+        silent = self.silent()
+        voice = tone(self.root / "tail-voice.wav", 3, 220, 0.8)
+        inputs = {"rendered-video": picture, "voice-audio": voice, "soundtrack": silent, "resolved-media-profile": self.profile}
+        mixed = sound.audio_mixing(request(work, inputs, outputs=("video", "audio-report")), work)
+        report = sound.audio_evaluation(request(work, inputs, {"video": work / mixed["outputs"]["video"]}, outputs=("video", "audio-report")), work)  # type: ignore[arg-type]
+        self.assertTrue(report["verdicts"]["no-unplanned-silence"]["passed"], report)
+
     def test_a_mix_with_a_long_silence_is_not_accepted(self) -> None:
         work = self.work("quiet")
-        picture = video(self.root / "picture2.mp4", 6, audio=False)
+        picture = video(self.root / "picture2.mp4", 9, audio=False)
         silent = self.silent()
         voice = tone(self.root / "short-voice.wav", 1, 220, 0.8)
         inputs = {"rendered-video": picture, "voice-audio": voice, "soundtrack": silent, "resolved-media-profile": self.profile}

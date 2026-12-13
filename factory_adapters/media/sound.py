@@ -16,7 +16,7 @@ from factory_adapters.media.atom_skill import AtomSkillError, input_path, invoke
 from factory_adapters.media.short_video import _ffmpeg, _json, _verdict, duration_of
 from media_audio import MediaAudioError, _loudness, mix_audio
 
-LIMITS = {"max_true_peak_dbtp": 0.0, "min_integrated_lufs": -30.0, "music_target_lufs": -24.0, "max_silence_seconds": 2.0, "plan_tolerance_seconds": 0.6}
+LIMITS = {"max_true_peak_dbtp": 0.0, "min_integrated_lufs": -30.0, "music_target_lufs": -24.0, "max_silence_seconds": 2.0, "max_tail_silence_seconds": 5.0, "plan_tolerance_seconds": 0.6}
 
 
 def limits(request: Mapping[str, object]) -> dict[str, float]:
@@ -105,20 +105,32 @@ def audio_preparation(request: Mapping[str, object], workspace: Path) -> dict[st
 
 # --- audio.evaluation: narration.accept and audio.mix -----------------------------------------------------------------
 
-def _silences(path: Path, longest: float) -> list[float]:
-    completed = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-i", str(path), "-vn", "-af", f"silencedetect=noise=-50dB:d={longest}", "-f", "null", "-"], capture_output=True, text=True, check=False)
-    return [float(value) for value in re.findall(r"silence_duration: ([0-9.]+)", completed.stderr)]
+def _silences(path: Path, total: float, longest: float, longest_tail: float) -> list[dict[str, float]]:
+    """The silences that nobody planned. One inside the video must be shorter than `longest`; the quiet at the very end may last up to
+    `longest_tail`, because a closing scene often outlasts the narration."""
+    completed = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-i", str(path), "-vn", "-af", f"silencedetect=noise=-50dB:d={min(longest, longest_tail)}", "-f", "null", "-"], capture_output=True, text=True, check=False)
+    starts = [float(value) for value in re.findall(r"silence_start: ([0-9.]+)", completed.stderr)]
+    ends = [float(value) for value in re.findall(r"silence_end: ([0-9.]+)", completed.stderr)]
+    found = []
+    for index, start in enumerate(starts):
+        end = ends[index] if index < len(ends) else total
+        length = end - start
+        at_tail = end >= total - 0.15
+        if length > (longest_tail if at_tail else longest):
+            found.append({"start": round(start, 2), "seconds": round(length, 2)})
+    return found
 
 
 def audio_evaluation(request: Mapping[str, object], workspace: Path) -> dict[str, object]:
     bound = limits(request)
     if "audio-report" in request["outputs"]:  # type: ignore[operator]
         video = produced_path(request, "video")
-        levels, silences = _levels(video), _silences(video, bound["max_silence_seconds"])
+        total = duration_of(video)
+        levels, silences = _levels(video), _silences(video, total, bound["max_silence_seconds"], bound["max_tail_silence_seconds"])
         within, detail = _within(levels, bound)
-        report = {"status": "succeeded", "skill": "audio-evaluate", "result": "passed" if within and not silences else "failed", "audio": {"measured_levels": levels, "silences": silences, "limits": bound}, "video_duration_seconds": duration_of(video)}
+        report = {"status": "succeeded", "skill": "audio-evaluate", "result": "passed" if within and not silences else "failed", "audio": {"measured_levels": levels, "silences": silences, "limits": bound}, "video_duration_seconds": total}
         (workspace / "audio-report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
-        return {"outputs": {"audio-report": "audio-report.json"}, "verdicts": {"audio-within-limits": _verdict(within, detail), "no-unplanned-silence": _verdict(not silences, f"{len(silences)} silences of {bound['max_silence_seconds']} s or more")}}
+        return {"outputs": {"audio-report": "audio-report.json"}, "verdicts": {"audio-within-limits": _verdict(within, detail), "no-unplanned-silence": _verdict(not silences, f"{len(silences)} silences that nobody planned (more than {bound['max_silence_seconds']} s inside, or {bound['max_tail_silence_seconds']} s at the end)")}}
     voice, seconds = produced_path(request, "voice-audio"), planned_seconds(request)
     within, detail = _within(_levels(voice), bound)
     length = duration_of(voice)
