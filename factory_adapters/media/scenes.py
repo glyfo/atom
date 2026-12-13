@@ -71,7 +71,25 @@ def scene_composition(request: Mapping[str, object], workspace: Path) -> dict[st
     }}
 
 
-def render_project(project: Path, output: Path) -> None:
+def needs_gpu(project: Path) -> bool:
+    """Whether the plan has a scene that only a GPU can draw (a WebGL graphic), which this machine's renderer cannot."""
+    plan = project / "scene-plan.json"
+    if not plan.is_file():
+        return False
+    return any(isinstance(item, dict) and (item.get("render_requirements") or {}).get("webgl") is True for item in read_json(plan).get("scenes", []))  # type: ignore[union-attr]
+
+
+def render_project(project: Path, output: Path, quality: str = "high") -> None:
+    """Render the project here, or on the GPU of the Atom Server when a scene needs WebGL. The preview of a scene asks for `low` quality."""
+    if needs_gpu(project):
+        from atom_client import AtomClientError, remote_hyperframes_render
+        from media_hyperframes import HyperFramesRenderError, build_hyperframes_project
+
+        try:
+            remote_hyperframes_render(build_hyperframes_project(project), output, "remote.gpu", fps=30, quality=quality)
+        except (AtomClientError, HyperFramesRenderError) as error:
+            raise AtomSkillError(f"a scene needs the GPU of an Atom Server to be drawn, and the render failed: {error}") from error
+        return
     try:
         render(project, output, "linkedin")
     except RenderError as error:
@@ -101,7 +119,7 @@ def video_composition(request: Mapping[str, object], workspace: Path) -> dict[st
         apply_to_bundle(project, recipe=str(recipe))
     except MediaEffectsError as error:
         raise AtomSkillError(str(error)) from error
-    render_project(project, video)
+    render_project(project, video, "low")
     folder = workspace / "previews"
     records = stills_of(project, video, folder)
     (folder / "manifest.json").write_text(json.dumps({"schema": "atom.scene-previews/v1", "provider": "local.cpu", "scenes": records}, indent=2), encoding="utf-8")

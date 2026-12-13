@@ -82,3 +82,23 @@ class PremiumWithImagesTests(unittest.TestCase):
             pipeline.files["approved-asset-set"] = pipeline.files["asset-set"]
             result = pipeline.run(scenes.scene_composition, "components", {name: pipeline.files[name] for name in ("approved-asset-set", "scene-plan", "video-blueprint", "resolved-media-profile")})
             self.assertTrue(all(item["passed"] for item in result["verdicts"].values()), result)
+
+
+class RenderRoutingTests(unittest.TestCase):
+    def test_a_project_with_a_webgl_scene_is_rendered_on_the_gpu_and_any_other_here(self) -> None:
+        import json
+        from unittest import mock
+
+        with TemporaryDirectory() as directory:
+            project = Path(directory)
+            self.assertFalse(scenes.needs_gpu(project))
+            (project / "scene-plan.json").write_text(json.dumps({"scenes": [{"render_requirements": {"webgl": False}}]}), encoding="utf-8")
+            self.assertFalse(scenes.needs_gpu(project))
+            (project / "scene-plan.json").write_text(json.dumps({"scenes": [{"render_requirements": {"webgl": False}}, {"render_requirements": {"webgl": True}}]}), encoding="utf-8")
+            self.assertTrue(scenes.needs_gpu(project))
+            with mock.patch("atom_client.remote_hyperframes_render") as remote, mock.patch("media_hyperframes.build_hyperframes_project", return_value=project), mock.patch.object(scenes, "render") as local:
+                scenes.render_project(project, project / "out.mp4", "low")
+            remote.assert_called_once()
+            self.assertEqual(("remote.gpu",), remote.call_args.args[2:3])
+            self.assertEqual("low", remote.call_args.kwargs["quality"])
+            local.assert_not_called()
