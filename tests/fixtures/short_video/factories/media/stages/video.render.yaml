@@ -5,7 +5,7 @@ objective: Render the approved storyboard over the base track.
 
 input_artifacts:
   - approved-storyboard
-  - base-track
+  - approved-base-track
 
 output_artifacts:
   - short-video

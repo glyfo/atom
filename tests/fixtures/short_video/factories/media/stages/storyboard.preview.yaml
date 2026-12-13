@@ -5,7 +5,7 @@ objective: Draw the overlays over a still of each scene and package them with th
 
 input_artifacts:
   - storyboard
-  - base-track
+  - approved-base-track
 
 output_artifacts:
   - storyboard-preview

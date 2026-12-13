@@ -1,0 +1,7 @@
+id: approved-short-video
+version: 1.0.0
+name: Approved short video
+description: The short video that a person approved.
+format: video/mp4
+contract:
+  kind: video/mp4

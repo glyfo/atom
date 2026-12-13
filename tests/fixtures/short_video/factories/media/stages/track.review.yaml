@@ -1,0 +1,17 @@
+id: track.review
+version: 1.0.0
+name: Review base track
+objective: Record a person's decision on the base track.
+
+input_artifacts:
+  - base-track
+
+output_artifacts:
+  - approved-base-track
+
+execution:
+  mode: guided
+  executor: human
+
+acceptance:
+  decision-recorded: The decision and the role that made it are recorded.

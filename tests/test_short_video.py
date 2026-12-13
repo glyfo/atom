@@ -51,6 +51,7 @@ class StandIn:
         return SkillResult(outputs, [CriterionVerdict(name, True, "stand-in") for name in request.criteria])
 
     def decision(self, run_id: str, gate_id: str, artifact: ArtifactRef) -> GateDecision:
+        self.calls.append((gate_id, "decision"))
         return GateDecision(True, "editor")
 
 
@@ -74,8 +75,24 @@ class ShortVideoTests(unittest.TestCase):
             self.assertEqual(sum("base-track" in stage.outputs for stage in self.snapshots[name].stages.values()), 1)
 
     def test_a_person_decides_on_one_thing_and_the_decision_carries_it(self) -> None:
-        review = self.snapshots["short-video-production"].stages["storyboard.review"]
-        self.assertEqual((review.executor, review.inputs, review.outputs, review.skills), ("human", ("storyboard-preview",), ("approved-storyboard",), ()))
+        stages = self.snapshots["short-video-production"].stages
+        for gate, inputs, outputs in (("track.review", "base-track", "approved-base-track"), ("storyboard.review", "storyboard-preview", "approved-storyboard"), ("video.approve", "short-video", "approved-short-video")):
+            review = stages[gate]
+            self.assertEqual((review.executor, review.inputs, review.outputs, review.skills), ("human", (inputs,), (outputs,), ()))
+
+    def test_nothing_is_built_on_a_track_or_a_storyboard_that_nobody_approved(self) -> None:
+        for stage in self.snapshots["short-video-production"].stages.values():
+            if stage.executor != "human":
+                self.assertNotIn("base-track", stage.inputs, stage.id)
+                self.assertNotIn("storyboard-preview", stage.inputs, stage.id)
+        self.assertEqual(("approved-short-video",), self.snapshots["short-video-production"].line.outputs)
+
+    def test_the_brand_profile_reaches_the_script_and_the_storyboard(self) -> None:
+        self.assertIn("resolved-media-profile", self.snapshots["faceless-intake"].stages["script.write"].inputs)
+        self.assertIn("resolved-media-profile", self.snapshots["short-video-production"].stages["storyboard.design"].inputs)
+
+    def test_both_producers_of_the_base_track_make_the_audio_its_contract_requires(self) -> None:
+        self.assertEqual(("manifest.json", "audio.wav"), self.snapshots["faceless-intake"].artifacts["base-track"].required_fields)
 
     def test_stages_that_run_commands_have_commands_and_agents_only_have_instructions(self) -> None:
         for snapshot in self.snapshots.values():
@@ -93,7 +110,7 @@ class ShortVideoTests(unittest.TestCase):
                 plan = make_plan(self.recipe, self.snapshots, choices)
                 self.assertEqual(len(plan.lines), 2)
                 records, store = RecordStore(root / "records"), FileArtifactStore(root / "store")
-                pool = {artifact: make_content(root / "external", self.snapshots[plan.lines[0]], artifact) for artifact in plan.externals}
+                pool = {artifact: make_content(root / "external", next(snapshot for snapshot in self.snapshots.values() if artifact in snapshot.artifacts), artifact) for artifact in plan.externals}
                 ran: list[str] = []
                 for name in plan.lines:
                     snapshot = self.snapshots[name]
@@ -107,10 +124,12 @@ class ShortVideoTests(unittest.TestCase):
                             for instance_id in attempt["outputs"]:
                                 ref = store.get(f"run-{name}", instance_id)
                                 pool[ref.type] = Path(store.resolve(ref))
-                self.assertIn("short-video", pool)
+                self.assertEqual(sorted(plan.externals), sorted({"video-brief", "resolved-media-profile"} if choices["source"] == "faceless" else {"source-recording", "resolved-media-profile"}))
+                self.assertIn("approved-short-video", pool)
+                self.assertTrue({"track.review", "storyboard.review", "video.approve"} <= set(ran))
                 self.assertEqual("recording.cut" in ran, choices["source"] == "talking-head")
                 self.assertEqual("script.write" in ran, choices["source"] == "faceless")
-                self.assertEqual(ran[-1], "video.render")
+                self.assertEqual(ran[-1], "video.approve")
 
 
 if __name__ == "__main__":

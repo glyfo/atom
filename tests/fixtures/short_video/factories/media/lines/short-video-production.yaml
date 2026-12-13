@@ -1,16 +1,19 @@
 id: short-video-production
 version: 1.0.0
 name: Short video production
-description: Design and review the storyboard over the base track, then render the short video.
+description: Have the base track approved, design and review the storyboard over it, render the short video and have it approved.
 
 input_artifacts:
   - base-track
+  - resolved-media-profile
 
 output_artifacts:
-  - short-video
+  - approved-short-video
 
 stages:
+  - track.review
   - storyboard.design
   - storyboard.preview
   - storyboard.review
   - video.render
+  - video.approve

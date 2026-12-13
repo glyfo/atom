@@ -4,7 +4,8 @@ name: Design storyboard
 objective: Design the scenes, their pacing and their overlays over the base track.
 
 input_artifacts:
-  - base-track
+  - approved-base-track
+  - resolved-media-profile
 
 output_artifacts:
   - storyboard

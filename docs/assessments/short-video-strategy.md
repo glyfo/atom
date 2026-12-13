@@ -19,12 +19,15 @@ Evaluation of the proposal "one Factory, two Lines (faceless, talking-head) that
 | `base-track` as a type | A directory Artifact with `manifest.json` (duration and timing) | Both producers must satisfy one contract, so a voice synthesized from text and a cut from a recording are interchangeable. |
 | Factory outputs `short-video` | Also `base-track` | Core requires the Factory to declare every Line output. |
 
-## Open points, not applied
+## Decisions applied
 
-- The intake Lines end at an agent's output with no person's approval. A cut made by an agent probably needs a `track.approve` gate, and the final `short-video` an approval too. Adding them changes the strategy, so the decision is yours.
-- No brand or format profile enters the strategy. `storyboard.design` has only the `base-track`; brand voice appears only in `script.write`. A `resolved-media-profile` input to the design Stage would let overlays follow the brand.
-- `base-track` has no checked contract for audio content (only `manifest.json` is required).
+- **A person approves the base track.** The first Stage of `short-video-production` is `track.review` (human: `base-track` in, `approved-base-track` out). The gate lives in the shared Line, so it is defined once for both ways in. Nothing after it reads the unapproved track.
+- **A person approves the finished video.** The last Stage is `video.approve` (`short-video` in, `approved-short-video` out). The Line ends at that approval, and the Factory delivers `approved-short-video` and `base-track`.
+- **The profile reaches the work.** `resolved-media-profile` is an input of `script.write` (brand voice) and of `storyboard.design` (overlays follow the brand and the format), so both Lines and the production receive it.
+- **The base track has audio in its contract.** It requires `manifest.json` and `audio.wav`, the same for both producers.
+
+Not done: the Skills are still stand-ins. `voice.synthesis` and `speech.transcription` have commands in Atom; `overlay.rendering` and `video.rendering` for this short-video format do not exist yet.
 
 ## Validation
 
-Core validator `validate_definitions.py` passes. Both recipe options plan and run to `short-video` with stand-in executors; each runs only its own Stages. Mutation: giving the review gate two inputs is rejected.
+Core validator `validate_definitions.py` passes. Both recipe options plan and run to `approved-short-video`, through the three human gates, with stand-in executors; each runs only its own Stages. Mutation: giving the review gate two inputs is rejected.

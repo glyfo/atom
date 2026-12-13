@@ -4,7 +4,7 @@ version: 1.0.0
 purpose: Turn a brief or a recording into a short video that a person approved the storyboard of.
 outputs:
   - base-track
-  - short-video
+  - approved-short-video
 
 lines:
   - faceless-intake
