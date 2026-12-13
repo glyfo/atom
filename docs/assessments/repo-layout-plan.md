@@ -1,6 +1,6 @@
 # Where the folders live: the layout of the repositories
 
-Status: plan. It follows [skills-structure-plan.md](skills-structure-plan.md) and [atom-server-separation-plan.md](atom-server-separation-plan.md).
+Status: steps 1 and 2 are done; steps 3 and 4 and the move of the data folders are not. It follows [skills-structure-plan.md](skills-structure-plan.md) and [atom-server-separation-plan.md](atom-server-separation-plan.md).
 
 ## Today (measured)
 
@@ -87,9 +87,29 @@ Unchanged: the specification of Core and its conformance suite. The three roots 
 | The README and the docs | The new paths |
 | The Skill folders | Nothing: they are found by their path under a root |
 
-## Order
+## Order and state
 
-1. `definitions/<factory>/` and `vendor/`: one commit, mechanical, with the tests as the net. 0.5 to 1 day.
-2. `atom_media/` absorbing the flat modules: 1 to 2 days, since their imports are many.
-3. `atom_cli/` and `atom_capabilities/` with the split of `atom_client.py`: Stage 3 of the plan of the server.
-4. The server leaves: Stage 2 of the plan of the server.
+| # | Step | State |
+| --- | --- | --- |
+| 1 | `definitions/<factory>/` for each Factory (`newsletter-video`, `short-video`, `brand`) and `vendor/skills-upstream/` | **Done.** The Brand Factory is a Factory like the others, and `atom factory list` shows it |
+| 2 | The 22 flat media modules become `atom_media/` | **Done.** They also got shorter names, since the prefix is now the package: `media_review` is `atom_media.review`, `scene_assets` is `atom_media.assets`, `voice_runtime` is `atom_media.voice`, `local_skills` is `atom_media.checks`, `brand_factory` is `atom_media.brand` |
+| 3 | `atom_client.py` is split into `atom_cli/` and `atom_capabilities/atom_server.py` | Stage 3 of the plan of the server |
+| 4 | The server leaves | Stage 2 of the plan of the server |
+| 5 | The data folders (`media-blocks`, `media_profiles`, `style_profiles`, `voice`) move to `assets/` | Not done, on purpose: see below |
+
+### What was kept where it is, and why
+
+- **`media_motion.py` stays at the root.** The server imports it (`from media_motion import SKILLS`), and the installer of the server downloads it by that name. It goes when the server leaves.
+- **`hyperframes/` stays at the root.** The installer of the server downloads `hyperframes/server.mjs`, `package.json` and `package-lock.json` by that path. It moves when the server has its own copy in `atom-server`.
+- **The other data folders stay for now.** They are found from the package with one line each (`Path(__file__).resolve().parents[1] / ...`), so moving them to `assets/` later is six edits and no more than that. It is not worth a step of its own while the server still reads two of the paths.
+
+### What the move did to the code
+
+| Place | Change |
+| --- | --- |
+| The 22 modules | `git mv` into `atom_media/`, with their history; imports rewritten in 51 files |
+| The 6 modules that read a data folder | The path is computed from the root of the repository |
+| `DEFINITION_SETS` | `definitions/<factory>/` for the three Factories |
+| The brand Skill | No `sys.path` shim: the executor sets the path |
+| `Formula/atom.rb` | Installs `atom_media`, `atom_skill`, `definitions` and `vendor` whole, and three files at the root |
+| The tests | One constant for the root of each set of definitions, and the patch targets use the new module names |
