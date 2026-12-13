@@ -1,0 +1,22 @@
+id: script.write
+version: 1.0.0
+name: Write script
+objective: Write the script of a faceless short video from its brief.
+
+input_artifacts:
+  - video-brief
+
+output_artifacts:
+  - video-script
+
+execution:
+  mode: adaptive
+  executor: agent
+
+skills:
+  - hook.writing
+  - brand.voice
+
+acceptance:
+  hook-first: The first line is a hook that states the promise of the video.
+  script-follows-brief: The script covers the topic for the audience and goal of the brief.

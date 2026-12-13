@@ -1,0 +1,20 @@
+id: recording.transcribe
+version: 1.0.0
+name: Transcribe recording
+objective: Transcribe the recording with timing.
+
+input_artifacts:
+  - source-recording
+
+output_artifacts:
+  - transcript
+
+execution:
+  mode: deterministic
+  executor: logic
+
+skills:
+  - speech.transcription
+
+acceptance:
+  transcript-timed: Every segment is timed inside the recording.

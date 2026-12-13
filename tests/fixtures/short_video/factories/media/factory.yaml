@@ -1,0 +1,12 @@
+id: media
+name: Media Factory
+version: 1.0.0
+purpose: Turn a brief or a recording into a short video that a person approved the storyboard of.
+outputs:
+  - base-track
+  - short-video
+
+lines:
+  - faceless-intake
+  - talking-head-intake
+  - short-video-production

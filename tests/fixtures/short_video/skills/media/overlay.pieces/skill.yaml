@@ -1,0 +1,7 @@
+id: overlay.pieces
+version: 1.0.0
+name: Overlay pieces
+description: Choose the overlays (text, graphics, captions) that support each scene.
+implementation:
+  type: instructional
+  entrypoint: SKILL.md

@@ -1,0 +1,7 @@
+id: cut.editing
+version: 1.0.0
+name: Cut editing
+description: Choose what to keep of a recording so it holds attention.
+implementation:
+  type: instructional
+  entrypoint: SKILL.md

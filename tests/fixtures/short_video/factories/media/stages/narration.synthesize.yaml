@@ -1,0 +1,21 @@
+id: narration.synthesize
+version: 1.0.0
+name: Synthesize narration
+objective: Turn the script into the voice track.
+
+input_artifacts:
+  - video-script
+
+output_artifacts:
+  - base-track
+
+execution:
+  mode: deterministic
+  executor: logic
+
+skills:
+  - voice.synthesis
+
+acceptance:
+  track-has-voice: The track holds speech for the whole script.
+  track-timed: The manifest gives the duration and the timing of every line.

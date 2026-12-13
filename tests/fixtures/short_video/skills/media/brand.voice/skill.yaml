@@ -1,0 +1,7 @@
+id: brand.voice
+version: 1.0.0
+name: Brand voice
+description: Keep a script in the voice of the brand.
+implementation:
+  type: instructional
+  entrypoint: SKILL.md

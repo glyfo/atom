@@ -1,0 +1,16 @@
+id: short-video-production
+version: 1.0.0
+name: Short video production
+description: Design and review the storyboard over the base track, then render the short video.
+
+input_artifacts:
+  - base-track
+
+output_artifacts:
+  - short-video
+
+stages:
+  - storyboard.design
+  - storyboard.preview
+  - storyboard.review
+  - video.render

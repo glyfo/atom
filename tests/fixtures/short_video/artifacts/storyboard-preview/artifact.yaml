@@ -1,0 +1,8 @@
+id: storyboard-preview
+version: 1.0.0
+name: Storyboard preview
+description: The storyboard with a still of each scene, in one package for a person to review.
+format: directory
+contract:
+  required_fields:
+    - storyboard.json

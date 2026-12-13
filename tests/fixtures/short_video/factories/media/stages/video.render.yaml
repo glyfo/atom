@@ -1,0 +1,22 @@
+id: video.render
+version: 1.0.0
+name: Render video
+objective: Render the approved storyboard over the base track.
+
+input_artifacts:
+  - approved-storyboard
+  - base-track
+
+output_artifacts:
+  - short-video
+
+execution:
+  mode: deterministic
+  executor: logic
+
+skills:
+  - video.rendering
+
+acceptance:
+  video-has-audio: The video carries the base track.
+  video-matches-storyboard: The duration of the video is the duration of the storyboard.

@@ -1,0 +1,14 @@
+id: faceless-intake
+version: 1.0.0
+name: Faceless intake
+description: Write a script from the brief and synthesize the voice track it is spoken in.
+
+input_artifacts:
+  - video-brief
+
+output_artifacts:
+  - base-track
+
+stages:
+  - script.write
+  - narration.synthesize

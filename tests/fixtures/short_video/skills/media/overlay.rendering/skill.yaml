@@ -1,0 +1,7 @@
+id: overlay.rendering
+version: 1.0.0
+name: Overlay rendering
+description: Draw the overlays of a storyboard over stills of the video.
+implementation:
+  type: executable
+  entrypoint: run.py

@@ -1,0 +1,10 @@
+id: video-brief
+version: 1.0.0
+name: Video brief
+description: The brief of a short video: topic, audience, goal and tone.
+format: json
+contract:
+  required_fields:
+    - topic
+    - audience
+    - goal

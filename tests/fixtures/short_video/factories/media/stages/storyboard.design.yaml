@@ -1,0 +1,22 @@
+id: storyboard.design
+version: 1.0.0
+name: Design storyboard
+objective: Design the scenes, their pacing and their overlays over the base track.
+
+input_artifacts:
+  - base-track
+
+output_artifacts:
+  - storyboard
+
+execution:
+  mode: adaptive
+  executor: agent
+
+skills:
+  - scene.pacing
+  - overlay.pieces
+
+acceptance:
+  scenes-cover-the-track: The scenes cover the base track without gaps or overlaps.
+  overlays-are-legible: Every overlay stays inside its scene and is short enough to read.

@@ -1,0 +1,9 @@
+id: video-script
+version: 1.0.0
+name: Video script
+description: The written script of a faceless short video.
+format: json
+contract:
+  required_fields:
+    - hook
+    - lines

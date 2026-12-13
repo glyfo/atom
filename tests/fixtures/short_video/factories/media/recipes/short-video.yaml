@@ -1,0 +1,16 @@
+id: short-video
+name: Short video
+description: Make a short video from a brief with no one on camera, or from a recording of a person talking.
+
+lines:
+  - short-video-production
+
+slots:
+  source:
+    faceless:
+      - faceless-intake
+    talking-head:
+      - talking-head-intake
+
+default:
+  source: faceless

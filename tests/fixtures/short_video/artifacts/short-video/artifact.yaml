@@ -1,0 +1,7 @@
+id: short-video
+version: 1.0.0
+name: Short video
+description: The finished short video.
+format: video/mp4
+contract:
+  kind: video/mp4

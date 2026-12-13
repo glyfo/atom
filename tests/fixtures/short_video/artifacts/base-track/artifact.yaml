@@ -1,0 +1,8 @@
+id: base-track
+version: 1.0.0
+name: Base track
+description: The voice track a short video is built on, with its timing, whether it was synthesized or cut from a recording.
+format: directory
+contract:
+  required_fields:
+    - manifest.json

@@ -1,0 +1,8 @@
+id: transcript
+version: 1.0.0
+name: Transcript
+description: The timed transcript of a recording.
+format: json
+contract:
+  required_fields:
+    - segments

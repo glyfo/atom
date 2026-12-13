@@ -1,0 +1,7 @@
+id: hook.writing
+version: 1.0.0
+name: Hook writing
+description: Write the opening line that keeps a viewer watching.
+implementation:
+  type: instructional
+  entrypoint: SKILL.md

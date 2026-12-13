@@ -1,0 +1,7 @@
+id: source-recording
+version: 1.0.0
+name: Source recording
+description: A recording of a person talking to the camera.
+format: video/mp4
+contract:
+  kind: video/mp4

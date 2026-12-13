@@ -1,0 +1,7 @@
+id: scene.pacing
+version: 1.0.0
+name: Scene pacing
+description: Time scenes so each one lasts as long as its idea needs.
+implementation:
+  type: instructional
+  entrypoint: SKILL.md
