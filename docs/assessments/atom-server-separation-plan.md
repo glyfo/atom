@@ -26,7 +26,7 @@ Status: plan. Nothing in this document is built. It follows [media-factory-plan.
 
 Separate the server into its own repository, `atom-server`, in four stages that each stand alone. Each stage can be stopped without leaving a half state.
 
-Why: the server has another runtime (Windows, GPU, model files), another audience (whoever runs the node), another release cadence, a security boundary (it holds tokens and model paths) and no code in common with the client except one module that can be dropped. The client then treats the server as one provider of capabilities among others, as in [the strategy analysis](#): the Cloudflare or any other provider sits beside it behind the same port.
+Why: the server has another runtime (Windows, GPU, model files), another audience (whoever runs the node), another release cadence, a security boundary (it holds tokens and model paths) and no code in common with the client except one module that can be dropped. The client then treats the server as one provider of capabilities among others, so that Cloudflare or any other provider can sit beside it behind the same port.
 
 Why not at once: the contract is not written and nothing tests it. Splitting first would freeze the guesses.
 
