@@ -10,12 +10,12 @@ import subprocess
 from tempfile import TemporaryDirectory
 import unittest
 
-from factory_adapters.media import delivery
-from factory_adapters.media.atom_skill import AtomSkillError
+from atom_skill import AtomSkillError
 from factory_core.artifacts import contract_problems
 from factory_core.definitions import load_definitions
 from media_scene import compose
 from newsletter_storyboard import validate_storyboard
+from tests.skills import skill
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFINITIONS = ROOT / "definitions"
@@ -63,43 +63,43 @@ class DeliverySkillsTests(unittest.TestCase):
         self.workspace.mkdir()
 
     def test_validation_checks_the_format_against_the_profile(self) -> None:
-        result = delivery.video_validation(request(self.workspace, {"video": self.video, "resolved-media-profile": self.profile}), self.workspace)
+        result = skill("video.validation").handle(request(self.workspace, {"video": self.video, "resolved-media-profile": self.profile}), self.workspace)
         self.assertTrue(all(item["passed"] for item in result["verdicts"].values()), result)
         self.profile.write_text(json.dumps({"format_rules": {"canvas": {"width": 720, "height": 1280}}}), encoding="utf-8")
-        failed = delivery.video_validation(request(self.workspace, {"video": self.video, "resolved-media-profile": self.profile}), self.workspace)
+        failed = skill("video.validation").handle(request(self.workspace, {"video": self.video, "resolved-media-profile": self.profile}), self.workspace)
         self.assertFalse(failed["verdicts"]["format-matches-profile"]["passed"])
 
     def test_a_review_that_needs_a_person_does_not_pass_the_source_check(self) -> None:
         board = storyboard()
         board["scenes"][0]["narration"] = "In 2099, the claim changed."
         compose(board, "hook-story-cta", self.root / "changed", source_text=SOURCE, style_id="data-newsroom")
-        result = delivery.quality_evaluation(request(self.workspace, {"video": self.video, "approved-timeline": self.root / "changed", "resolved-media-profile": self.profile}), self.workspace)
+        result = skill("video.evaluation").handle(request(self.workspace, {"video": self.video, "approved-timeline": self.root / "changed", "resolved-media-profile": self.profile}), self.workspace)
         self.assertFalse(result["verdicts"]["source-backed-visuals"]["passed"])
 
     def test_a_profile_without_a_canvas_does_not_pass_the_format(self) -> None:
         self.profile.write_text("{}", encoding="utf-8")
-        result = delivery.video_validation(request(self.workspace, {"video": self.video, "resolved-media-profile": self.profile}), self.workspace)
+        result = skill("video.validation").handle(request(self.workspace, {"video": self.video, "resolved-media-profile": self.profile}), self.workspace)
         self.assertFalse(result["verdicts"]["format-matches-profile"]["passed"])
 
     def test_the_thumbnail_is_a_png(self) -> None:
-        result = delivery.thumbnail_capture(request(self.workspace, {"video": self.video}), self.workspace)
+        result = skill("thumbnail.capture").handle(request(self.workspace, {"video": self.video}), self.workspace)
         self.assertTrue(result["verdicts"]["still-exists"]["passed"])
         self.assertEqual(b"\x89PNG", (self.workspace / "thumbnail.png").read_bytes()[:4])
 
     def test_captions_are_checked_against_the_subtitles_the_stage_produced(self) -> None:
         good = self.root / "good.srt"
         good.write_text("1\n00:00:00,000 --> 00:00:01,000\nHello\n", encoding="utf-8")
-        result = delivery.captions_verification(request(self.workspace, {"video": self.video}, {"subtitles": good}), self.workspace)
+        result = skill("captions.verification").handle(request(self.workspace, {"video": self.video}, {"subtitles": good}), self.workspace)
         self.assertTrue(result["verdicts"]["captions-timed"]["passed"])
         late = self.root / "late.srt"
         late.write_text("1\n00:10:00,000 --> 00:10:01,000\nHello\n", encoding="utf-8")
         with self.assertRaises(AtomSkillError):
-            delivery.captions_verification(request(self.workspace, {"video": self.video}, {"subtitles": late}), self.workspace)
+            skill("captions.verification").handle(request(self.workspace, {"video": self.video}, {"subtitles": late}), self.workspace)
         with self.assertRaises(AtomSkillError):
-            delivery.captions_verification(request(self.workspace, {"video": self.video}), self.workspace)
+            skill("captions.verification").handle(request(self.workspace, {"video": self.video}), self.workspace)
 
     def review(self) -> Path:
-        result = delivery.quality_evaluation(request(self.workspace, {"video": self.video, "approved-timeline": self.timeline, "resolved-media-profile": self.profile}), self.workspace)
+        result = skill("video.evaluation").handle(request(self.workspace, {"video": self.video, "approved-timeline": self.timeline, "resolved-media-profile": self.profile}), self.workspace)
         self.assertEqual({"quality-policy-evaluated", "source-backed-visuals"}, set(result["verdicts"]))
         return self.workspace / result["outputs"]["review-report"]
 
@@ -121,7 +121,7 @@ class DeliverySkillsTests(unittest.TestCase):
         inputs = {"approved-video": self.video, "subtitles": subtitles, "review-report": review, **reports}
         package_workspace = self.root / "package-work"
         package_workspace.mkdir()
-        result = delivery.delivery_packaging(request(package_workspace, inputs), package_workspace)
+        result = skill("delivery.packaging").handle(request(package_workspace, inputs), package_workspace)
         package = package_workspace / result["outputs"]["video-package"]
         self.assertTrue(result["verdicts"]["package-complete"]["passed"], result)
         self.assertEqual([], contract_problems(load_definitions(DEFINITIONS, "media", "video-delivery").artifacts["video-package"], package))
@@ -129,7 +129,7 @@ class DeliverySkillsTests(unittest.TestCase):
         other = self.root / "other.mp4"
         make_video(other, 3)
         with self.assertRaises(AtomSkillError):
-            delivery.delivery_packaging(request(package_workspace, {**inputs, "approved-video": other}), package_workspace)
+            skill("delivery.packaging").handle(request(package_workspace, {**inputs, "approved-video": other}), package_workspace)
 
 
 if __name__ == "__main__":

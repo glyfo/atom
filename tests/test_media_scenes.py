@@ -7,11 +7,13 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from factory_adapters.media import scenes
 from factory_core.artifacts import contract_problems
 from factory_core.definitions import load_definitions
 
 from tests.media_support import DEFINITIONS, Pipeline, request
+from tests.skills import skill
+from atom_media import render as rendering
+from atom_media.project import bring_project
 
 
 class SceneAssemblyTests(unittest.TestCase):
@@ -19,7 +21,7 @@ class SceneAssemblyTests(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls._directory = TemporaryDirectory()
         cls.pipeline = Pipeline(Path(cls._directory.name)).up_to_assets()
-        cls.built = cls.pipeline.run(scenes.scene_composition, "components", {name: cls.pipeline.files[name] for name in ("approved-asset-set", "scene-plan", "video-blueprint", "resolved-media-profile")})
+        cls.built = cls.pipeline.run(skill("scene.composition").handle, "components", {name: cls.pipeline.files[name] for name in ("approved-asset-set", "scene-plan", "video-blueprint", "resolved-media-profile")})
 
     @classmethod
     def tearDownClass(cls) -> None:
@@ -34,7 +36,7 @@ class SceneAssemblyTests(unittest.TestCase):
     def test_a_still_of_every_scene_is_made_from_a_local_render(self) -> None:
         work = self.pipeline.root / "previews"
         work.mkdir()
-        result = scenes.video_composition(request(work, {"resolved-media-profile": self.pipeline.files["resolved-media-profile"]}, {"scene-components": self.pipeline.files["scene-components"]}), work)
+        result = skill("scene.previewing").handle(request(work, {"resolved-media-profile": self.pipeline.files["resolved-media-profile"]}, {"scene-components": self.pipeline.files["scene-components"]}), work)
         self.assertTrue(result["verdicts"]["every-scene-built"]["passed"], result)
         folder = work / "previews"
         self.assertEqual([], contract_problems(load_definitions(DEFINITIONS, "media", "scene-assembly").artifacts["scene-previews"], folder))
@@ -53,7 +55,6 @@ class PremiumWithImagesTests(unittest.TestCase):
         import copy
         from PIL import Image
 
-        from factory_adapters.media import assets, editorial
         from tests.media_support import profile_inputs, resolved_profile, sample_blueprint, sample_brief, sample_treatment
 
         def fake_image(prompt: str, path: Path, width: int, height: int, steps: int) -> dict:
@@ -66,9 +67,8 @@ class PremiumWithImagesTests(unittest.TestCase):
             profile_dir = root / "premium-profile"
             work = root / "profile-work"
             work.mkdir()
-            from factory_adapters.media import profiles
 
-            profiles.profile_resolution(request(work, profile_inputs(profile_dir, quality="premium")), work)
+            skill("profile.resolution").handle(request(work, profile_inputs(profile_dir, quality="premium")), work)
             pipeline.files["resolved-media-profile"] = work / "resolved-media-profile.json"
             blueprint = copy.deepcopy(sample_blueprint())
             for scene, layout in zip(blueprint["scenes"], ("split-editorial", "evidence-card", "split-editorial")):
@@ -76,11 +76,11 @@ class PremiumWithImagesTests(unittest.TestCase):
             pipeline.store("content-brief", sample_brief())
             pipeline.store("video-blueprint", blueprint)
             pipeline.store("approved-treatment", sample_treatment())
-            pipeline.run(editorial.scene_planning, "plan", {name: pipeline.files[name] for name in ("content-brief", "resolved-media-profile", "video-blueprint", "approved-treatment")})
+            pipeline.run(skill("scene.planning").handle, "plan", {name: pipeline.files[name] for name in ("content-brief", "resolved-media-profile", "video-blueprint", "approved-treatment")})
             pipeline.files["approved-storyboard"] = pipeline.files["storyboard"]
-            pipeline.run(assets.produce_assets, "assets", {name: pipeline.files[name] for name in ("approved-storyboard", "scene-plan", "resolved-media-profile")}, generate=fake_image)
+            pipeline.run(skill("image.generation").handle, "assets", {name: pipeline.files[name] for name in ("approved-storyboard", "scene-plan", "resolved-media-profile")}, generate=fake_image)
             pipeline.files["approved-asset-set"] = pipeline.files["asset-set"]
-            result = pipeline.run(scenes.scene_composition, "components", {name: pipeline.files[name] for name in ("approved-asset-set", "scene-plan", "video-blueprint", "resolved-media-profile")})
+            result = pipeline.run(skill("scene.composition").handle, "components", {name: pipeline.files[name] for name in ("approved-asset-set", "scene-plan", "video-blueprint", "resolved-media-profile")})
             self.assertTrue(all(item["passed"] for item in result["verdicts"].values()), result)
 
 
@@ -91,13 +91,13 @@ class RenderRoutingTests(unittest.TestCase):
 
         with TemporaryDirectory() as directory:
             project = Path(directory)
-            self.assertFalse(scenes.needs_gpu(project))
+            self.assertFalse(rendering.needs_gpu(project))
             (project / "scene-plan.json").write_text(json.dumps({"scenes": [{"render_requirements": {"webgl": False}}]}), encoding="utf-8")
-            self.assertFalse(scenes.needs_gpu(project))
+            self.assertFalse(rendering.needs_gpu(project))
             (project / "scene-plan.json").write_text(json.dumps({"scenes": [{"render_requirements": {"webgl": False}}, {"render_requirements": {"webgl": True}}]}), encoding="utf-8")
-            self.assertTrue(scenes.needs_gpu(project))
-            with mock.patch("atom_client.remote_hyperframes_render") as remote, mock.patch("media_hyperframes.build_hyperframes_project", return_value=project), mock.patch.object(scenes, "render") as local:
-                scenes.render_project(project, project / "out.mp4", "draft")
+            self.assertTrue(rendering.needs_gpu(project))
+            with mock.patch("atom_client.remote_hyperframes_render") as remote, mock.patch("media_hyperframes.build_hyperframes_project", return_value=project), mock.patch.object(rendering, "render") as local:
+                rendering.render_project(project, project / "out.mp4", "draft")
             remote.assert_called_once()
             self.assertEqual(("remote.gpu",), remote.call_args.args[2:3])
             self.assertEqual("draft", remote.call_args.kwargs["quality"])
@@ -113,7 +113,7 @@ class StaleBuildTests(unittest.TestCase):
             (project / "hyperframes-project" / "assets").mkdir(parents=True)
             (project / "hyperframes-project" / "assets" / "old.png").write_bytes(b"x")
             seen = []
-            with mock.patch.object(scenes, "render", side_effect=lambda *args, **kwargs: seen.append((project / "hyperframes-project").exists())):
-                scenes.render_project(project, project / "out.mp4", "draft")
+            with mock.patch.object(rendering, "render", side_effect=lambda *args, **kwargs: seen.append((project / "hyperframes-project").exists())):
+                rendering.render_project(project, project / "out.mp4", "draft")
         self.assertEqual([False], seen)
 

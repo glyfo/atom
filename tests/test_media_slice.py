@@ -41,7 +41,7 @@ class MediaSliceTests(unittest.TestCase):
         self.records = RecordStore(self.root / "records")
         self.artifacts = FileArtifactStore(self.root / "store")
         self.gate = FileHumanGate(self.root / "gates")
-        logic = CommandSkillExecutor(commands_from_definitions(self.snapshot), self.artifacts, timeout_seconds=300)
+        logic = CommandSkillExecutor(commands_from_definitions(self.snapshot), self.artifacts, timeout_seconds=300, environment={"PYTHONPATH": str(ROOT)})
         self.coordinator = Coordinator(self.snapshot, self.records, self.artifacts, Executors(logic=logic, human=self.gate), FakeClock(), self.root / "work")
         self.inputs = self.make_inputs()
 

@@ -8,13 +8,14 @@ import shutil
 from tempfile import TemporaryDirectory
 import unittest
 
-from factory_adapters.media import profiles, sound
-from factory_adapters.media.atom_skill import AtomSkillError
+from atom_skill import AtomSkillError
 from factory_core.artifacts import contract_problems
 from factory_core.definitions import load_definitions
 from voice_runtime import status as voice_status
 
 from tests.media_support import DEFINITIONS, BRAND, profile_inputs, request, resolved_profile, tone, video
+from tests.skills import skill
+from atom_media.tools import duration_of
 
 HOME = Path.home() / "Library" / "Application Support" / "Atom"
 NEEDS_FFMPEG = unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "ffmpeg is needed")
@@ -41,11 +42,11 @@ class ProfileTests(unittest.TestCase):
             work.mkdir()
             (root / "brand-fonts.json").write_text(json.dumps({**BRAND, "typography": {"fonts": {"sans": {"family": "X", "file": "x.ttf"}}}}), encoding="utf-8")
             with self.assertRaises(AtomSkillError):
-                profiles.profile_resolution(request(work, {**inputs, "brand-profile": root / "brand-fonts.json"}), work)
+                skill("profile.resolution").handle(request(work, {**inputs, "brand-profile": root / "brand-fonts.json"}), work)
             broken = root / "format.json"
             broken.write_text(json.dumps({"id": "linkedin-vertical", "version": "1", "canvas": {"width": 720, "height": 1280, "fps": 30}}), encoding="utf-8")
             with self.assertRaises(AtomSkillError):
-                profiles.profile_resolution(request(work, {**inputs, "format-profile": broken}), work)
+                skill("profile.resolution").handle(request(work, {**inputs, "format-profile": broken}), work)
 
 
 @NEEDS_FFMPEG
@@ -69,43 +70,43 @@ class SoundTests(unittest.TestCase):
 
     def silent(self) -> Path:
         work = self.work("silence")
-        sound.silence_generation(request(work, {"scene-plan": self.plan, "resolved-media-profile": self.profile}), work)
+        skill("silence.generation").handle(request(work, {"scene-plan": self.plan, "resolved-media-profile": self.profile}), work)
         return work / "soundtrack.wav"
 
     def test_a_narration_that_is_too_quiet_is_not_accepted(self) -> None:
         work = self.work("quiet-voice")
         faint = tone(self.root / "faint.wav", 4, 220, 0.02)
         inputs = {"operator-narration": faint, "scene-plan": self.plan, "resolved-media-profile": self.profile}
-        prepared = sound.narration_preparation(request(work, inputs, outputs=("voice-audio",)), work)
-        result = sound.narration_evaluation(request(work, inputs, {"voice-audio": work / prepared["outputs"]["voice-audio"]}, outputs=("voice-audio",)), work)  # type: ignore[arg-type]
+        prepared = skill("narration.preparation").handle(request(work, inputs, outputs=("voice-audio",)), work)
+        result = skill("narration.evaluation").handle(request(work, inputs, {"voice-audio": work / prepared["outputs"]["voice-audio"]}, outputs=("voice-audio",)), work)  # type: ignore[arg-type]
         self.assertFalse(result["verdicts"]["audio-within-limits"]["passed"])
 
     def test_silence_is_as_long_as_the_plan(self) -> None:
         work = self.work("silence")
-        result = sound.silence_generation(request(work, {"scene-plan": self.plan, "resolved-media-profile": self.profile}), work)
+        result = skill("silence.generation").handle(request(work, {"scene-plan": self.plan, "resolved-media-profile": self.profile}), work)
         self.assertTrue(result["verdicts"]["length-matches-plan"]["passed"], result)
 
     def test_music_is_trimmed_to_the_plan_and_kept_under_the_narration(self) -> None:
         work = self.work("music")
         music = tone(self.root / "music.wav", 2, 330, 0.9)
-        result = sound.music_preparation(request(work, {"music-audio": music, "scene-plan": self.plan, "resolved-media-profile": self.profile}, outputs=("soundtrack",)), work)
+        result = skill("music.preparation").handle(request(work, {"music-audio": music, "scene-plan": self.plan, "resolved-media-profile": self.profile}, outputs=("soundtrack",)), work)
         self.assertTrue(all(item["passed"] for item in result["verdicts"].values()), result)
-        self.assertAlmostEqual(6, sound.duration_of(work / "soundtrack.wav"), delta=0.2)
+        self.assertAlmostEqual(6, duration_of(work / "soundtrack.wav"), delta=0.2)
 
     def test_a_narration_that_a_person_recorded_is_taken_when_it_fits_the_plan_and_the_limits(self) -> None:
         recording = tone(self.root / "voice-in.wav", 4, 220, 0.8)
         work = self.work("accept")
         inputs = {"operator-narration": recording, "scene-plan": self.plan, "resolved-media-profile": self.profile}
-        prepared = sound.narration_preparation(request(work, inputs, outputs=("voice-audio",)), work)
-        result = sound.narration_evaluation(request(work, inputs, {"voice-audio": work / prepared["outputs"]["voice-audio"]}, outputs=("voice-audio",)), work)  # type: ignore[arg-type]
+        prepared = skill("narration.preparation").handle(request(work, inputs, outputs=("voice-audio",)), work)
+        result = skill("narration.evaluation").handle(request(work, inputs, {"voice-audio": work / prepared["outputs"]["voice-audio"]}, outputs=("voice-audio",)), work)  # type: ignore[arg-type]
         self.assertTrue(all(item["passed"] for item in result["verdicts"].values()), result)
 
     def test_a_narration_longer_than_the_plan_is_not_accepted(self) -> None:
         long = tone(self.root / "long.wav", 9, 220, 0.8)
         work = self.work("long")
         inputs = {"operator-narration": long, "scene-plan": self.plan, "resolved-media-profile": self.profile}
-        prepared = sound.narration_preparation(request(work, inputs, outputs=("voice-audio",)), work)
-        result = sound.narration_evaluation(request(work, inputs, {"voice-audio": work / prepared["outputs"]["voice-audio"]}, outputs=("voice-audio",)), work)  # type: ignore[arg-type]
+        prepared = skill("narration.preparation").handle(request(work, inputs, outputs=("voice-audio",)), work)
+        result = skill("narration.evaluation").handle(request(work, inputs, {"voice-audio": work / prepared["outputs"]["voice-audio"]}, outputs=("voice-audio",)), work)  # type: ignore[arg-type]
         self.assertFalse(result["verdicts"]["narration-fits-plan"]["passed"])
 
     def test_the_mix_has_the_picture_and_the_sound_and_its_report_says_whether_the_levels_hold(self) -> None:
@@ -114,8 +115,8 @@ class SoundTests(unittest.TestCase):
         voice = tone(self.root / "narration.wav", 5, 220, 0.8)
         silence = self.silent()
         inputs = {"rendered-video": picture, "voice-audio": voice, "soundtrack": silence, "resolved-media-profile": self.profile}
-        mixed = sound.audio_mixing(request(work, inputs, outputs=("video", "audio-report")), work)
-        report = sound.mix_evaluation(request(work, inputs, {"video": work / mixed["outputs"]["video"]}, outputs=("video", "audio-report")), work)  # type: ignore[arg-type]
+        mixed = skill("audio.mixing").handle(request(work, inputs, outputs=("video", "audio-report")), work)
+        report = skill("mix.evaluation").handle(request(work, inputs, {"video": work / mixed["outputs"]["video"]}, outputs=("video", "audio-report")), work)  # type: ignore[arg-type]
         self.assertEqual({"audio-within-limits", "no-unplanned-silence"}, set(report["verdicts"]))
         self.assertEqual([], contract_problems(artifact("master-render", "audio-report"), work / "audio-report.json"))
 
@@ -125,8 +126,8 @@ class SoundTests(unittest.TestCase):
         silent = self.silent()
         voice = tone(self.root / "tail-voice.wav", 3, 220, 0.8)
         inputs = {"rendered-video": picture, "voice-audio": voice, "soundtrack": silent, "resolved-media-profile": self.profile}
-        mixed = sound.audio_mixing(request(work, inputs, outputs=("video", "audio-report")), work)
-        report = sound.mix_evaluation(request(work, inputs, {"video": work / mixed["outputs"]["video"]}, outputs=("video", "audio-report")), work)  # type: ignore[arg-type]
+        mixed = skill("audio.mixing").handle(request(work, inputs, outputs=("video", "audio-report")), work)
+        report = skill("mix.evaluation").handle(request(work, inputs, {"video": work / mixed["outputs"]["video"]}, outputs=("video", "audio-report")), work)  # type: ignore[arg-type]
         self.assertTrue(report["verdicts"]["no-unplanned-silence"]["passed"], report)
 
     def test_a_mix_with_a_long_silence_is_not_accepted(self) -> None:
@@ -135,8 +136,8 @@ class SoundTests(unittest.TestCase):
         silent = self.silent()
         voice = tone(self.root / "short-voice.wav", 1, 220, 0.8)
         inputs = {"rendered-video": picture, "voice-audio": voice, "soundtrack": silent, "resolved-media-profile": self.profile}
-        mixed = sound.audio_mixing(request(work, inputs, outputs=("video", "audio-report")), work)
-        report = sound.mix_evaluation(request(work, inputs, {"video": work / mixed["outputs"]["video"]}, outputs=("video", "audio-report")), work)  # type: ignore[arg-type]
+        mixed = skill("audio.mixing").handle(request(work, inputs, outputs=("video", "audio-report")), work)
+        report = skill("mix.evaluation").handle(request(work, inputs, {"video": work / mixed["outputs"]["video"]}, outputs=("video", "audio-report")), work)  # type: ignore[arg-type]
         self.assertFalse(report["verdicts"]["no-unplanned-silence"]["passed"])
 
 
@@ -150,7 +151,7 @@ class VoiceTests(unittest.TestCase):
             work.mkdir()
             narrative = root / "narrative.json"
             narrative.write_text(json.dumps({"opening": "Small shops try to say everything.", "beats": ["One idea is easier to follow."], "closing": "Pick one."}), encoding="utf-8")
-            result = sound.voice_synthesis(request(work, {"narrative": narrative, "approved-treatment": narrative, "resolved-media-profile": profile}), work)
+            result = skill("voice.synthesis").handle(request(work, {"narrative": narrative, "approved-treatment": narrative, "resolved-media-profile": profile}), work)
             self.assertTrue(result["verdicts"]["narration-matches-narrative"]["passed"], result)
 
 

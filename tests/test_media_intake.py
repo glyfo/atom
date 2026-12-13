@@ -7,12 +7,12 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from factory_adapters.media import intake
-from factory_adapters.media.atom_skill import AtomSkillError
+from atom_skill import AtomSkillError
 from factory_core.artifacts import contract_problems
 from factory_core.definitions import load_definitions
 
 from tests.media_support import DEFINITIONS, request
+from tests.skills import skill
 
 SOURCE = "A six-month test in a Chilean vineyard used soil sensors. The pilot report recorded 18% less water use and no reduction in grape yield."
 DRAFT = {
@@ -32,7 +32,7 @@ class BriefVerificationTests(unittest.TestCase):
         (root / "draft.json").write_text(json.dumps(draft), encoding="utf-8")
         work = root / "w"
         work.mkdir()
-        return intake.brief_verification(request(work, {"newsletter": root / "newsletter.md", "content-brief-draft": root / "draft.json"}), work), work
+        return skill("brief.verification").handle(request(work, {"newsletter": root / "newsletter.md", "content-brief-draft": root / "draft.json"}), work), work
 
     def test_a_draft_whose_every_excerpt_quotes_the_newsletter_becomes_the_content_brief(self) -> None:
         result, work = self.verify(DRAFT)

@@ -6,11 +6,11 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from factory_adapters.media import render, sound
 from factory_core.artifacts import contract_problems
 from factory_core.definitions import load_definitions
 
 from tests.media_support import DEFINITIONS, Pipeline, request, up_to_timeline
+from tests.skills import skill
 
 
 class MasterRenderTests(unittest.TestCase):
@@ -27,18 +27,18 @@ class MasterRenderTests(unittest.TestCase):
         files, snapshot = self.pipeline.files, load_definitions(DEFINITIONS, "media", "master-render")
         work = self.pipeline.work("render")
         inputs = {name: files[name] for name in ("approved-timeline", "voice-audio", "resolved-media-profile")}
-        rendered = render.video_rendering(request(work, inputs), work)
+        rendered = skill("video.rendering").handle(request(work, inputs), work)
         self.assertTrue(all(item["passed"] for item in rendered["verdicts"].values()), rendered)
         video = work / rendered["outputs"]["rendered-video"]
-        checked = render.motion_evaluation(request(work, inputs, {"rendered-video": video}), work)
+        checked = skill("motion.evaluation").handle(request(work, inputs, {"rendered-video": video}), work)
         self.assertTrue(checked["verdicts"]["motion-consistent"]["passed"], checked)
         self.assertEqual([], contract_problems(snapshot.artifacts["motion-report"], work / checked["outputs"]["motion-report"]))
         silence = self.pipeline.work("silence")
-        sound.silence_generation(request(silence, {"scene-plan": files["scene-plan"], "resolved-media-profile": files["resolved-media-profile"]}), silence)
+        skill("silence.generation").handle(request(silence, {"scene-plan": files["scene-plan"], "resolved-media-profile": files["resolved-media-profile"]}), silence)
         mixing = self.pipeline.work("mix")
         mix_inputs = {"rendered-video": video, "voice-audio": files["voice-audio"], "soundtrack": silence / "soundtrack.wav", "resolved-media-profile": files["resolved-media-profile"]}
-        mixed = sound.audio_mixing(request(mixing, mix_inputs, outputs=("video", "audio-report")), mixing)
-        report = sound.mix_evaluation(request(mixing, mix_inputs, {"video": mixing / mixed["outputs"]["video"]}, outputs=("video", "audio-report")), mixing)
+        mixed = skill("audio.mixing").handle(request(mixing, mix_inputs, outputs=("video", "audio-report")), mixing)
+        report = skill("mix.evaluation").handle(request(mixing, mix_inputs, {"video": mixing / mixed["outputs"]["video"]}, outputs=("video", "audio-report")), mixing)
         self.assertTrue(all(item["passed"] for item in report["verdicts"].values()), report)
 
 

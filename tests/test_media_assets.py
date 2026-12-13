@@ -10,12 +10,13 @@ import unittest
 
 from PIL import Image
 
-from factory_adapters.media import assets, editorial
-from factory_adapters.media.atom_skill import AtomSkillError
+from atom_skill import AtomSkillError
 from factory_core.artifacts import contract_problems
 from factory_core.definitions import load_definitions
 
 from tests.media_support import DEFINITIONS, request, resolved_profile, sample_blueprint, sample_brief, sample_treatment
+from tests.skills import skill
+from atom_media import images
 
 
 def fake_image(prompt: str, path: Path, width: int, height: int, steps: int) -> dict:
@@ -37,7 +38,7 @@ class AssetTests(unittest.TestCase):
         for name, value in (("brief", sample_brief()), ("blueprint", blueprint), ("treatment", sample_treatment())):
             files[name] = self.root / f"{name}.json"
             files[name].write_text(json.dumps(value), encoding="utf-8")
-        result = editorial.scene_planning(request(work, {"content-brief": files["brief"], "resolved-media-profile": self.profile, "video-blueprint": files["blueprint"], "approved-treatment": files["treatment"]}), work)
+        result = skill("scene.planning").handle(request(work, {"content-brief": files["brief"], "resolved-media-profile": self.profile, "video-blueprint": files["blueprint"], "approved-treatment": files["treatment"]}), work)
         return work / result["outputs"]["storyboard"], work / result["outputs"]["scene-plan"]
 
     def produce(self, blueprint: dict, generate=None) -> tuple[dict, Path]:  # type: ignore[no-untyped-def]
@@ -45,7 +46,7 @@ class AssetTests(unittest.TestCase):
         work = self.root / "assets"
         work.mkdir(exist_ok=True)
         inputs = {"approved-storyboard": storyboard, "scene-plan": plan, "resolved-media-profile": self.profile}
-        return assets.produce_assets(request(work, inputs), work, generate), work
+        return skill("image.generation").handle(request(work, inputs), work, generate), work
 
     def with_image(self) -> dict:
         blueprint = copy.deepcopy(sample_blueprint())
@@ -74,7 +75,7 @@ class AssetTests(unittest.TestCase):
     def test_without_a_server_a_storyboard_that_needs_an_image_is_refused_and_says_so(self) -> None:
         from unittest import mock
 
-        with mock.patch.object(assets, "server_generator", side_effect=AtomSkillError("no Atom Server is configured")):
+        with mock.patch.object(images, "server_generator", side_effect=AtomSkillError("no Atom Server is configured")):
             with self.assertRaises(AtomSkillError) as caught:
                 self.produce(self.with_image())
         self.assertIn("Atom Server", str(caught.exception))
@@ -92,7 +93,7 @@ class DeadlineTests(unittest.TestCase):
                 threading.Event().wait(5)  # the first answer never comes
             return {"ok": True}
 
-        self.assertEqual({"ok": True}, assets.with_deadline(call, 0.2, 3, "an image"))
+        self.assertEqual({"ok": True}, images.with_deadline(call, 0.2, 3, "an image"))
         self.assertEqual(2, len(calls))
 
     def test_a_call_that_keeps_failing_is_reported_with_its_last_error(self) -> None:
@@ -100,7 +101,7 @@ class DeadlineTests(unittest.TestCase):
             raise RuntimeError("the connection was reset")
 
         with self.assertRaises(AtomSkillError) as caught:
-            assets.with_deadline(call, 1, 2, "an image")
+            images.with_deadline(call, 1, 2, "an image")
         self.assertIn("2 attempts", str(caught.exception))
         self.assertIn("connection was reset", str(caught.exception))
 
@@ -108,7 +109,7 @@ class DeadlineTests(unittest.TestCase):
         import threading
 
         with self.assertRaises(AtomSkillError):
-            assets.with_deadline(lambda: threading.Event().wait(5) or {}, 0.1, 2, "an image")
+            images.with_deadline(lambda: threading.Event().wait(5) or {}, 0.1, 2, "an image")
 
 
 if __name__ == "__main__":

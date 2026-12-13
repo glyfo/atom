@@ -1,7 +1,7 @@
 import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[6]))
-from factory_adapters.media.atom_skill import AtomSkillError, input_path, serve
+from atom_skill import AtomSkillError, input_path, serve
 from media_package import MediaPackageError, package_video
 
 

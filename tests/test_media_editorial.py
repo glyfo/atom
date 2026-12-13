@@ -8,12 +8,12 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from factory_adapters.media import editorial
-from factory_adapters.media.atom_skill import AtomSkillError
+from atom_skill import AtomSkillError
 from factory_core.artifacts import contract_problems
 from factory_core.definitions import load_definitions
 
 from tests.media_support import DEFINITIONS, request, resolved_profile, sample_blueprint, sample_brief, sample_treatment
+from tests.skills import skill
 
 
 class ScenePlanningTests(unittest.TestCase):
@@ -35,7 +35,7 @@ class ScenePlanningTests(unittest.TestCase):
             "content-brief": self.write("brief.json", sample_brief()), "resolved-media-profile": self.profile,
             "video-blueprint": self.write("blueprint.json", blueprint or sample_blueprint()), "approved-treatment": self.write("treatment.json", treatment or sample_treatment()),
         }
-        return editorial.scene_planning(request(self.work, inputs), self.work)
+        return skill("scene.planning").handle(request(self.work, inputs), self.work)
 
     def test_a_sourced_blueprint_becomes_a_scene_plan_and_a_storyboard_that_meet_their_contracts(self) -> None:
         result = self.plan()

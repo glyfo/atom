@@ -5,8 +5,9 @@ from __future__ import annotations
 import json
 from pathlib import Path
 import subprocess
+from tests.skills import skill
+from atom_media.motion import MOTION_SKILLS
 
-from factory_adapters.media import profiles
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFINITIONS = ROOT / "definitions"
@@ -35,7 +36,7 @@ def profile_inputs(directory: Path, composition: str = "editorial", quality: str
 def resolved_profile(directory: Path) -> Path:
     work = directory / "profile-work"
     work.mkdir(parents=True, exist_ok=True)
-    profiles.profile_resolution(request(work, profile_inputs(directory / "profile-in")), work)
+    skill("profile.resolution").handle(request(work, profile_inputs(directory / "profile-in")), work)
     return work / "resolved-media-profile.json"
 
 
@@ -128,40 +129,37 @@ class Pipeline:
         return result
 
     def up_to_assets(self) -> "Pipeline":
-        from factory_adapters.media import assets, editorial
 
         self.files["resolved-media-profile"] = resolved_profile(self.root)
         self.store("content-brief", sample_brief())
         self.store("video-blueprint", sample_blueprint())
         self.store("approved-treatment", sample_treatment())
-        self.run(editorial.scene_planning, "plan", {name: self.files[name] for name in ("content-brief", "resolved-media-profile", "video-blueprint", "approved-treatment")})
+        self.run(skill("scene.planning").handle, "plan", {name: self.files[name] for name in ("content-brief", "resolved-media-profile", "video-blueprint", "approved-treatment")})
         self.files["approved-storyboard"] = self.files["storyboard"]
-        self.run(assets.produce_assets, "assets", {name: self.files[name] for name in ("approved-storyboard", "scene-plan", "resolved-media-profile")})
+        self.run(skill("image.generation").handle, "assets", {name: self.files[name] for name in ("approved-storyboard", "scene-plan", "resolved-media-profile")})
         self.files["approved-asset-set"] = self.files["asset-set"]
         return self
 
     def up_to_components(self) -> "Pipeline":
-        from factory_adapters.media import scenes
 
         self.up_to_assets()
-        self.run(scenes.scene_composition, "components", {name: self.files[name] for name in ("approved-asset-set", "scene-plan", "video-blueprint", "resolved-media-profile")})
+        self.run(skill("scene.composition").handle, "components", {name: self.files[name] for name in ("approved-asset-set", "scene-plan", "video-blueprint", "resolved-media-profile")})
         self.files["approved-scene-components"] = self.files["scene-components"]
         return self
 
 
 def up_to_timeline(pipeline: Pipeline) -> Pipeline:
     """The motion of every scene, designed and judged, and the timeline that a person would approve."""
-    from factory_adapters.media import motion
 
     pipeline.up_to_components()
     files = pipeline.files
     files["voice-audio"] = tone(pipeline.root / "voice.wav", 34.5, 220, 0.8)
-    pipeline.run(motion.timeline_composition, "timeline", {name: files[name] for name in ("approved-scene-components", "approved-asset-set", "voice-audio", "video-blueprint", "resolved-media-profile")})
+    pipeline.run(skill("timeline.composition").handle, "timeline", {name: files[name] for name in ("approved-scene-components", "approved-asset-set", "voice-audio", "video-blueprint", "resolved-media-profile")})
     work, produced = pipeline.work("motion"), {}
-    for name in motion.MOTION_SKILLS:
-        result = motion.motion_skill(name)(request(work, {"timeline-draft": files["timeline-draft"]}, produced, outputs=("motion-plan", "timeline", "sequence-preview")), work)
+    for name in MOTION_SKILLS:
+        result = skill(name).handle(request(work, {"timeline-draft": files["timeline-draft"]}, produced, outputs=("motion-plan", "timeline", "sequence-preview")), work)
         produced["timeline"] = work / result["outputs"]["timeline"]
-    result = motion.composition_evaluation(request(work, {}, produced, outputs=("motion-plan", "timeline", "sequence-preview")), work)
+    result = skill("composition.evaluation").handle(request(work, {}, produced, outputs=("motion-plan", "timeline", "sequence-preview")), work)
     for artifact, relative in result["outputs"].items():
         files[artifact] = work / relative
     files["approved-timeline"] = files["timeline"]

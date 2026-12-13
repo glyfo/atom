@@ -11,11 +11,13 @@ from pathlib import Path
 import sys
 from typing import Callable, Mapping
 
+from atom_media.errors import MediaError
+
 Handler = Callable[[Mapping[str, object], Path], Mapping[str, object]]
 
 
-class AtomSkillError(RuntimeError):
-    """A Skill failed: its message says why, for a person."""
+# A Skill fails with the error of the media libraries, so that one `except` covers both.
+AtomSkillError = MediaError
 
 
 def input_path(request: Mapping[str, object], artifact_type: str) -> Path:
@@ -43,6 +45,10 @@ def local(handler: Handler) -> Handler:
         return {**handler(request, workspace), "cost": dict(LOCAL_COST)}
 
     return run
+
+
+def verdict(passed: bool, reason: str) -> dict[str, object]:
+    return {"passed": bool(passed), "reason": reason}
 
 
 def serve(handler: Handler) -> int:

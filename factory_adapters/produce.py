@@ -48,6 +48,7 @@ def keep_awake():  # type: ignore[no-untyped-def]
     finally:
         if helper is not None:
             helper.terminate()
+            helper.wait(timeout=5)
 
 
 class Clock:
@@ -61,7 +62,8 @@ def login_identity() -> dict[str, str]:
 
 
 def real_executors(snapshot: Snapshot, artifacts: FileArtifactStore, gate: FileHumanGate) -> Executors:
-    logic = CommandSkillExecutor(commands_from_definitions(snapshot), artifacts, timeout_seconds=1800)
+    # A Skill is a program of its own folder. It finds `atom_skill` and `atom_media` through the one path that is set here.
+    logic = CommandSkillExecutor(commands_from_definitions(snapshot), artifacts, timeout_seconds=1800, environment={"PYTHONPATH": str(REPOSITORY)})
     return Executors(logic=logic, agent=HeadlessAgentExecutor(ClaudeCodeCli(), artifacts, environment=login_identity()), human=gate)
 
 

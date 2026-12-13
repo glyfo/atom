@@ -7,12 +7,12 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from factory_adapters.media import content
-from factory_adapters.media.atom_skill import AtomSkillError
+from atom_skill import AtomSkillError
 from factory_core.artifacts import contract_problems
 from factory_core.definitions import load_definitions
 
 from tests.media_support import DEFINITIONS, request, sample_brief, sample_treatment
+from tests.skills import skill
 
 ASKED = {"schema": "atom.deliverable-request/v1", "items": [{"id": "linkedin-post", "type": "social-post", "destination": "LinkedIn", "audience": "growers", "objective": "inform", "editorial_angle": "result", "call_to_action": "Read the report"}]}
 GOOD = {"id": "linkedin-post", "caption": "A six-month vineyard test used soil sensors to schedule irrigation. The pilot report recorded 18% less water use than the previous season.", "hashtags": ["irrigation"], "call_to_action": "Read the report", "source_refs": ["C1", "C2"]}
@@ -31,7 +31,7 @@ class ContentVerificationTests(unittest.TestCase):
         work.mkdir()
         inputs = {"content-brief": files["brief"], "approved-treatment": files["treatment"], "deliverable-request": files["request"], "content-deliverables-draft": files["draft"]}
         self.root = root
-        return content.content_verification(request(work, inputs), work), work
+        return skill("content.verification").handle(request(work, inputs), work), work
 
     def test_a_deliverable_that_follows_the_brief_is_rendered_as_a_file_with_a_manifest(self) -> None:
         result, work = self.verify([GOOD])

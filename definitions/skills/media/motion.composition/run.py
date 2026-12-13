@@ -1,7 +1,12 @@
-import sys
-from pathlib import Path
-sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
-from factory_adapters.media.atom_skill import local, serve
-from factory_adapters.media.motion import motion_skill
+"""Compose layers of motion on a timeline."""
 
-raise SystemExit(serve(local(motion_skill("motion.composition"))))
+from __future__ import annotations
+
+from atom_skill import local, serve
+from atom_skill.media import motion_technique
+
+handle = motion_technique("motion.composition")
+
+
+if __name__ == "__main__":
+    raise SystemExit(serve(local(handle)))
