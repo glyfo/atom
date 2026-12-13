@@ -1,0 +1,7 @@
+id: motion.choreography
+version: 1.0.0
+name: Motion choreography
+description: Order and pace the motion across scenes.
+implementation:
+  type: executable
+  entrypoint: run.py

@@ -1,0 +1,22 @@
+id: content.adapt
+version: 1.0.0
+name: Adapt content
+objective: Write the social, article and email versions of the story.
+
+input_artifacts:
+  - content-brief
+  - directorial-treatment
+
+output_artifacts:
+  - content-deliverables
+
+execution:
+  mode: adaptive
+
+skills:
+  - content.adaptation
+  - brand.composition
+
+acceptance:
+  source-grounded: Every statement follows the content brief.
+  brand-voice: The copy follows the voice of the brand.

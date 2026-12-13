@@ -1,0 +1,7 @@
+id: directorial-treatment
+version: 1.0.0
+name: Directorial treatment
+description: The directorial treatment of a video production.
+format: json
+contract:
+  kind: json

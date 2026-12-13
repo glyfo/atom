@@ -1,0 +1,7 @@
+id: image.generation
+version: 1.0.0
+name: Image generation
+description: Generate or prepare the images that the scenes need.
+implementation:
+  type: executable
+  entrypoint: run.py

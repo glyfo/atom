@@ -1,0 +1,23 @@
+id: video.review
+version: 1.0.0
+name: Review video
+objective: Review the final video against the quality policy.
+
+input_artifacts:
+  - video
+  - approved-timeline
+  - motion-report
+  - resolved-media-profile
+
+output_artifacts:
+  - review-report
+
+execution:
+  mode: guided
+
+skills:
+  - quality.evaluation
+
+acceptance:
+  quality-policy-evaluated: Every rule of the quality policy is evaluated.
+  source-backed-visuals: Every visual that states a fact is backed by the source.

@@ -1,0 +1,7 @@
+id: motion.composition
+version: 1.0.0
+name: Motion composition
+description: Compose layers of motion on a timeline.
+implementation:
+  type: executable
+  entrypoint: run.py

@@ -1,0 +1,7 @@
+id: scene.composition
+version: 1.0.0
+name: Scene composition
+description: Build the reusable components of each planned scene and a preview of each.
+implementation:
+  type: executable
+  entrypoint: run.py

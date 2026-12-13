@@ -1,0 +1,7 @@
+id: motion.synchronization
+version: 1.0.0
+name: Motion synchronization
+description: Align motion with narration and music.
+implementation:
+  type: executable
+  entrypoint: run.py

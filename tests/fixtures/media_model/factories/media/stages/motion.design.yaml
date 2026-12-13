@@ -1,0 +1,36 @@
+id: motion.design
+version: 1.0.0
+name: Design motion
+objective: Compose the motion of the timeline from the motion techniques.
+
+input_artifacts:
+  - timeline-draft
+  - approved-asset-set
+  - voice-audio
+  - resolved-media-profile
+
+output_artifacts:
+  - motion-plan
+  - timeline
+  - sequence-preview
+
+execution:
+  mode: adaptive
+
+skills:
+  - motion.scene
+  - motion.composition
+  - motion.typography
+  - motion.camera
+  - motion.transition
+  - motion.graphics
+  - motion.effects
+  - motion.synchronization
+  - motion.choreography
+  - quality.evaluation
+
+acceptance:
+  quality-policy-passes: The composition meets the quality policy of the profile: image coverage, layout variety, typography budget and source-backed visuals.
+  motion-plan-valid: The motion plan is valid and every layer is on the timeline.
+  motion-synchronized: The motion follows the narration.
+  preview-plays: The sequence preview plays end to end.

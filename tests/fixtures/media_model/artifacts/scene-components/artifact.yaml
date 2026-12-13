@@ -1,0 +1,7 @@
+id: scene-components
+version: 1.0.0
+name: Scene components
+description: The scene components of a video production.
+format: directory
+contract:
+  kind: directory

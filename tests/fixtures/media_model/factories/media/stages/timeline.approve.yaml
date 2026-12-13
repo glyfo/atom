@@ -1,0 +1,17 @@
+id: timeline.approve
+version: 1.0.0
+name: Approve timeline
+objective: Record a person's decision on the timeline.
+
+input_artifacts:
+  - timeline
+
+output_artifacts:
+  - approved-timeline
+
+execution:
+  mode: guided
+  executor: human
+
+acceptance:
+  decision-recorded: The decision and the role that made it are recorded.

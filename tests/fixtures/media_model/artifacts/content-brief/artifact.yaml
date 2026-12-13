@@ -1,0 +1,7 @@
+id: content-brief
+version: 1.0.0
+name: Content brief
+description: The content brief of a video production.
+format: json
+contract:
+  kind: json

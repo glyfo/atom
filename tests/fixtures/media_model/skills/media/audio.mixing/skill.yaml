@@ -1,0 +1,7 @@
+id: audio.mixing
+version: 1.0.0
+name: Audio mixing
+description: Mix narration and music into a video.
+implementation:
+  type: executable
+  entrypoint: run.py

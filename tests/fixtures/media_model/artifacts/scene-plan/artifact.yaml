@@ -1,0 +1,7 @@
+id: scene-plan
+version: 1.0.0
+name: Scene plan
+description: The scene plan of a video production.
+format: json
+contract:
+  kind: json

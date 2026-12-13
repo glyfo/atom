@@ -1,0 +1,7 @@
+id: brand.composition
+version: 1.0.0
+name: Brand composition
+description: Apply an approved brand profile to color, typography and tone.
+implementation:
+  type: instructional
+  entrypoint: SKILL.md

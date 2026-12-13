@@ -1,0 +1,7 @@
+id: scene-previews
+version: 1.0.0
+name: Scene previews
+description: The scene previews of a video production.
+format: directory
+contract:
+  kind: directory

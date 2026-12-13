@@ -145,6 +145,8 @@ def _check_graph(line: LineDefinition, stages: dict[str, StageDefinition], facto
                 problems.append(f"Stage '{stage_id}' input '{artifact}' has no provider")
             elif len(providers) > 1:
                 problems.append(f"Stage '{stage_id}' input '{artifact}' has more than one provider")
+    consumed = {artifact for stage_id in line.stages for artifact in stages[stage_id].inputs}
+    problems.extend(f"Line input '{artifact}' is not consumed by any Stage" for artifact in line.inputs if artifact not in consumed)
     for artifact in line.outputs:
         if artifact not in producers:
             problems.append(f"no Stage produces Line output '{artifact}'")
@@ -238,7 +240,9 @@ def _load_artifacts(root: Path, line: LineDefinition, stages: dict[str, StageDef
 
 
 def _stage_problems(stage: StageDefinition, skills: dict[str, SkillDefinition]) -> list[str]:
-    problems = []
+    problems = [f"Skill '{name}': its id is also the id of Stage '{stage.id}'" for name in stage.skills if name == stage.id]
+    if stage.mode == "deterministic" and stage.executor != "logic":
+        problems.append(f"Stage '{stage.id}': a deterministic Stage runs as logic")
     if stage.executor == "logic":
         problems.extend(f"Stage '{stage.id}': Skill '{name}' is instructions and cannot run as logic" for name in stage.skills if skills[name].kind == "instructional")
     if stage.executor == "human" and (len(stage.inputs) != 1 or len(stage.outputs) != 1):

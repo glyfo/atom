@@ -1,0 +1,7 @@
+id: audio-report
+version: 1.0.0
+name: Audio report
+description: The audio report of a video production.
+format: json
+contract:
+  kind: json

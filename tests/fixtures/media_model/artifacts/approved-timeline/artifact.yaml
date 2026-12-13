@@ -1,0 +1,7 @@
+id: approved-timeline
+version: 1.0.0
+name: Approved timeline
+description: The approved timeline of a video production.
+format: json
+contract:
+  kind: json

@@ -1,0 +1,7 @@
+id: format-profile
+version: 1.0.0
+name: Format profile
+description: The format profile of a video production.
+format: json
+contract:
+  kind: json

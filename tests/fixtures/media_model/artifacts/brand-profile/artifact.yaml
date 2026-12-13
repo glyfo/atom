@@ -1,0 +1,7 @@
+id: brand-profile
+version: 1.0.0
+name: Brand profile
+description: The brand profile of a video production.
+format: json
+contract:
+  kind: json

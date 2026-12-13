@@ -1,0 +1,7 @@
+id: caption-cues
+version: 1.0.0
+name: Caption cues
+description: The caption cues of a video production.
+format: json
+contract:
+  kind: json

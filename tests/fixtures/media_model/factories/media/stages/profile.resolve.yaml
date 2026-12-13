@@ -1,0 +1,22 @@
+id: profile.resolve
+version: 1.0.0
+name: Resolve profile
+objective: Resolve the brand, composition, format and quality profiles into one production profile.
+
+input_artifacts:
+  - brand-profile
+  - composition-profile
+  - format-profile
+  - quality-profile
+
+output_artifacts:
+  - resolved-media-profile
+
+execution:
+  mode: deterministic
+
+skills:
+  - profile.resolution
+
+acceptance:
+  profiles-compatible: The four profiles are compatible and every value the production needs is set.

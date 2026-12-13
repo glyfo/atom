@@ -1,0 +1,7 @@
+id: timeline
+version: 1.0.0
+name: Timeline
+description: The timeline of a video production.
+format: json
+contract:
+  kind: json

@@ -1,0 +1,7 @@
+id: motion-plan
+version: 1.0.0
+name: Motion plan
+description: The motion plan of a video production.
+format: json
+contract:
+  kind: json

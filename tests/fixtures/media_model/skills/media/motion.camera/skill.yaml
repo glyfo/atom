@@ -1,0 +1,7 @@
+id: motion.camera
+version: 1.0.0
+name: Motion camera
+description: Move a virtual camera.
+implementation:
+  type: executable
+  entrypoint: run.py

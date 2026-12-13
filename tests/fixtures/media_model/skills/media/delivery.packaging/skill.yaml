@@ -1,0 +1,7 @@
+id: delivery.packaging
+version: 1.0.0
+name: Delivery packaging
+description: Gather an approved video, its subtitles and its evidence into one delivery.
+implementation:
+  type: executable
+  entrypoint: run.py

@@ -1,0 +1,7 @@
+id: motion.scene
+version: 1.0.0
+name: Motion scene
+description: Plan the motion of one scene.
+implementation:
+  type: executable
+  entrypoint: run.py

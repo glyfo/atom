@@ -1,0 +1,7 @@
+id: scene.planning
+version: 1.0.0
+name: Scene planning
+description: Split a blueprint into scenes with their timing, sources and shots.
+implementation:
+  type: executable
+  entrypoint: run.py

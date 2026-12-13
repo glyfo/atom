@@ -1,0 +1,7 @@
+id: newsletter
+version: 1.0.0
+name: Newsletter
+description: The newsletter of a video production.
+format: text/markdown
+contract:
+  kind: text/markdown

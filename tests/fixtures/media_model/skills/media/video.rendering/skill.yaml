@@ -1,0 +1,7 @@
+id: video.rendering
+version: 1.0.0
+name: Video rendering
+description: Render a timeline to a master video.
+implementation:
+  type: executable
+  entrypoint: run.py

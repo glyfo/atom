@@ -1,0 +1,22 @@
+id: video-composition
+version: 1.0.0
+name: Video composition
+description: Compose the timeline and its motion and have the timeline approved.
+
+input_artifacts:
+  - approved-scene-components
+  - approved-asset-set
+  - voice-audio
+  - video-blueprint
+  - resolved-media-profile
+
+output_artifacts:
+  - approved-timeline
+  - motion-plan
+  - caption-cues
+  - sequence-preview
+
+stages:
+  - timeline.compose
+  - motion.design
+  - timeline.approve

@@ -1,0 +1,24 @@
+id: timeline.compose
+version: 1.0.0
+name: Compose timeline
+objective: Compose the first timeline from the approved scenes, assets and audio.
+
+input_artifacts:
+  - approved-scene-components
+  - approved-asset-set
+  - voice-audio
+  - video-blueprint
+  - resolved-media-profile
+
+output_artifacts:
+  - timeline-draft
+  - caption-cues
+
+execution:
+  mode: guided
+
+skills:
+  - video.composition
+
+acceptance:
+  timeline-matches-plan: The timeline follows the scene plan and its timing.

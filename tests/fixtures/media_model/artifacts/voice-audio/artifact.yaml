@@ -1,0 +1,7 @@
+id: voice-audio
+version: 1.0.0
+name: Voice audio
+description: The voice audio of a video production.
+format: audio/wav
+contract:
+  kind: audio/wav

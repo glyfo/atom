@@ -1,0 +1,7 @@
+id: video.composition
+version: 1.0.0
+name: Video composition
+description: Compose scenes, assets and audio into frame-accurate sequences.
+implementation:
+  type: executable
+  entrypoint: run.py

@@ -1,0 +1,7 @@
+id: approved-storyboard
+version: 1.0.0
+name: Approved storyboard
+description: The approved storyboard of a video production.
+format: json
+contract:
+  kind: json

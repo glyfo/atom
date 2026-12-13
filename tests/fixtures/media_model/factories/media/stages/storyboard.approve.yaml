@@ -1,0 +1,17 @@
+id: storyboard.approve
+version: 1.0.0
+name: Approve storyboard
+objective: Record a person's decision on the storyboard.
+
+input_artifacts:
+  - storyboard
+
+output_artifacts:
+  - approved-storyboard
+
+execution:
+  mode: guided
+  executor: human
+
+acceptance:
+  decision-recorded: The decision and the role that made it are recorded.

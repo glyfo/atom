@@ -1,0 +1,23 @@
+id: assets.produce
+version: 1.0.0
+name: Produce assets
+objective: Produce the images that the approved storyboard needs.
+
+input_artifacts:
+  - approved-storyboard
+  - scene-plan
+  - resolved-media-profile
+
+output_artifacts:
+  - asset-set
+
+execution:
+  mode: adaptive
+
+skills:
+  - image.generation
+  - brand.composition
+
+acceptance:
+  asset-completeness: Every scene has the assets that its plan lists.
+  provenance-recorded: Every asset records where it came from.

@@ -1,0 +1,7 @@
+id: audio.evaluation
+version: 1.0.0
+name: Audio evaluation
+description: Measure loudness, clipping and silence of an audio track.
+implementation:
+  type: executable
+  entrypoint: run.py

@@ -1,0 +1,18 @@
+id: scene-assembly
+version: 1.0.0
+name: Scene assembly
+description: Build the scenes from the approved assets and have them approved.
+
+input_artifacts:
+  - approved-asset-set
+  - scene-plan
+  - video-blueprint
+  - resolved-media-profile
+
+output_artifacts:
+  - approved-scene-components
+  - scene-previews
+
+stages:
+  - scenes.build
+  - scenes.approve

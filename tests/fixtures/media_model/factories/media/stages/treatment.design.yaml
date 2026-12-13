@@ -1,0 +1,25 @@
+id: treatment.design
+version: 1.0.0
+name: Design treatment
+objective: Design the narrative, the blueprint and the directorial treatment of the video.
+
+input_artifacts:
+  - content-brief
+  - resolved-media-profile
+
+output_artifacts:
+  - narrative
+  - video-blueprint
+  - directorial-treatment
+
+execution:
+  mode: adaptive
+
+skills:
+  - narrative.design
+  - visual.storytelling
+  - brand.composition
+
+acceptance:
+  treatment-follows-brief: The treatment uses only what the brief supports.
+  blueprint-fits-format: The blueprint fits the duration and the format of the profile.

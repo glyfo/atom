@@ -1,0 +1,7 @@
+id: approved-scene-components
+version: 1.0.0
+name: Approved scene components
+description: The approved scene components of a video production.
+format: directory
+contract:
+  kind: directory

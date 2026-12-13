@@ -1,0 +1,22 @@
+id: video.validate
+version: 1.0.0
+name: Validate video
+objective: Validate the final video technically.
+
+input_artifacts:
+  - video
+  - resolved-media-profile
+
+output_artifacts:
+  - validation-report
+
+execution:
+  mode: deterministic
+
+skills:
+  - video.validation
+
+acceptance:
+  decodes-completely: Every frame and every audio sample decodes.
+  has-audio: The video carries an audio track that decodes.
+  format-matches-profile: The video has the format of the profile.

@@ -1,0 +1,17 @@
+id: scenes.approve
+version: 1.0.0
+name: Approve scenes
+objective: Record a person's decision on the scene components.
+
+input_artifacts:
+  - scene-components
+
+output_artifacts:
+  - approved-scene-components
+
+execution:
+  mode: guided
+  executor: human
+
+acceptance:
+  decision-recorded: The decision and the role that made it are recorded.

@@ -1,0 +1,7 @@
+id: motion.evaluation
+version: 1.0.0
+name: Motion evaluation
+description: Inspect sampled frames and render evidence of a composed motion timeline.
+implementation:
+  type: executable
+  entrypoint: run.py

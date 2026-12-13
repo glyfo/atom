@@ -1,0 +1,7 @@
+id: motion.graphics
+version: 1.0.0
+name: Motion graphics
+description: Animate charts, counters and diagrams.
+implementation:
+  type: executable
+  entrypoint: run.py

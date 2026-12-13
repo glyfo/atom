@@ -1,0 +1,7 @@
+id: approved-asset-set
+version: 1.0.0
+name: Approved asset set
+description: The approved asset set of a video production.
+format: directory
+contract:
+  kind: directory

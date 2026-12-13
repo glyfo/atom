@@ -1,0 +1,7 @@
+id: content-deliverables
+version: 1.0.0
+name: Content deliverables
+description: The content deliverables of a video production.
+format: directory
+contract:
+  kind: directory

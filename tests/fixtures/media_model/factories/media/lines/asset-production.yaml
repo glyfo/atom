@@ -1,0 +1,16 @@
+id: asset-production
+version: 1.0.0
+name: Asset production
+description: Produce the images of an approved storyboard and have them approved.
+
+input_artifacts:
+  - approved-storyboard
+  - scene-plan
+  - resolved-media-profile
+
+output_artifacts:
+  - approved-asset-set
+
+stages:
+  - assets.produce
+  - assets.approve

@@ -1,0 +1,7 @@
+id: narrative
+version: 1.0.0
+name: Narrative
+description: The narrative of a video production.
+format: json
+contract:
+  kind: json

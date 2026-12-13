@@ -1,0 +1,40 @@
+id: media
+name: Media Factory
+version: 2.0.0
+purpose: Turn a story that a business has told into finished videos and the content around them, with a person's approval at each decision.
+outputs:
+  - resolved-media-profile
+  - approved-treatment
+  - approved-storyboard
+  - voice-audio
+  - scene-plan
+  - video-blueprint
+  - directorial-treatment
+  - content-brief
+  - content-deliverables
+  - approved-asset-set
+  - approved-scene-components
+  - scene-previews
+  - approved-timeline
+  - motion-plan
+  - caption-cues
+  - sequence-preview
+  - video
+  - rendered-video
+  - motion-report
+  - audio-report
+  - video-package
+  - subtitles
+  - thumbnail
+  - validation-report
+  - review-report
+  - approved-video
+lines:
+  - profile-resolution
+  - editorial-development
+  - content-adaptation
+  - asset-production
+  - scene-assembly
+  - video-composition
+  - master-render
+  - video-delivery

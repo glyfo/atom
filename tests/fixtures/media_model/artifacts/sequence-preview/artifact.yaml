@@ -1,0 +1,7 @@
+id: sequence-preview
+version: 1.0.0
+name: Sequence preview
+description: The sequence preview of a video production.
+format: video/mp4
+contract:
+  kind: video/mp4

@@ -1,0 +1,7 @@
+id: approved-treatment
+version: 1.0.0
+name: Approved treatment
+description: The approved treatment of a video production.
+format: json
+contract:
+  kind: json

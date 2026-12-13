@@ -1,0 +1,7 @@
+id: motion.typography
+version: 1.0.0
+name: Motion typography
+description: Animate text.
+implementation:
+  type: executable
+  entrypoint: run.py

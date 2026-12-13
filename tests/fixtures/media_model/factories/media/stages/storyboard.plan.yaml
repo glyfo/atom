@@ -1,0 +1,23 @@
+id: storyboard.plan
+version: 1.0.0
+name: Plan storyboard
+objective: Split the blueprint into scenes with timing, sources and shots.
+
+input_artifacts:
+  - video-blueprint
+  - approved-treatment
+  - resolved-media-profile
+
+output_artifacts:
+  - scene-plan
+  - storyboard
+
+execution:
+  mode: deterministic
+
+skills:
+  - scene.planning
+
+acceptance:
+  scenes-cover-blueprint: Every part of the blueprint is in a scene.
+  scene-timing-valid: The scenes add up to the planned duration.

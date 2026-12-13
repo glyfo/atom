@@ -1,0 +1,27 @@
+id: video.render
+version: 1.0.0
+name: Render video
+objective: Render the approved timeline to a master video.
+
+input_artifacts:
+  - approved-timeline
+  - motion-plan
+  - approved-asset-set
+  - voice-audio
+  - resolved-media-profile
+
+output_artifacts:
+  - rendered-video
+  - motion-report
+
+execution:
+  mode: deterministic
+
+skills:
+  - video.rendering
+  - motion.evaluation
+
+acceptance:
+  media-integrity: The master decodes completely.
+  delivery-format-valid: The master has the format of the profile.
+  motion-consistent: The sampled frames match the motion plan.

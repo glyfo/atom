@@ -1,0 +1,7 @@
+id: motion.effects
+version: 1.0.0
+name: Motion effects
+description: Apply visual effects.
+implementation:
+  type: executable
+  entrypoint: run.py

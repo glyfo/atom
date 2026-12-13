@@ -1,0 +1,7 @@
+id: content.adaptation
+version: 1.0.0
+name: Content adaptation
+description: Write social copy, articles and email editions from a shared editorial direction.
+implementation:
+  type: hybrid
+  entrypoint: run.py

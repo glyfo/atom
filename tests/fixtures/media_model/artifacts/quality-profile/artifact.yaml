@@ -1,0 +1,7 @@
+id: quality-profile
+version: 1.0.0
+name: Quality profile
+description: The quality profile of a video production.
+format: json
+contract:
+  kind: json

@@ -1,0 +1,21 @@
+id: narration.produce
+version: 1.0.0
+name: Produce narration
+objective: Generate the narration that matches the approved treatment.
+
+input_artifacts:
+  - narrative
+  - approved-treatment
+  - resolved-media-profile
+
+output_artifacts:
+  - voice-audio
+
+execution:
+  mode: guided
+
+skills:
+  - voice.synthesis
+
+acceptance:
+  narration-matches-narrative: The narration says what the narrative says, in the planned time.

@@ -1,0 +1,24 @@
+id: audio.mix
+version: 1.0.0
+name: Mix audio
+objective: Mix the narration and the music into the master video.
+
+input_artifacts:
+  - rendered-video
+  - voice-audio
+  - resolved-media-profile
+
+output_artifacts:
+  - video
+  - audio-report
+
+execution:
+  mode: deterministic
+
+skills:
+  - audio.mixing
+  - audio.evaluation
+
+acceptance:
+  audio-within-limits: Loudness and peaks are within the limits of the profile.
+  no-unplanned-silence: No silence the plan did not ask for.

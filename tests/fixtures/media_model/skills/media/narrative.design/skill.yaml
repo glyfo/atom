@@ -1,0 +1,7 @@
+id: narrative.design
+version: 1.0.0
+name: Narrative design
+description: Shape a story arc and a directorial treatment from a content brief.
+implementation:
+  type: instructional
+  entrypoint: SKILL.md

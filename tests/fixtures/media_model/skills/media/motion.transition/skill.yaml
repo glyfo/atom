@@ -1,0 +1,7 @@
+id: motion.transition
+version: 1.0.0
+name: Motion transition
+description: Join scenes with transitions.
+implementation:
+  type: executable
+  entrypoint: run.py

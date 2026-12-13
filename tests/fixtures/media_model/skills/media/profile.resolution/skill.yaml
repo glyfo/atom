@@ -1,0 +1,7 @@
+id: profile.resolution
+version: 1.0.0
+name: Profile resolution
+description: Merge the brand, composition, format and quality profiles into the one profile a production uses.
+implementation:
+  type: executable
+  entrypoint: run.py

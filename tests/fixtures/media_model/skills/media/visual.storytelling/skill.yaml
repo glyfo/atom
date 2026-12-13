@@ -1,0 +1,7 @@
+id: visual.storytelling
+version: 1.0.0
+name: Visual storytelling
+description: Choose the visual language, pacing and imagery that carry a narrative.
+implementation:
+  type: instructional
+  entrypoint: SKILL.md

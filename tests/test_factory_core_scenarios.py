@@ -418,6 +418,36 @@ class PlanningAndDefinitions(unittest.TestCase):
                 load_definitions(copy, "toy", "brief-to-package")
             self.assertTrue(any("which its Factory does not declare" in problem for problem in raised.exception.problems), raised.exception.problems)
 
+    def test_a_line_input_that_no_stage_consumes_a_skill_named_like_a_stage_and_a_deterministic_stage_that_is_not_logic_are_refused(self) -> None:
+        def problems_after(edit) -> str:  # type: ignore[no-untyped-def]
+            with TemporaryDirectory() as temporary:
+                copy = Path(temporary) / "d"
+                shutil.copytree(FIXTURE, copy)
+                edit(copy)
+                with self.assertRaises(DefinitionError) as raised:
+                    load_definitions(copy, "toy", "brief-to-package")
+                return " | ".join(raised.exception.problems)
+
+        def extra_input(copy: Path) -> None:
+            line = copy / "factories/toy/lines/brief-to-package.yaml"
+            line.write_text(line.read_text(encoding="utf-8").replace("input_artifacts:\n  - brief\n", "input_artifacts:\n  - brief\n  - spare\n", 1), encoding="utf-8")
+            (copy / "artifacts/spare").mkdir()
+            (copy / "artifacts/spare/artifact.yaml").write_text("id: spare\nversion: 1.0.0\nname: Spare\ndescription: x\nformat: json\ncontract:\n  kind: json\n", encoding="utf-8")
+
+        def collide(copy: Path) -> None:
+            stage = copy / "factories/toy/stages/outline.make.yaml"
+            stage.write_text(stage.read_text(encoding="utf-8").replace("  - outline.structure\n", "  - outline.make\n", 1), encoding="utf-8")
+            (copy / "skills/toy/outline.make").mkdir(parents=True)
+            (copy / "skills/toy/outline.make/skill.yaml").write_text("id: outline.make\nversion: 1.0.0\nname: Make\ndescription: x\nimplementation:\n  type: executable\n  entrypoint: run.py\n", encoding="utf-8")
+
+        def wrong_executor(copy: Path) -> None:
+            stage = copy / "factories/toy/stages/outline.make.yaml"
+            stage.write_text(stage.read_text(encoding="utf-8").replace("  mode: deterministic\n", "  mode: deterministic\n  executor: agent\n", 1), encoding="utf-8")
+
+        self.assertIn("is not consumed by any Stage", problems_after(extra_input))
+        self.assertIn("is also the id of Stage", problems_after(collide))
+        self.assertIn("a deterministic Stage runs as logic", problems_after(wrong_executor))
+
     def test_a_human_gate_needs_one_input_and_one_output(self) -> None:
         with TemporaryDirectory() as temporary:
             copy = Path(temporary) / "d"

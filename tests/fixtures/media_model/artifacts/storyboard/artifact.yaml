@@ -1,0 +1,7 @@
+id: storyboard
+version: 1.0.0
+name: Storyboard
+description: The storyboard of a video production.
+format: json
+contract:
+  kind: json

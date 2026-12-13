@@ -1,0 +1,7 @@
+id: voice.synthesis
+version: 1.0.0
+name: Voice synthesis
+description: Generate or record narration that matches an approved narrative.
+implementation:
+  type: executable
+  entrypoint: run.py

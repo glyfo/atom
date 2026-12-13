@@ -1,0 +1,7 @@
+id: rendered-video
+version: 1.0.0
+name: Rendered video
+description: The rendered video of a video production.
+format: video/mp4
+contract:
+  kind: video/mp4

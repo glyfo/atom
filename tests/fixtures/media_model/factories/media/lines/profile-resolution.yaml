@@ -1,0 +1,16 @@
+id: profile-resolution
+version: 1.0.0
+name: Profile resolution
+description: Resolve the profiles of a production into the one profile that every Line of the production uses.
+
+input_artifacts:
+  - brand-profile
+  - composition-profile
+  - format-profile
+  - quality-profile
+
+output_artifacts:
+  - resolved-media-profile
+
+stages:
+  - profile.resolve

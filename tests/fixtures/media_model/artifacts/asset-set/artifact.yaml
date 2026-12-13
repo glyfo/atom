@@ -1,0 +1,7 @@
+id: asset-set
+version: 1.0.0
+name: Asset set
+description: The asset set of a video production.
+format: directory
+contract:
+  kind: directory
