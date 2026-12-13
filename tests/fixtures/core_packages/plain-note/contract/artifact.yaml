@@ -1,0 +1,7 @@
+id: plain-note
+version: 1.0.0
+description: A short narrative note with a summary.
+format: text/markdown
+contract:
+  required_sections:
+    - Summary

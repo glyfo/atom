@@ -12,7 +12,8 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 CORE = ROOT / "factory_core"
-DOMAIN_WORDS = re.compile(r"\b(media|newsletter|brand|video|hyperframes|linkedin|storyboard|scene|atom)\b", re.I)
+# A content type such as video/mp4 names a format that a package can hold, and is not a domain.
+DOMAIN_WORDS = re.compile(r"\b(media|newsletter|brand|video(?!/)|hyperframes|linkedin|storyboard|scene|atom)\b", re.I)
 
 
 def core_sources() -> list[Path]:

@@ -1,0 +1,7 @@
+id: product-brief
+version: 1.0.0
+description: A narrative brief with structured facts beside it.
+format: text/markdown
+contract:
+  required_sections:
+    - Summary

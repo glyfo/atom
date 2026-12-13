@@ -1,0 +1,12 @@
+{
+  "items": [
+    {
+      "name": "widget",
+      "quantity": 12
+    },
+    {
+      "name": "gadget",
+      "quantity": 0
+    }
+  ]
+}

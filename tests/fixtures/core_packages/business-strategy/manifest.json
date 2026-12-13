@@ -1,0 +1,32 @@
+{
+  "package_version": "1.0",
+  "artifact": {
+    "id": "business-strategy",
+    "version": "2.0.0"
+  },
+  "contract": "contract/artifact.yaml",
+  "entrypoint": "content/business-strategy.json",
+  "files": [
+    {
+      "path": "content/business-strategy.json",
+      "media_type": "application/json",
+      "sha256": "bf2fabb02f34c42130c42b7cdcee3f5e56213166b1dcfe1fe1f80513c098267f",
+      "size": 361
+    },
+    {
+      "path": "contract/artifact.yaml",
+      "media_type": "application/yaml",
+      "sha256": "1e1e68dae738670cb92b8b4a30e5becbce44d8faea38360cc2e5db0ec0f773ac",
+      "size": 414
+    }
+  ],
+  "instance": {
+    "id": "business-strategy-001",
+    "produced_by": {
+      "factory_version": "0.1.0",
+      "line": "company-definition",
+      "stage": "company.confirm",
+      "run": "run-example-001"
+    }
+  }
+}

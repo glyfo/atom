@@ -1,0 +1,36 @@
+{
+  "package_version": "1.0",
+  "artifact": {
+    "id": "product-brief",
+    "version": "1.0.0"
+  },
+  "contract": "contract/artifact.yaml",
+  "entrypoint": "content/product-brief.md",
+  "files": [
+    {
+      "path": "content/facts.json",
+      "media_type": "application/json",
+      "sha256": "3a84ffd495dc5c508a546a5fbfc8163f74d09d66f97cdb09b5d998e797e6cefe",
+      "size": 71
+    },
+    {
+      "path": "content/product-brief.md",
+      "media_type": "text/markdown",
+      "sha256": "31eeffa39e7fbced1d316d3cff73f508c3755a8dd818aee426d6f15076078170",
+      "size": 117
+    },
+    {
+      "path": "contract/artifact.yaml",
+      "media_type": "application/yaml",
+      "sha256": "9804d5656e322d3fd21e5f78619f35dcbb6207eb1b3337bd5c5d143f4e6a7a2f",
+      "size": 164
+    }
+  ],
+  "instance": {
+    "id": "product-brief-001",
+    "produced_by": {
+      "kind": "imported",
+      "source": "an external document system"
+    }
+  }
+}

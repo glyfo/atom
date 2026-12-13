@@ -1,0 +1,12 @@
+{
+  "audience": "example audience",
+  "need": "a need the audience has",
+  "differentiators": [
+    "what differs"
+  ],
+  "proof_needs": [
+    "the proof each differentiator needs"
+  ],
+  "approved_by": "business owner",
+  "version": "1"
+}

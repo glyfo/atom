@@ -1,0 +1,41 @@
+{
+  "package_version": "1.0",
+  "artifact": {
+    "id": "design-system",
+    "version": "1.0.0"
+  },
+  "contract": "contract/artifact.yaml",
+  "entrypoint": "content/design-tokens.json",
+  "files": [
+    {
+      "path": "content/README.md",
+      "media_type": "text/markdown",
+      "sha256": "c3804fb98a27e8590c41585b11d5224d0f50e86767ce64f68ccaa78322d5db74",
+      "size": 94
+    },
+    {
+      "path": "content/design-tokens.json",
+      "media_type": "application/json",
+      "sha256": "5bfd97a84a27ec0e4b95a3283c019f88ae6df9fde80359787e4b25d661492cb7",
+      "size": 120
+    },
+    {
+      "path": "content/mark.svg",
+      "media_type": "image/svg+xml",
+      "sha256": "021c0de639fd47e7355d0aeec5723c1991c9d04266bfe238703d611b258fe613",
+      "size": 115
+    },
+    {
+      "path": "content/swatch.png",
+      "media_type": "image/png",
+      "sha256": "3b7d62738b363c3bf0f01cfc016702418208db2a0c709a07e926c7ea6b20089b",
+      "size": 69
+    },
+    {
+      "path": "contract/artifact.yaml",
+      "media_type": "application/yaml",
+      "sha256": "74787903b0d4d6dd3ac1113bbf7d8914a959a6ae22e57d10be14588e3d09609d",
+      "size": 198
+    }
+  ]
+}

@@ -1,0 +1,13 @@
+id: business-strategy
+version: 2.0.0
+description: The ends and the means of a company: its identity, its objectives, the diagnosis of its situation, the guiding policy it chose and the coherent actions that follow, with the constraints it accepts.
+format: json
+contract:
+  required_fields:
+    - company
+    - objectives
+    - diagnosis
+    - guiding_policy
+    - coherent_actions
+    - constraints
+    - maturity

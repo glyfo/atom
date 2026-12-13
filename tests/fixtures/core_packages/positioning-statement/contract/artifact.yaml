@@ -1,0 +1,12 @@
+id: positioning-statement
+version: 1.0.0
+description: Approved market position that guides every published asset.
+format: json
+contract:
+  required_fields:
+    - audience
+    - need
+    - differentiators
+    - proof_needs
+    - approved_by
+    - version

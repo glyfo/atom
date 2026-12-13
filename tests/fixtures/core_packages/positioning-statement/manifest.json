@@ -1,0 +1,32 @@
+{
+  "package_version": "1.0",
+  "artifact": {
+    "id": "positioning-statement",
+    "version": "1.0.0"
+  },
+  "contract": "contract/artifact.yaml",
+  "entrypoint": "content/positioning-statement.json",
+  "files": [
+    {
+      "path": "content/positioning-statement.json",
+      "media_type": "application/json",
+      "sha256": "4f801f661dac2b31c1632eedc7b4315b1601c6c014059aa51a1288e432b7fe32",
+      "size": 240
+    },
+    {
+      "path": "contract/artifact.yaml",
+      "media_type": "application/yaml",
+      "sha256": "057f328b977f6c475f993fd0a5959758bc6f5b60c37ce8de1404a07ccff7e7f6",
+      "size": 254
+    }
+  ],
+  "instance": {
+    "id": "positioning-statement-001",
+    "produced_by": {
+      "factory_version": "0.3.0",
+      "line": "positioning-definition",
+      "stage": "positioning.approve",
+      "run": "run-example-001"
+    }
+  }
+}

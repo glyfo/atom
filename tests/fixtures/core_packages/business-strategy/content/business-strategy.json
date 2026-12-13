@@ -1,0 +1,16 @@
+{
+  "company": "Example Company",
+  "objectives": [
+    "Serve one customer segment well"
+  ],
+  "diagnosis": "One sentence about the situation.",
+  "guiding_policy": "One sentence about the chosen approach.",
+  "coherent_actions": [
+    "Action one",
+    "Action two"
+  ],
+  "constraints": [
+    "A constraint the company accepts"
+  ],
+  "maturity": "early"
+}

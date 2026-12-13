@@ -1,0 +1,8 @@
+id: design-system
+version: 1.0.0
+description: The tokens and reference assets that make a visual identity usable.
+format: application/json
+contract:
+  required_fields:
+    - colors
+    - typography

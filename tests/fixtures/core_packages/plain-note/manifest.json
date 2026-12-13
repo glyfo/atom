@@ -1,0 +1,30 @@
+{
+  "package_version": "1.0",
+  "artifact": {
+    "id": "plain-note",
+    "version": "1.0.0"
+  },
+  "contract": "contract/artifact.yaml",
+  "entrypoint": "content/plain-note.md",
+  "files": [
+    {
+      "path": "content/plain-note.md",
+      "media_type": "text/markdown",
+      "sha256": "f14f9463c530b364e8446bf685fec11df28694b67bbbf12c2a7a4f4b6565ad2a",
+      "size": 85
+    },
+    {
+      "path": "contract/artifact.yaml",
+      "media_type": "application/yaml",
+      "sha256": "bb981cabfc933ffe508a376d5f2d03673986713603f9952fcfcfb2c7dd2f6a11",
+      "size": 149
+    }
+  ],
+  "instance": {
+    "id": "plain-note-001",
+    "produced_by": {
+      "kind": "direct",
+      "producer": "a person"
+    }
+  }
+}

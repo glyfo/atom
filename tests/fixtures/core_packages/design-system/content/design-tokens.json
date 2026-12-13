@@ -1,0 +1,9 @@
+{
+  "colors": {
+    "primary": "#204060",
+    "surface": "#ffffff"
+  },
+  "typography": {
+    "body": "system-ui"
+  }
+}

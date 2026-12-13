@@ -1,0 +1,36 @@
+{
+  "package_version": "1.0",
+  "artifact": {
+    "id": "inventory-list",
+    "version": "1.0.0"
+  },
+  "contract": "contract/artifact.yaml",
+  "entrypoint": "content/inventory-list.json",
+  "files": [
+    {
+      "path": "content/inventory-list.json",
+      "media_type": "application/json",
+      "sha256": "7bc642e44bcd70a4f7a333686c2136520eb4020b3c72e4f8ee354d30ff3b7282",
+      "size": 135
+    },
+    {
+      "path": "contract/artifact.yaml",
+      "media_type": "application/yaml",
+      "sha256": "c9683f37c62e152c4943aea8f5046e9175f8b828b9e1d41a92ce4ec685648a71",
+      "size": 151
+    },
+    {
+      "path": "contract/schema.json",
+      "media_type": "application/json",
+      "sha256": "b35049d817efca1f44f7e89d31e2f74d74e4ebf7d522d4e1614b4a7039e5a9f7",
+      "size": 555
+    }
+  ],
+  "instance": {
+    "id": "inventory-list-001",
+    "produced_by": {
+      "kind": "direct",
+      "producer": "deterministic software"
+    }
+  }
+}

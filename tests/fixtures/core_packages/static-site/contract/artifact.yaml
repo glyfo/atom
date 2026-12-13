@@ -1,0 +1,7 @@
+id: static-site
+version: 1.0.0
+description: A small website that opens without a build step.
+format: text/html
+contract:
+  required_sections:
+    - Summary
