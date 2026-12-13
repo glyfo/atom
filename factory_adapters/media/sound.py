@@ -68,7 +68,10 @@ def _wav(source: Path, target: Path, *filters: str) -> None:
 def voice_synthesis(request: Mapping[str, object], workspace: Path) -> dict[str, object]:
     narrative = input_path(request, "narrative")
     language = str(_json(narrative).get("language", "en"))
-    invoke("voice-generate", "--narrative", str(narrative), "--output", str(workspace / "voice.wav"), "--language", language, cwd=workspace)
+    # The scenes were timed for the pace of the brand voice (145 words a minute unless the profile says another), so the voice speaks at that pace.
+    voice = _json(input_path(request, "resolved-media-profile")).get("voice")
+    pace = int(voice.get("pace_wpm", 145)) if isinstance(voice, dict) else 145
+    invoke("voice-generate", "--narrative", str(narrative), "--output", str(workspace / "voice.wav"), "--language", language, "--rate", str(pace), cwd=workspace)
     seconds, target = duration_of(workspace / "voice.wav"), target_seconds(request)
     return {"outputs": {"voice-audio": "voice.wav"}, "verdicts": {"narration-matches-narrative": _verdict(0 < seconds <= target + limits(request)["plan_tolerance_seconds"], f"{seconds:.1f} s for a target of {target:.0f} s")}}
 
