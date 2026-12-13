@@ -149,6 +149,17 @@ class Coordinator:
             if outcome == "failed":
                 return self._revision(run, status="failed", ended_at=iso(self.clock.now_unix_nano()))
 
+    def gate_input(self, run_id: str, stage_id: str) -> ArtifactRef:
+        """The instance that a person is asked to decide on at a human Stage of a running Run."""
+        stage = self.snapshot.stages[stage_id]
+        if stage.executor != "human":
+            raise RunStateError(f"Stage '{stage_id}' is not a decision of a person")
+        run = self.records.latest_run(run_id)
+        ref = self._current_input(run_id, run, stage.inputs[0], self._done_stages(run_id))
+        if ref is None:
+            raise RunStateError(f"Stage '{stage_id}' has nothing to decide on yet")
+        return ref
+
     def rerun_stage(self, run_id: str, stage_id: str, reason: str) -> None:
         """Ask for a Stage to run again. It adds a pending revision, and the Stages that depend on it run again only if their input changes."""
         run = self.records.latest_run(run_id)

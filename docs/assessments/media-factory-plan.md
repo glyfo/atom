@@ -31,11 +31,15 @@ This is a condition for the Line split, and not an optimization. Nine Artifacts 
 
 Exit: the delivery slice again, with the storage at most 1.2 times the input and the overhead of the core at most 10 percent of the time of the Skills, and a second Run on the same input adding no copy. If this fails, stop and rethink the split.
 
-### Phase 1: a production that runs the Lines in order
+### Phase 1: a production that runs the Lines in order (built in `factory_core`, not yet on the command line)
 
 A small piece of Operations, `atom factory produce media`, that reads a recipe, chooses the options from what the operator brings, runs the Lines in the order of their Artifacts, passes the accepted instances from one Run to the next, waits for a person at a gate and resumes. It holds no state of its own: it reads the records. The recipe is resolved and checked by `factory_core/recipe.py`, which exists and is tested.
 
 Exit: the flow test of the model, with real stores and records, runs the eight combinations of the recipe and each can be stopped at any gate and resumed. `atom factory produce media --music song.wav` chooses the music option, and a file that fits two options is refused.
+
+What is built is `factory_core/production.py`, with 13 tests. A production starts from the inputs that the operator brings, chooses the options from them, checks that nothing is missing and that nothing is left over, and records that beginning once. `advance` starts a Run for each Line that has everything it receives, hands over the instances by reference, and stops at the decisions of a person or at a failure. It can be called again in another process and continues from the records, and calling it while it waits changes nothing. `decisions_wanted` says which instance a person is asked to decide on. The Runs have the name of the production and of the Line, and nothing is copied from one to the next. A second production on the same inputs adds no content.
+
+What it does not do yet: the command line `atom factory produce`, which is the work of phase 5; the Lines of a production run one after the other and not at the same time; a Line hands over its results when it is done, and not as soon as each Stage is accepted; there is one trace for each Run and none for the production.
 
 ### Phase 2: the contracts
 
