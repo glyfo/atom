@@ -179,14 +179,37 @@ def upstream_stage_ids(stage_id: str, stages: dict[str, dict[str, object]]) -> s
     return upstream
 
 
+# Factories that are written in the Core format. They are validated by the runtime core with the rules of Core, and the
+# checks below, which are written for the older format, skip them.
+CORE_FORMAT_FACTORIES = ("brand",)
+
+
+def core_format_problems(root: Path) -> list[str]:
+    """Validate every Line of the Factories written in the Core format with the loader of the runtime core."""
+    lines = [(factory, path) for factory in CORE_FORMAT_FACTORIES for path in sorted((root / "factories" / factory / "lines").glob("*.yaml"))]
+    if not lines:
+        return []
+    sys.path.insert(0, str(ROOT))
+    from factory_core.definitions import DefinitionError, load_definitions
+
+    problems: list[str] = []
+    for factory, path in lines:
+        try:
+            load_definitions(root, factory, path.stem)
+        except DefinitionError as error:
+            problems.extend(f"Factory '{factory}', Line '{path.stem}': {problem}" for problem in error.problems)
+    return problems
+
+
 def validate(root: Path = ROOT) -> list[str]:
     """Return repository invariant violations for *root*."""
     errors: list[str] = []
     artifacts = load_yaml_files(root, "artifacts/**/artifact.yaml", errors)
     skills = load_yaml_files(root, "skills/**/skill.yaml", errors)
-    factories = load_yaml_files(root, "factories/**/factory.yaml", errors)
-    lines = load_yaml_files(root, "factories/**/lines/*.yaml", errors)
-    stages = load_yaml_files(root, "factories/**/stages/*.yaml", errors)
+    migrated = tuple(root / "factories" / name for name in CORE_FORMAT_FACTORIES)
+    factories = [item for item in load_yaml_files(root, "factories/**/factory.yaml", errors) if item[0].parent not in migrated]
+    lines = [item for item in load_yaml_files(root, "factories/**/lines/*.yaml", errors) if item[0].parent.parent not in migrated]
+    stages = [item for item in load_yaml_files(root, "factories/**/stages/*.yaml", errors) if item[0].parent.parent not in migrated]
     for definitions, schema in ((artifacts, "artifact"), (skills, "skill"), (factories, "factory"), (lines, "line"), (stages, "stage")):
         validate_shapes(root, definitions, schema, errors)
 
@@ -258,6 +281,7 @@ def validate(root: Path = ROOT) -> list[str]:
         entrypoint = implementation.get("entrypoint")
         if isinstance(entrypoint, str) and not entrypoint.startswith("atom skill ") and not (path.parent / entrypoint).is_file():
             errors.append(f"{relative(path, root)}: missing implementation entrypoint '{entrypoint}'")
+    errors.extend(core_format_problems(root))
     return errors
 
 

@@ -7,8 +7,10 @@ past its time limit is stopped and its output is discarded.
 from __future__ import annotations
 
 import json
+import sys
 from typing import Mapping, Sequence
 
+from ..definitions import Snapshot
 from ..ports import ArtifactStore, SkillRequest, SkillResult
 from .process import DEFAULT_MAX_OUTPUT_BYTES, DEFAULT_TIMEOUT_SECONDS, run_process
 from .results import ExecutorOutputError, parse_json_text, parse_result
@@ -48,3 +50,16 @@ class CommandSkillExecutor:
             return parse_result(parse_json_text(result.stdout), request.workspace)
         except ExecutorOutputError as error:
             raise CommandFailedError(f"Skill '{request.skill_id}' returned a result that cannot be used: {error}") from error
+
+
+def commands_from_definitions(snapshot: Snapshot, python: str = sys.executable) -> dict[str, tuple[str, ...]]:
+    """The commands of the executable Skills whose entrypoint is a Python file in the Skill directory.
+
+    Use it only for definitions that the operator trusts: it makes the entrypoint files of those definitions runnable.
+    """
+    commands: dict[str, tuple[str, ...]] = {}
+    for skill in snapshot.skills.values():
+        entry = (skill.directory / skill.entrypoint).resolve() if skill.entrypoint else None
+        if skill.kind in ("executable", "hybrid") and entry is not None and entry.suffix == ".py" and entry.is_file() and skill.directory.resolve() in entry.parents:
+            commands[skill.id] = (python, str(entry))
+    return commands

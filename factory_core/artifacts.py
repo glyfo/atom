@@ -17,7 +17,7 @@ from .safety import CorruptRecordError, _umask, create_text_exclusive, read_json
 from .schema import load_schema, validate
 
 
-def sha256_of(path: Path) -> str:
+def _file_digest(path: Path) -> str:
     digest = hashlib.sha256()
     with path.open("rb") as handle:
         for chunk in iter(lambda: handle.read(1024 * 1024), b""):
@@ -25,8 +25,29 @@ def sha256_of(path: Path) -> str:
     return digest.hexdigest()
 
 
+def tree_files(directory: Path) -> list[Path]:
+    """The regular files of a directory, in path order. A link is never followed and never counted."""
+    return sorted((path for path in directory.rglob("*") if path.is_file() and not path.is_symlink()), key=lambda path: path.relative_to(directory).as_posix().encode("utf-8"))
+
+
+def sha256_of(path: Path) -> str:
+    """The SHA-256 of a file, or of a directory: the SHA-256 of its sorted lines `<sha256>  <relative path>`."""
+    if path.is_dir():
+        lines = "".join(f"{_file_digest(item)}  {item.relative_to(path).as_posix()}\n" for item in tree_files(path))
+        return hashlib.sha256(lines.encode("utf-8")).hexdigest()
+    return _file_digest(path)
+
+
 def contract_problems(definition: ArtifactDefinition, content: Path) -> list[str]:
-    """Check content against the contract of its Artifact: it must exist, and a JSON Artifact must hold its required fields."""
+    """Check content against the contract of its Artifact.
+
+    A JSON Artifact must be an object with its required fields, and a directory Artifact must hold the files its contract
+    lists. Any other format must exist and not be empty.
+    """
+    if definition.format == "directory":
+        if not content.is_dir() or not tree_files(content):
+            return ["the directory is missing or empty"]
+        return [f"missing required file '{name}'" for name in definition.required_fields if not (content / name).is_file()]
     if not content.is_file() or content.stat().st_size == 0:
         return ["the content is missing or empty"]
     if definition.format != "json":
@@ -81,7 +102,7 @@ class FileArtifactStore:
     def _create(self, run_id: str, artifact_id: str, directory: Path, source: Path, digest: str, wanted: dict[str, object]) -> ArtifactRef:
         directory.mkdir(parents=True, exist_ok=True)
         content = directory / "content"
-        if not content.is_file() or sha256_of(content) != digest:  # a leftover from an interrupted write is never adopted unchecked
+        if not content.exists() or sha256_of(content) != digest:  # a leftover from an interrupted write is never adopted unchecked
             self._copy_durably(source, content)
         instance = {"id": artifact_id, "location": f"artifacts/{artifact_id}/content", "digest": {"algorithm": "sha256", "value": digest}, **wanted}
         problems = validate(instance, load_schema("artifact-instance"))
@@ -92,6 +113,20 @@ class FileArtifactStore:
 
     @staticmethod
     def _copy_durably(source: Path, target: Path) -> None:
+        if source.is_dir():
+            staging = Path(tempfile.mkdtemp(dir=target.parent, prefix=".content.", suffix=".tmp"))
+            try:
+                for item in tree_files(source):
+                    destination = staging / item.relative_to(source)
+                    destination.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(item, destination)
+                if target.exists():
+                    shutil.rmtree(target) if target.is_dir() else target.unlink()
+                os.replace(staging, target)
+            except BaseException:
+                shutil.rmtree(staging, ignore_errors=True)
+                raise
+            return
         descriptor, temporary = tempfile.mkstemp(dir=target.parent, prefix=".content.", suffix=".tmp")
         try:
             with os.fdopen(descriptor, "wb") as handle, source.open("rb") as origin:
@@ -115,7 +150,7 @@ class FileArtifactStore:
 
     def resolve(self, ref: ArtifactRef) -> Path:
         content = self._directory(ref.run_id, ref.artifact_id) / "content"
-        if not content.is_file():
+        if not content.exists():
             raise FileNotFoundError(f"Artifact instance '{ref.artifact_id}' is not stored")
         return content
 

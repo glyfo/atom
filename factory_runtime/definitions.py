@@ -155,6 +155,8 @@ class DefinitionRepository:
         version = data.get("version")
         if data.get("id") != line_id or not isinstance(version, str):
             raise DefinitionError(f"{path}: invalid Line definition")
+        # A Line in the Core format names its Artifacts input_artifacts and output_artifacts. The older names are read until
+        # every Factory has moved, and the runtime core (factory_core) reads only the Core format.
         raw_duration = data.get("target_duration_seconds", "45")
         try:
             target_duration = int(raw_duration)
@@ -166,8 +168,8 @@ class DefinitionRepository:
             factory=factory_id,
             id=line_id,
             version=version,
-            inputs=self._strings(data.get("inputs"), "inputs", path),
-            outputs=self._strings(data.get("outputs"), "outputs", path),
+            inputs=self._strings(data.get("input_artifacts", data.get("inputs")), "input_artifacts", path),
+            outputs=self._strings(data.get("output_artifacts", data.get("outputs")), "output_artifacts", path),
             stages=self._strings(data.get("stages"), "stages", path),
             target_duration_seconds=target_duration,
         )

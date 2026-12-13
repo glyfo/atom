@@ -1,16 +1,21 @@
 id: brand.profile.extract
-version: 1.0.0
+version: 2.0.0
 objective: Extract a reviewable Brand Profile from supplied assets and a structured brand brief.
-inputs:
+
+input_artifacts:
   - brand-source
-outputs:
+
+output_artifacts:
   - brand-profile
+
 execution:
   mode: deterministic
+
 skills:
-  - brand.profile.extract
+  - identity.profile.derive
+
 acceptance:
-  - palette-and-type-roles-valid
-  - assets-hashed
-  - font-licenses-recorded
-  - profile-remains-unapproved
+  palette-and-type-roles-valid: The palette holds background, foreground and accent colors as #RRGGBB values, and the typography names at least one role.
+  assets-hashed: Every supplied asset is listed in the profile with its SHA-256.
+  font-licenses-recorded: Every font file that the typography uses has its license recorded.
+  profile-remains-unapproved: The profile is a candidate and carries no approval.

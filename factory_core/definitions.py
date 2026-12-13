@@ -41,6 +41,7 @@ class SkillDefinition:
     entrypoint: str
     instructions: str
     raw: dict[str, object]
+    directory: Path
 
 
 @dataclass(frozen=True)
@@ -129,7 +130,7 @@ def _skill(raw: dict[str, object], directory: Path, problems: list[str]) -> Skil
         problems.append(f"Skill '{raw.get('id')}': the entrypoint leaves the Skill directory")
         target = directory
     instructions = target.read_text(encoding="utf-8") if entrypoint and target.is_file() and target.suffix == ".md" else ""
-    return SkillDefinition(str(raw["id"]), str(raw["version"]), str(implementation.get("type", "")), entrypoint, instructions, raw)  # type: ignore[union-attr]
+    return SkillDefinition(str(raw["id"]), str(raw["version"]), str(implementation.get("type", "")), entrypoint, instructions, raw, directory)  # type: ignore[union-attr]
 
 
 def _check_graph(line: LineDefinition, stages: dict[str, StageDefinition], problems: list[str]) -> None:
