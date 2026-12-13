@@ -96,8 +96,8 @@ The direction was right and six details were wrong. Each was found by checking t
 
 | Found by | What was wrong | Version 2 |
 | --- | --- | --- |
-| Reading how Core chooses an executor | The default of DEF-017 sends every `guided` Stage to an agent, and eight Stages that run commands were `guided` | Every Stage states its executor (R9) |
-| Trying to run the Stages | Four Stages mixed instructions and commands. An agent is given instructions only, so the command Skill would never have run | The loader refuses the mix, and the Stages were corrected |
+| Reading how Core chooses an executor | The default of DEF-017 sends a Stage that does not state its executor to an agent unless it is `deterministic`, and nine Stages that run commands were `guided` or `adaptive` without one | Every Stage states its executor (R9) |
+| Trying to run the Stages | Three Stages mixed instructions and commands. An agent is given instructions only, so the command Skill would never have run | The loader refuses the mix, and the Stages were corrected |
 | Asking whether another kind of video fits | `editorial-development` required a newsletter, which closes the model to products, data and ads | An intake Line per kind of source (R10) |
 | Running the nine Lines in turn | Not a defect: it passes, and it shows that six Artifacts stay inside their Line and that none is produced without being used | Kept as a test |
 | Comparing with the old Factory | The four optional inputs of the old runner have no place: operator narration, music, a storyboard seed and a request for content | Open, needs a decision (below) |
