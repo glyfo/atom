@@ -121,6 +121,30 @@ class ProduceTests(unittest.TestCase):
             Workbench(self.root / "productions", "p3", executors).produce("no-such-set", "short-video", self.inputs, {})
 
 
+class KeepAwakeTests(unittest.TestCase):
+    def test_the_machine_is_kept_awake_while_a_production_advances_and_released_after(self) -> None:
+        from unittest import mock
+
+        from factory_adapters import produce
+
+        with mock.patch.object(produce.sys, "platform", "darwin"), mock.patch.object(produce.shutil, "which", return_value="/usr/bin/caffeinate"), mock.patch.object(produce.subprocess, "Popen") as popen:
+            with produce.keep_awake():
+                popen.assert_called_once()
+                self.assertEqual(["caffeinate", "-i", "-w", str(produce.os.getpid())], popen.call_args.args[0])
+                popen.return_value.terminate.assert_not_called()
+            popen.return_value.terminate.assert_called_once()
+
+    def test_on_another_system_it_does_nothing(self) -> None:
+        from unittest import mock
+
+        from factory_adapters import produce
+
+        with mock.patch.object(produce.sys, "platform", "linux"), mock.patch.object(produce.subprocess, "Popen") as popen:
+            with produce.keep_awake():
+                pass
+        popen.assert_not_called()
+
+
 class CommandLineTests(unittest.TestCase):
     def run_cli(self, *arguments: str) -> tuple[int, str, str]:
         out, err = io.StringIO(), io.StringIO()

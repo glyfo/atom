@@ -6,9 +6,13 @@ people and a `production.json` that says which definitions and recipe it uses, s
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
+import shutil
+import subprocess
+import sys
 import time
 from typing import Callable, Mapping, Sequence
 
@@ -29,6 +33,21 @@ ExecutorsFor = Callable[[Snapshot, "FileArtifactStore", "FileHumanGate"], Execut
 
 class ProduceError(RuntimeError):
     """A production cannot be started or found, or a decision does not match what is waiting."""
+
+
+@contextmanager
+def keep_awake():  # type: ignore[no-untyped-def]
+    """Keep this machine from going to sleep while a production advances. A laptop on battery sleeps when idle, and a Skill that waits for
+    a server, an agent or a render is idle: the production then loses minutes and its connections. Only macOS is handled (`caffeinate`);
+    closing the lid still sleeps the machine."""
+    helper = None
+    if sys.platform == "darwin" and shutil.which("caffeinate"):
+        helper = subprocess.Popen(["caffeinate", "-i", "-w", str(os.getpid())], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        yield
+    finally:
+        if helper is not None:
+            helper.terminate()
 
 
 class Clock:
@@ -95,7 +114,8 @@ class Workbench:
         elif inputs or choices:
             raise ProduceError(f"The production '{self.id}' already exists: it takes no new inputs or choices. Resume it without them")
         production, *_ = self._open()
-        production.advance(self.id)
+        with keep_awake():
+            production.advance(self.id)
         return self.progress()
 
     def progress(self) -> dict[str, object]:
@@ -115,7 +135,8 @@ class Workbench:
             raise ProduceError("Nothing is waiting for a decision" if not wanted else f"{len(wanted)} decisions are waiting; name the Stage: " + ", ".join(item[1] for item in wanted))
         run_id, stage_id, ref = wanted[0]
         gate.record(run_id, stage_id, ref, approved, role, reason)
-        production.advance(self.id)
+        with keep_awake():
+            production.advance(self.id)
         return self.progress()
 
     def cost(self) -> dict[str, object]:

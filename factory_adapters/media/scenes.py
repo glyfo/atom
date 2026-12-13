@@ -80,7 +80,7 @@ def needs_gpu(project: Path) -> bool:
 
 
 def render_project(project: Path, output: Path, quality: str = "high") -> None:
-    """Render the project here, or on the GPU of the Atom Server when a scene needs WebGL. The preview of a scene asks for `low` quality."""
+    """Render the project here, or on the GPU of the Atom Server when a scene needs WebGL. A preview asks for `draft` quality; the server takes `draft`, `standard` or `high`."""
     if needs_gpu(project):
         from atom_client import AtomClientError, remote_hyperframes_render
         from media_hyperframes import HyperFramesRenderError, build_hyperframes_project
@@ -119,7 +119,7 @@ def video_composition(request: Mapping[str, object], workspace: Path) -> dict[st
         apply_to_bundle(project, recipe=str(recipe))
     except MediaEffectsError as error:
         raise AtomSkillError(str(error)) from error
-    render_project(project, video, "low")
+    render_project(project, video, "draft")
     folder = workspace / "previews"
     records = stills_of(project, video, folder)
     (folder / "manifest.json").write_text(json.dumps({"schema": "atom.scene-previews/v1", "provider": "local.cpu", "scenes": records}, indent=2), encoding="utf-8")

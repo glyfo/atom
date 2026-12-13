@@ -63,7 +63,7 @@ def composition_evaluation(request: Mapping[str, object], workspace: Path) -> di
     )
     synchronized = bool(tracks) and all(track.get("synchronization") for track in tracks)  # type: ignore[union-attr]
     preview = workspace / "sequence-preview.mp4"
-    render_project(project, preview, "low")
+    render_project(project, preview, "draft")
     plays = duration_of(preview) > 0 and abs(duration_of(preview) - sum(float(scene["duration_seconds"]) for scene in timeline["scenes"])) <= 1.0  # type: ignore[index,union-attr]
     return {"outputs": {"motion-plan": str((project / "motion-plan.json").relative_to(workspace)), "timeline": str(project.relative_to(workspace)), "sequence-preview": preview.name}, "verdicts": {
         "quality-policy-passes": _verdict(report.get("result") in ("passed", "not_applicable"), "passed" if not failed else "failed: " + ", ".join(failed)),
