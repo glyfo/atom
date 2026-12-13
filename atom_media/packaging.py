@@ -12,7 +12,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from local_skills import LocalSkillError, validate_video
+from atom_media.checks import LocalSkillError, validate_video
 
 VARIANTS = {"square": (1080, 1080), "portrait": (1080, 1350), "landscape": (1920, 1080)}
 

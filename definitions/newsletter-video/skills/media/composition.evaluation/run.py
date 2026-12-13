@@ -12,7 +12,7 @@ from atom_media.tools import duration_of
 from atom_skill import local, serve
 from atom_skill import produced_path
 from atom_skill import verdict
-from media_quality import premium_quality_report
+from atom_media.quality import premium_quality_report
 
 
 def handle(request: Mapping[str, object], workspace: Path) -> dict[str, object]:

@@ -2,7 +2,7 @@ import unittest
 
 import json
 
-from newsletter_storyboard import StoryboardError, build_prompt, parse_response, source_quote_catalog, validate_storyboard
+from atom_media.storyboard import StoryboardError, build_prompt, parse_response, source_quote_catalog, validate_storyboard
 
 
 class StoryboardImagePathTest(unittest.TestCase):

@@ -5,8 +5,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from brand_factory import approve_candidate, create_candidate
-from media_profiles import MediaProfileError, _brand_palette, resolve_media_profile
+from atom_media.brand import approve_candidate, create_candidate
+from atom_media.profiles import MediaProfileError, _brand_palette, resolve_media_profile
 
 
 ROOT = Path(__file__).resolve().parents[1]

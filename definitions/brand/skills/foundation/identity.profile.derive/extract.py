@@ -12,7 +12,7 @@ from pathlib import Path
 import re
 import sys
 
-from brand_factory import BrandFactoryError, create_candidate
+from atom_media.brand import BrandFactoryError, create_candidate
 
 HEX = re.compile(r"#[0-9a-fA-F]{6}")
 SHA256 = re.compile(r"[0-9a-f]{64}")

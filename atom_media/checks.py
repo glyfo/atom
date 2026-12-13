@@ -104,7 +104,7 @@ def validate_video(path: Path) -> dict[str, Any]:
             "silence_measurement": "FFmpeg silencedetect at -55 dB for at least 0.3 s; review against the voice/music intent",
         }
         try:
-            from media_audio import _loudness
+            from atom_media.audio_files import _loudness
             audio_report["measured_loudness"] = _loudness(path)
         except Exception as error:
             audio_report["measured_loudness"] = {"measurement": f"unavailable: {error}"}

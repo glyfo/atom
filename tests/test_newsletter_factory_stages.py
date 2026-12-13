@@ -5,8 +5,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from media_hyperframes import HyperFramesRenderError, build_hyperframes_project
-from newsletter_factory_stages import build_scene_components, build_scene_plan
+from atom_media.hyperframes import HyperFramesRenderError, build_hyperframes_project
+from atom_media.newsletter_stages import build_scene_components, build_scene_plan
 
 
 class NewsletterFactorySceneComponentsTest(unittest.TestCase):
@@ -145,7 +145,7 @@ class NewsletterFactorySceneComponentsTest(unittest.TestCase):
             component = json.loads(component_path.read_text())
             component["render_scene"]["headline"] = "Tampered"
             component_path.write_text(json.dumps(component), encoding="utf-8")
-            with patch("media_hyperframes.require_premium_quality"):
+            with patch("atom_media.hyperframes.require_premium_quality"):
                 with self.assertRaisesRegex(HyperFramesRenderError, "hash is invalid"):
                     build_hyperframes_project(project)
 

@@ -13,8 +13,8 @@ from atom_skill import AtomSkillError
 from atom_skill import input_path
 from atom_skill import local, serve
 from atom_skill import verdict
-from media_content import ContentAdaptError
-from media_content import create_deliverables
+from atom_media.deliverables import ContentAdaptError
+from atom_media.deliverables import create_deliverables
 
 
 def handle(request: Mapping[str, object], workspace: Path) -> dict[str, object]:

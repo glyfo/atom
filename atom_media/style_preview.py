@@ -10,7 +10,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from media_style import StyleError, available_profiles, load_style_profile
+from atom_media.style import StyleError, available_profiles, load_style_profile
 
 
 def _font_css(profile: dict[str, Any]) -> str:

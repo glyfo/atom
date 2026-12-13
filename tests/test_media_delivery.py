@@ -13,8 +13,8 @@ import unittest
 from atom_skill import AtomSkillError
 from factory_core.artifacts import contract_problems
 from factory_core.definitions import load_definitions
-from media_scene import compose
-from newsletter_storyboard import validate_storyboard
+from atom_media.scene import compose
+from atom_media.storyboard import validate_storyboard
 from tests.skills import skill
 
 ROOT = Path(__file__).resolve().parents[1]

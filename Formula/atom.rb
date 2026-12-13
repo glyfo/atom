@@ -17,13 +17,7 @@ class Atom < Formula
   end
 
   def install
-    libexec.install %w[atom_client.py atom_skill_registry.py brand_factory.py local_skills.py
-                       media_profiles.py motion_image.py
-                       newsletter_storyboard.py media_motion.py media_scene.py media_render.py media_effects.py
-                       media_style.py media_style_preview.py scene_assets.py media_audio.py
-                       media_tts.py media_quality.py media_hyperframes.py media_blocks.py media_review.py
-                       newsletter_factory_stages.py newsletter_factory_reviews.py
-                       media_package.py media_content.py voice_runtime.py]
+    libexec.install %w[atom_client.py atom_skill_registry.py media_motion.py]
     libexec.install %w[atom_media atom_skill definitions factory_adapters factory_core hyperframes media-blocks media_profiles schemas vendor
                        style_profiles voice]
     resource("node").stage do

@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from media_audio import MediaAudioError, mix_audio
+from atom_media.audio_files import MediaAudioError, mix_audio
 
 
 @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg tools are required")

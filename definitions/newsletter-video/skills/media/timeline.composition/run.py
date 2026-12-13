@@ -12,8 +12,8 @@ from atom_skill import AtomSkillError
 from atom_skill import input_path
 from atom_skill import local, serve
 from atom_skill import verdict
-from media_effects import MediaEffectsError
-from media_effects import apply_to_bundle
+from atom_media.effects import MediaEffectsError
+from atom_media.effects import apply_to_bundle
 
 
 def handle(request: Mapping[str, object], workspace: Path) -> dict[str, object]:

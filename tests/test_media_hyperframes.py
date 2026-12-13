@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from media_hyperframes import build_hyperframes_project
+from atom_media.hyperframes import build_hyperframes_project
 
 
 PNG = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADElEQVR42mNk+M/wHwAF/gL+f3RZ2QAAAABJRU5ErkJggg==")
@@ -39,7 +39,7 @@ class HyperFramesProjectTest(unittest.TestCase):
     def test_builds_self_contained_root_relative_hyperframes_html(self):
         with tempfile.TemporaryDirectory() as temporary:
             bundle = self._bundle(Path(temporary))
-            with patch("media_hyperframes.require_premium_quality"), patch("media_hyperframes.HYPERFRAMES_DIR", Path(temporary) / "runtime"):
+            with patch("atom_media.hyperframes.require_premium_quality"), patch("atom_media.hyperframes.HYPERFRAMES_DIR", Path(temporary) / "runtime"):
                 runtime = Path(temporary) / "runtime/node_modules/gsap/dist"
                 runtime.mkdir(parents=True)
                 (runtime / "gsap.min.js").write_text("window.gsap={timeline:()=>({set(){},fromTo(){},to(){},seek(){}})}")
@@ -63,7 +63,7 @@ class HyperFramesProjectTest(unittest.TestCase):
             runtime = Path(temporary) / "runtime/node_modules/gsap/dist"
             runtime.mkdir(parents=True)
             (runtime / "gsap.min.js").write_text("gsap")
-            with patch("media_hyperframes.require_premium_quality"), patch("media_hyperframes.HYPERFRAMES_DIR", Path(temporary) / "runtime"):
+            with patch("atom_media.hyperframes.require_premium_quality"), patch("atom_media.hyperframes.HYPERFRAMES_DIR", Path(temporary) / "runtime"):
                 with self.assertRaisesRegex(Exception, "2–5 steps"):
                     build_hyperframes_project(bundle)
 

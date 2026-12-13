@@ -14,9 +14,9 @@ from atom_skill import AtomSkillError
 from atom_skill import input_path
 from atom_skill import local, serve
 from atom_skill import verdict
-from newsletter_factory_stages import build_scene_plan
-from newsletter_storyboard import StoryboardError
-from newsletter_storyboard import validate_storyboard
+from atom_media.newsletter_stages import build_scene_plan
+from atom_media.storyboard import StoryboardError
+from atom_media.storyboard import validate_storyboard
 
 
 def _style_id(profile: Mapping[str, object]) -> str:

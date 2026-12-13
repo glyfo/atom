@@ -12,8 +12,8 @@ import shutil
 import tempfile
 from pathlib import Path
 from typing import Any
-from media_style import StyleError, load_style_profile
-from media_blocks import CATALOG_PATH, resolve_line_blocks, resolve_scene_blocks
+from atom_media.style import StyleError, load_style_profile
+from atom_media.blocks import CATALOG_PATH, resolve_line_blocks, resolve_scene_blocks
 
 PATTERNS = ("hook-story-cta", "insight-breakdown-cta")
 SCHEMA = "atom.media-scene/v1"

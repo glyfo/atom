@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 SCHEMA = "atom.media-style/v1"
-PROFILE_DIR = Path(__file__).with_name("style_profiles")
+PROFILE_DIR = Path(__file__).resolve().parents[1] / "style_profiles"
 REQUIRED = ("style_id", "version", "canvas", "safe_area", "palette", "fonts", "type_scale", "imagery", "graphics", "motion", "transitions", "captions", "narration")
 
 

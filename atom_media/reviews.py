@@ -8,9 +8,9 @@ import hashlib
 import json
 from pathlib import Path
 from typing import Any
-from media_scene import compose as compose_scene
-from media_style import load_style_profile
-from newsletter_storyboard import StoryboardError, validate_storyboard
+from atom_media.scene import compose as compose_scene
+from atom_media.style import load_style_profile
+from atom_media.storyboard import StoryboardError, validate_storyboard
 
 
 def _read(path: Path) -> dict[str, Any]:

@@ -10,8 +10,8 @@ from atom_skill import AtomSkillError
 from atom_skill import input_path
 from atom_skill import local, serve
 from atom_skill import verdict
-from local_skills import LocalSkillError
-from local_skills import validate_video
+from atom_media.checks import LocalSkillError
+from atom_media.checks import validate_video
 
 
 def _profile(request: Mapping[str, object]) -> dict[str, object]:

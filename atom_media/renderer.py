@@ -16,8 +16,8 @@ import time
 from pathlib import Path
 from typing import Any, Callable, Optional
 
-from media_quality import PremiumQualityError, require_premium_quality
-from media_hyperframes import HyperFramesRenderError, render_hyperframes
+from atom_media.quality import PremiumQualityError, require_premium_quality
+from atom_media.hyperframes import HyperFramesRenderError, render_hyperframes
 
 LINKEDIN_PRESET = {"width": 1080, "height": 1920, "fps": 30}
 MAX_DURATION_SECONDS = 60

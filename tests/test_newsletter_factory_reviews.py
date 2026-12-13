@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from newsletter_factory_reviews import consume_review_submission
+from atom_media.reviews import consume_review_submission
 
 
 class NewsletterFactoryReviewTest(unittest.TestCase):

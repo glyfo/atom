@@ -8,8 +8,8 @@ from typing import Mapping
 from atom_skill import AtomSkillError
 from atom_skill import input_path
 from atom_skill import local, serve
-from media_audio import MediaAudioError
-from media_audio import mix_audio
+from atom_media.audio_files import MediaAudioError
+from atom_media.audio_files import mix_audio
 
 
 def handle(request: Mapping[str, object], workspace: Path) -> dict[str, object]:

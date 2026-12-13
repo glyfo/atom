@@ -17,8 +17,8 @@ from atom_skill import AtomSkillError
 from atom_skill import input_path
 from atom_skill import serve
 from atom_skill import verdict
-from scene_assets import SceneAssetError
-from scene_assets import build_scene_assets
+from atom_media.assets import SceneAssetError
+from atom_media.assets import build_scene_assets
 
 
 def handle(request: Mapping[str, object], workspace: Path, generate: Generator | None = None) -> dict[str, object]:

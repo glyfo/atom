@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from media_package import MediaPackageError, package_video
+from atom_media.packaging import MediaPackageError, package_video
 
 
 @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg tools are required")

@@ -14,8 +14,8 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from media_quality import premium_quality_report
-from media_style import StyleError, load_style_profile
+from atom_media.quality import premium_quality_report
+from atom_media.style import StyleError, load_style_profile
 
 
 class MediaReviewError(ValueError):
@@ -158,7 +158,7 @@ def _capture_project_frames(project_dir: Path, scenes: list[dict[str, Any]], tar
 def _capture_premium_frames(project_dir: Path, scenes: list[dict[str, Any]], target_dir: Path) -> list[dict[str, Any]]:
     """Capture premium review stills from the HyperFrames composition timeline."""
     try:
-        from media_hyperframes import HyperFramesRenderError, render_hyperframes_stills
+        from atom_media.hyperframes import HyperFramesRenderError, render_hyperframes_stills
     except ImportError as error:
         raise MediaReviewError("Premium scene review requires the HyperFrames renderer") from error
     project = _read_json(project_dir / "scene.json")

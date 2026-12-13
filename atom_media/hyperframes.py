@@ -16,9 +16,10 @@ import time
 from pathlib import Path
 from typing import Any, Callable
 
-from media_quality import require_premium_quality
+from atom_media.quality import require_premium_quality
 
-HYPERFRAMES_DIR = Path(__file__).resolve().parent / "hyperframes"
+REPOSITORY = Path(__file__).resolve().parents[1]
+HYPERFRAMES_DIR = REPOSITORY / "hyperframes"
 
 
 class HyperFramesRenderError(RuntimeError):
@@ -189,7 +190,7 @@ def build_hyperframes_project(bundle_dir: Path, *, quality_scope: str | None = N
         three_module = HYPERFRAMES_DIR / "node_modules/three/build/three.module.min.js"
         three_core_module = HYPERFRAMES_DIR / "node_modules/three/build/three.core.min.js"
         three_license = HYPERFRAMES_DIR / "node_modules/three/LICENSE"
-        three_scene = Path(__file__).with_name("media-blocks") / "three-root-zone.js"
+        three_scene = REPOSITORY / "media-blocks" / "three-root-zone.js"
         if not all(path.is_file() for path in (three_module, three_core_module, three_license, three_scene)):
             raise HyperFramesRenderError("The bundled Three.js root-zone block is incomplete")
         shutil.copy2(three_module, assets_dir / "three.module.min.js")

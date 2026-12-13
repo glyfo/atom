@@ -11,8 +11,8 @@ from atom_skill import AtomSkillError
 from atom_skill import input_path
 from atom_skill import local, serve
 from atom_skill import verdict
-from media_profiles import MediaProfileError
-from media_profiles import resolve_media_profile
+from atom_media.profiles import MediaProfileError
+from atom_media.profiles import resolve_media_profile
 
 
 def handle(request: Mapping[str, object], workspace: Path) -> dict[str, object]:

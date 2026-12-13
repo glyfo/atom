@@ -16,7 +16,7 @@ class VoiceRuntimeError(ValueError):
     """Voice models are unavailable or failed to run."""
 
 
-SOURCE_DIR = Path(__file__).resolve().parent / "voice"
+SOURCE_DIR = Path(__file__).resolve().parents[1] / "voice"
 
 
 def _paths(home: Path) -> dict[str, Path]:

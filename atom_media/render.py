@@ -8,7 +8,7 @@ import shutil
 from atom_media.errors import MediaError
 from atom_media.project import read_json
 from atom_media.tools import ffmpeg
-from media_render import RenderError, render
+from atom_media.renderer import RenderError, render
 
 
 def needs_gpu(project: Path) -> bool:
@@ -26,7 +26,7 @@ def render_project(project: Path, output: Path, quality: str = "high") -> None:
     shutil.rmtree(project / "hyperframes-project", ignore_errors=True)
     if needs_gpu(project):
         from atom_client import AtomClientError, remote_hyperframes_render
-        from media_hyperframes import HyperFramesRenderError, build_hyperframes_project
+        from atom_media.hyperframes import HyperFramesRenderError, build_hyperframes_project
 
         try:
             remote_hyperframes_render(build_hyperframes_project(project), output, "remote.gpu", fps=30, quality=quality)

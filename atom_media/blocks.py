@@ -8,7 +8,8 @@ import json
 from pathlib import Path
 from typing import Any
 
-CATALOG_PATH = Path(__file__).with_name("media-blocks") / "catalog.json"
+REPOSITORY = Path(__file__).resolve().parents[1]
+CATALOG_PATH = REPOSITORY / "media-blocks" / "catalog.json"
 
 
 def load_catalog() -> dict[str, Any]:

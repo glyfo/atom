@@ -95,7 +95,7 @@ def _uses_premium_quality_profile(project: Path) -> bool:
         style = manifest.get("style", {})
         style_path = style.get("profile_path") if isinstance(style, dict) else None
         if isinstance(style_path, str):
-            from media_style import load_style_profile
+            from atom_media.style import load_style_profile
             profile = load_style_profile((project / style_path).resolve())
             quality = profile.get("quality_profile", {})
             if isinstance(quality, dict) and quality.get("id") == "premium":

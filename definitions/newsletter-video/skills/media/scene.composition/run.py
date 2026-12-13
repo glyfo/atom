@@ -14,9 +14,9 @@ from atom_skill import AtomSkillError
 from atom_skill import input_path
 from atom_skill import local, serve
 from atom_skill import verdict
-from newsletter_factory_stages import build_scene_components
-from scene_assets import SceneAssetError
-from scene_assets import mark_scene_assets_reviewed
+from atom_media.newsletter_stages import build_scene_components
+from atom_media.assets import SceneAssetError
+from atom_media.assets import mark_scene_assets_reviewed
 
 
 def _duration(profile: Mapping[str, object]) -> int:

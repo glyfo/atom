@@ -10,8 +10,8 @@ from atom_skill import input_path
 from atom_skill import local, serve
 from atom_skill import produced_path
 from atom_skill import verdict
-from local_skills import LocalSkillError
-from local_skills import verify_captions
+from atom_media.checks import LocalSkillError
+from atom_media.checks import verify_captions
 
 
 def handle(request: Mapping[str, object], workspace: Path) -> dict[str, object]:

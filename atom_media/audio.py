@@ -9,7 +9,7 @@ from typing import Mapping
 
 from atom_media.errors import MediaError
 from atom_media.tools import ffmpeg
-from media_audio import _loudness
+from atom_media.audio_files import _loudness
 
 
 LIMITS = {"max_true_peak_dbtp": 0.0, "min_integrated_lufs": -30.0, "music_target_lufs": -24.0, "max_silence_seconds": 2.0, "max_tail_silence_seconds": 5.0, "plan_tolerance_seconds": 0.6}

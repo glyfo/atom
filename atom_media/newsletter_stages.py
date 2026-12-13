@@ -10,7 +10,7 @@ import re
 from pathlib import Path
 from typing import Any
 
-from media_blocks import resolve_scene_blocks
+from atom_media.blocks import resolve_scene_blocks
 
 
 def _read(path: Path) -> dict[str, Any]:

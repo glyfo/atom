@@ -2,7 +2,7 @@ import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[6]))
 from atom_skill import AtomSkillError, input_path, serve
-from media_package import MediaPackageError, generate_thumbnail
+from atom_media.packaging import MediaPackageError, generate_thumbnail
 
 
 def handle(request, workspace):

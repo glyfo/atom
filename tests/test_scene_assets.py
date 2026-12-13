@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from scene_assets import SceneAssetError, build_scene_assets, mark_scene_assets_reviewed
+from atom_media.assets import SceneAssetError, build_scene_assets, mark_scene_assets_reviewed
 
 
 def png_fixture(width: int = 320, height: int = 180) -> bytes:

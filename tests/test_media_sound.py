@@ -11,7 +11,7 @@ import unittest
 from atom_skill import AtomSkillError
 from factory_core.artifacts import contract_problems
 from factory_core.definitions import load_definitions
-from voice_runtime import status as voice_status
+from atom_media.voice import status as voice_status
 
 from tests.media_support import DEFINITIONS, BRAND, profile_inputs, request, resolved_profile, tone, video
 from tests.skills import skill

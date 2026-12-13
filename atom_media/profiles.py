@@ -12,7 +12,7 @@ import shutil
 from typing import Any
 
 
-ROOT = Path(__file__).with_name("media_profiles")
+ROOT = Path(__file__).resolve().parents[1] / "media_profiles"
 COMPOSITION_DIR = ROOT / "compositions"
 FORMAT_DIR = ROOT / "formats"
 QUALITY_DIR = ROOT / "quality"
@@ -162,8 +162,8 @@ def resolve_media_profile(
     quality, quality_source = _load_profile(QUALITY_DIR, quality_id, "quality", quality_path)
     pattern = composition.get("pattern")
     recipe = composition.get("effects_recipe")
-    from media_scene import PATTERNS
-    from media_effects import RECIPES
+    from atom_media.scene import PATTERNS
+    from atom_media.effects import RECIPES
     if pattern not in PATTERNS:
         raise MediaProfileError(f"Composition profile selects unsupported scene pattern: {pattern}")
     if recipe not in RECIPES:
@@ -315,7 +315,7 @@ def resolve_media_profile(
     (output_dir / "resolved-media-profile.json").write_text(json.dumps(resolved, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     (output_dir / "render-style.json").write_text(json.dumps(effective_style, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     try:
-        from media_style import load_style_profile
+        from atom_media.style import load_style_profile
         load_style_profile(output_dir / "render-style.json")
     except (ValueError, OSError) as error:
         raise MediaProfileError(f"Resolved brand and format values fail style validation: {error}") from error

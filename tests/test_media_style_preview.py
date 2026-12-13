@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from media_style_preview import render_style_preview
+from atom_media.style_preview import render_style_preview
 
 
 class MediaStylePreviewTest(unittest.TestCase):

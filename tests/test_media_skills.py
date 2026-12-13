@@ -2,9 +2,9 @@ import copy
 import unittest
 from pathlib import Path
 
-from media_effects import COMPONENTS, MediaEffectsError, apply_config, apply_recipe, normalize_effects
-from media_scene import _render_html
-from media_style import load_style_profile
+from atom_media.effects import COMPONENTS, MediaEffectsError, apply_config, apply_recipe, normalize_effects
+from atom_media.scene import _render_html
+from atom_media.style import load_style_profile
 
 
 class MediaSkillsTest(unittest.TestCase):

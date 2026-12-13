@@ -28,30 +28,30 @@ import zlib
 from pathlib import Path
 from typing import Any, Callable, Optional, Tuple
 
-from motion_image import MotionImageError, render as render_motion_image
-from local_skills import LocalSkillError, evaluate_audio, inspect_audio, linkedin_render_plan, script_to_captions, validate_video, verify_captions
-from media_scene import PATTERNS, SceneError, compose as compose_scene
-from media_render import RenderError, render as render_scene, requirements as media_render_requirements
-from media_hyperframes import HyperFramesRenderError, build_hyperframes_project, hyperframes_executable, hyperframes_requirements
-from media_effects import COMPONENTS as MEDIA_EFFECT_COMPONENTS, MediaEffectsError, RECIPES as MEDIA_EFFECT_RECIPES, apply_to_bundle as apply_media_effects
-from media_style import StyleError, available_profiles, load_style_profile
-from media_profiles import (
+from atom_media.image_motion import MotionImageError, render as render_motion_image
+from atom_media.checks import LocalSkillError, evaluate_audio, inspect_audio, linkedin_render_plan, script_to_captions, validate_video, verify_captions
+from atom_media.scene import PATTERNS, SceneError, compose as compose_scene
+from atom_media.renderer import RenderError, render as render_scene, requirements as media_render_requirements
+from atom_media.hyperframes import HyperFramesRenderError, build_hyperframes_project, hyperframes_executable, hyperframes_requirements
+from atom_media.effects import COMPONENTS as MEDIA_EFFECT_COMPONENTS, MediaEffectsError, RECIPES as MEDIA_EFFECT_RECIPES, apply_to_bundle as apply_media_effects
+from atom_media.style import StyleError, available_profiles, load_style_profile
+from atom_media.profiles import (
     MediaProfileError, available_compositions, available_formats, available_quality_profiles,
     COMPOSITION_DIR, FORMAT_DIR, QUALITY_DIR,
 )
 from media_motion import MotionDesignError, apply_skill as apply_motion_skill, evaluate_render as evaluate_motion_render
-from brand_factory import BrandFactoryError, create_candidate as create_brand_candidate, approve_candidate as approve_brand_candidate
-from media_style_preview import render_style_preview
-from scene_assets import SceneAssetError, build_scene_assets, mark_scene_assets_reviewed
-from media_audio import MediaAudioError, mix_audio
-from media_tts import MediaTtsError, synthesize_narration
-from voice_runtime import VoiceRuntimeError, install as install_voice_models, status as voice_models_status, synthesize as synthesize_voice, transcribe as transcribe_voice
-from media_review import MediaReviewError, scene_review
-from newsletter_factory_stages import build_scene_components, build_scene_plan
-from newsletter_factory_reviews import consume_review_submission
-from media_package import MediaPackageError, generate_thumbnail, package_video, VARIANTS as MEDIA_VARIANTS
-from media_content import ContentAdaptError, create_deliverables, load_request
-from newsletter_storyboard import (
+from atom_media.brand import BrandFactoryError, create_candidate as create_brand_candidate, approve_candidate as approve_brand_candidate
+from atom_media.style_preview import render_style_preview
+from atom_media.assets import SceneAssetError, build_scene_assets, mark_scene_assets_reviewed
+from atom_media.audio_files import MediaAudioError, mix_audio
+from atom_media.tts import MediaTtsError, synthesize_narration
+from atom_media.voice import VoiceRuntimeError, install as install_voice_models, status as voice_models_status, synthesize as synthesize_voice, transcribe as transcribe_voice
+from atom_media.review import MediaReviewError, scene_review
+from atom_media.newsletter_stages import build_scene_components, build_scene_plan
+from atom_media.reviews import consume_review_submission
+from atom_media.packaging import MediaPackageError, generate_thumbnail, package_video, VARIANTS as MEDIA_VARIANTS
+from atom_media.deliverables import ContentAdaptError, create_deliverables, load_request
+from atom_media.storyboard import (
     DEFAULT_DURATION_SECONDS,
     StoryboardError,
     build_prompt as build_storyboard_prompt,
@@ -739,7 +739,7 @@ def run_cpu_media_test(output_dir: Path, progress: Optional[Callable[[str], None
         ],
         "assets": [],
     }
-    from media_scene import _render_html
+    from atom_media.scene import _render_html
     bundle.mkdir(parents=True, exist_ok=True)
     (bundle / "scene.json").write_text(json.dumps(project, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     (bundle / "index.html").write_text(_render_html(project), encoding="utf-8")

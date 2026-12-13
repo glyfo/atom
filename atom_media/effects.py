@@ -451,7 +451,7 @@ def apply_to_bundle(bundle_dir: Path, *, recipe: str | None = None, effects_path
         assert config is not None
         effects_sha256 = hashlib.sha256(json.dumps(config, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode("utf-8")).hexdigest()
         project = apply_config(project, config, bundle)
-    from media_scene import _render_html
+    from atom_media.scene import _render_html
 
     staged: list[tuple[Path, Path]] = []
     temporary_dir = Path(tempfile.mkdtemp(prefix=".atom-effects-", dir=bundle))

@@ -7,10 +7,10 @@ import unittest
 from unittest import mock
 from pathlib import Path
 
-from media_quality import premium_quality_report
-from media_review import _capture_premium_frames, _write_premium_contact_sheet, deterministic_review, scene_review
-from media_scene import compose
-from newsletter_storyboard import validate_storyboard
+from atom_media.quality import premium_quality_report
+from atom_media.review import _capture_premium_frames, _write_premium_contact_sheet, deterministic_review, scene_review
+from atom_media.scene import compose
+from atom_media.storyboard import validate_storyboard
 
 
 class MediaReviewTest(unittest.TestCase):
@@ -65,7 +65,7 @@ class MediaReviewTest(unittest.TestCase):
             samples.append(seconds)
             target.write_bytes(b"frame")
 
-        with mock.patch("media_review._extract_video_frame", side_effect=extract):
+        with mock.patch("atom_media.review._extract_video_frame", side_effect=extract):
             result = scene_review(project, output_dir=self.root / "video-review", video_path=video)
 
         self.assertTrue(samples)
@@ -235,7 +235,7 @@ class MediaReviewTest(unittest.TestCase):
             target.write_bytes(b"contact-sheet")
             return types.SimpleNamespace(returncode=0, stderr="")
 
-        with mock.patch("media_review.subprocess.run", side_effect=fake_run) as run:
+        with mock.patch("atom_media.review.subprocess.run", side_effect=fake_run) as run:
             _write_premium_contact_sheet(frames, target)
         filter_complex = run.call_args.args[0][run.call_args.args[0].index("-filter_complex") + 1]
         self.assertIn("[0:v]scale=360:640[s0]", filter_complex)

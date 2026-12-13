@@ -10,7 +10,7 @@ import os
 from pathlib import Path
 
 from atom_media.errors import MediaError
-from voice_runtime import VoiceRuntimeError, status as models_status, synthesize, transcribe as run_transcription
+from atom_media.voice import VoiceRuntimeError, status as models_status, synthesize, transcribe as run_transcription
 
 
 def client_home() -> Path:
