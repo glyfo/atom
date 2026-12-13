@@ -16,6 +16,7 @@ execution:
   executor: logic
 
 skills:
+  - audio.preparation
   - audio.evaluation
 
 acceptance:

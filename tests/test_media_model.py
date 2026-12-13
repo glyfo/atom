@@ -61,9 +61,9 @@ class MediaModelTests(unittest.TestCase):
                 self.assertEqual((before.format, before.required_fields), (after.format, after.required_fields), stage.id)
 
     NOT_REAL_YET = {
-        "audio.evaluation", "audio.mixing", "audio.preparation", "content.adaptation", "image.generation", "motion.camera", "motion.choreography", "motion.composition",
-        "motion.effects", "motion.evaluation", "motion.graphics", "motion.scene", "motion.synchronization", "motion.transition", "motion.typography", "profile.resolution",
-        "scene.composition", "scene.planning", "silence.generation", "text.extraction", "video.composition", "video.rendering", "voice.synthesis",
+        "content.adaptation", "image.generation", "motion.camera", "motion.choreography", "motion.composition",
+        "motion.effects", "motion.evaluation", "motion.graphics", "motion.scene", "motion.synchronization", "motion.transition", "motion.typography",
+        "scene.composition", "scene.planning", "text.extraction", "video.composition", "video.rendering",
     }
 
     def test_the_skills_that_still_have_a_placeholder_are_exactly_the_ones_listed(self) -> None:
