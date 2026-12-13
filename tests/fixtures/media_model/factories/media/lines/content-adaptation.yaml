@@ -1,11 +1,12 @@
 id: content-adaptation
 version: 1.0.0
 name: Content adaptation
-description: Write the social, article and email versions of a story that the business already told.
+description: Write the social, article and email versions of a story that the business already told, when someone asks for them.
 
 input_artifacts:
   - content-brief
   - directorial-treatment
+  - deliverable-request
 
 output_artifacts:
   - content-deliverables

@@ -1,0 +1,7 @@
+id: silence.generation
+version: 1.0.0
+name: Silence generation
+description: Generate a silent track as long as a production.
+implementation:
+  type: executable
+  entrypoint: run.py

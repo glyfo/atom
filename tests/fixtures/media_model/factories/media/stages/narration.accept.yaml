@@ -1,0 +1,23 @@
+id: narration.accept
+version: 1.0.0
+name: Accept narration
+objective: Check that a narration that a person recorded fits the plan, and take it as the narration.
+
+input_artifacts:
+  - operator-narration
+  - scene-plan
+  - resolved-media-profile
+
+output_artifacts:
+  - voice-audio
+
+execution:
+  mode: deterministic
+  executor: logic
+
+skills:
+  - audio.evaluation
+
+acceptance:
+  narration-fits-plan: The narration is not longer than the planned duration and has the audio format of the profile.
+  audio-within-limits: Loudness and peaks are within the limits of the profile.

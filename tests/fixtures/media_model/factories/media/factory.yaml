@@ -7,10 +7,12 @@ outputs:
   - resolved-media-profile
   - approved-treatment
   - approved-storyboard
-  - voice-audio
+  - narrative
   - scene-plan
   - video-blueprint
   - directorial-treatment
+  - voice-audio
+  - soundtrack
   - content-deliverables
   - approved-asset-set
   - approved-scene-components
@@ -33,6 +35,10 @@ lines:
   - newsletter-intake
   - profile-resolution
   - editorial-development
+  - narration-synthesis
+  - narration-intake
+  - soundtrack-silence
+  - soundtrack-music
   - content-adaptation
   - asset-production
   - scene-assembly

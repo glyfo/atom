@@ -1,0 +1,7 @@
+id: operator-narration
+version: 1.0.0
+name: Operator narration
+description: The operator narration of a video production.
+format: audio/wav
+contract:
+  kind: audio/wav

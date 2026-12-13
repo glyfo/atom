@@ -1,0 +1,15 @@
+id: narration-intake
+version: 1.0.0
+name: Narration intake
+description: Take a narration that a person recorded, after checking that it fits the plan.
+
+input_artifacts:
+  - operator-narration
+  - scene-plan
+  - resolved-media-profile
+
+output_artifacts:
+  - voice-audio
+
+stages:
+  - narration.accept

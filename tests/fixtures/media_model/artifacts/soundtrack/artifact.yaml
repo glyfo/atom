@@ -1,0 +1,7 @@
+id: soundtrack
+version: 1.0.0
+name: Soundtrack
+description: The soundtrack of a video production.
+format: audio/wav
+contract:
+  kind: audio/wav

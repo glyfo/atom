@@ -1,0 +1,15 @@
+id: soundtrack-music
+version: 1.0.0
+name: Soundtrack music
+description: Prepare music as the soundtrack of a video.
+
+input_artifacts:
+  - music-audio
+  - scene-plan
+  - resolved-media-profile
+
+output_artifacts:
+  - soundtrack
+
+stages:
+  - soundtrack.prepare

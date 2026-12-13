@@ -1,0 +1,21 @@
+id: soundtrack.silence
+version: 1.0.0
+name: Silence soundtrack
+objective: Make a silent soundtrack as long as the planned video.
+
+input_artifacts:
+  - scene-plan
+  - resolved-media-profile
+
+output_artifacts:
+  - soundtrack
+
+execution:
+  mode: deterministic
+  executor: logic
+
+skills:
+  - silence.generation
+
+acceptance:
+  length-matches-plan: The track is as long as the planned duration.

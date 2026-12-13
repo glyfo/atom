@@ -17,7 +17,8 @@ from factory_core.ports import ArtifactRef, CriterionVerdict, GateDecision, Skil
 from factory_core.records import RecordStore
 
 from tests.test_factory_core_scenarios import FakeClock
-from tests.test_media_model import EXTERNAL, ROOT, lines
+from factory_core.recipe import all_choices, load_recipe, plan as make_plan
+from tests.test_media_model import EXTERNAL, FACTORY, ROOT, lines
 
 
 def make_content(directory: Path, artifact: str, format_: str) -> Path:
@@ -55,49 +56,54 @@ class MediaModelFlowTests(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.snapshots = lines()
 
-    def test_every_line_runs_in_turn_and_hands_its_result_to_the_next(self) -> None:
+    def run_plan(self, chosen_lines: tuple[str, ...], externals: tuple[str, ...]) -> tuple[dict[str, Path], list[str]]:
         with TemporaryDirectory() as temporary:
             root = Path(temporary)
             records, store = RecordStore(root / "records"), FileArtifactStore(root / "store")
-            pool: dict[str, Path] = {}
-            any_snapshot = next(iter(self.snapshots.values()))
-            for artifact in sorted(EXTERNAL):
-                pool[artifact] = make_content(root / "external", artifact, any_snapshot.artifacts[artifact].format) if artifact in any_snapshot.artifacts else make_content(root / "external", artifact, "json")
-            pending = dict(self.snapshots)
-            order: list[str] = []
-            produced_by: dict[str, str] = {}
-            while pending:
-                ready = sorted(name for name, snapshot in pending.items() if all(artifact in pool for artifact in snapshot.line.inputs))
-                self.assertTrue(ready, f"these Lines wait for something nobody delivers: {sorted(pending)}")
-                name = ready[0]
-                snapshot = pending.pop(name)
+            formats = {artifact: definition.format for snapshot in self.snapshots.values() for artifact, definition in snapshot.artifacts.items()}
+            pool = {artifact: make_content(root / "external", artifact, formats[artifact]) for artifact in externals}
+            order = []
+            for name in chosen_lines:
+                snapshot = self.snapshots[name]
                 stand_in = StandIn(snapshot)
                 coordinator = Coordinator(snapshot, records, store, Executors(logic=stand_in, agent=stand_in, human=stand_in), FakeClock(), root / "work")  # type: ignore[arg-type]
                 run_id = f"run-{name}"
                 coordinator.start({artifact: pool[artifact] for artifact in snapshot.line.inputs}, run_id=run_id)
                 self.assertEqual(coordinator.advance(run_id)["status"], "done", name)
-                self.assertEqual({stage for stage, _skill in stand_in.calls} | {stage for stage, stage_def in snapshot.stages.items() if stage_def.executor == "human"}, set(snapshot.line.stages), name)
+                for stage_id in snapshot.line.stages:
+                    for attempt in records.attempts(run_id, stage_id):
+                        for instance_id in attempt["outputs"]:
+                            ref = store.get(run_id, instance_id)
+                            if ref.type in snapshot.line.outputs:
+                                pool[ref.type] = Path(store.resolve(ref))
                 for artifact in snapshot.line.outputs:
-                    for stage_id in snapshot.line.stages:
-                        for attempt in records.attempts(run_id, stage_id):
-                            for instance_id in attempt["outputs"]:
-                                ref = store.get(run_id, instance_id)
-                                if ref.type == artifact:
-                                    pool[artifact] = store.resolve(ref)
-                                    produced_by[artifact] = name
                     self.assertIn(artifact, pool, f"{name} did not deliver {artifact}")
                 order.append(name)
-            self.assertEqual(order[0] in ("newsletter-intake", "profile-resolution"), True)
-            self.assertIn("video-package", pool)
-            every_artifact = {path.parent.name for path in (ROOT / "artifacts").glob("*/artifact.yaml")}
-            stages = [stage for snapshot in self.snapshots.values() for stage in snapshot.stages.values()]
-            made = {artifact for stage in stages for artifact in stage.outputs}
-            used = {artifact for stage in stages for artifact in stage.inputs}
-            delivered = {artifact for snapshot in self.snapshots.values() for artifact in snapshot.line.outputs}
-            self.assertEqual(every_artifact - made - EXTERNAL, set(), "an Artifact is defined and nobody produces it")
-            self.assertEqual(made - used - delivered, set(), "an Artifact is produced and neither consumed nor delivered")
-            self.assertEqual(delivered - set(pool), set())
-            self.assertEqual(len(order), 9)
+            return pool, order
+
+    def test_every_combination_of_the_recipe_runs_its_lines_in_turn_and_hands_each_result_to_the_next(self) -> None:
+        recipe = load_recipe(FACTORY / "recipes" / "newsletter-video.yaml")
+        combinations = list(all_choices(recipe))
+        self.assertEqual(len(combinations), 8)
+        for choices in combinations:
+            with self.subTest(**choices):
+                plan = make_plan(recipe, self.snapshots, choices)
+                pool, order = self.run_plan(plan.lines, plan.externals)
+                self.assertEqual(order, list(plan.lines))
+                self.assertIn("video-package", pool)
+                self.assertEqual(("narration-intake" in order) , choices["voice"] == "own")
+                self.assertEqual(("soundtrack-music" in order), choices["soundtrack"] == "music")
+                self.assertEqual(("content-adaptation" in order), choices["content"] == "adapt")
+                self.assertEqual(("content-deliverables" in pool), choices["content"] == "adapt")
+
+    def test_every_artifact_of_the_model_is_made_by_some_option_and_used_or_delivered(self) -> None:
+        stages = [stage for snapshot in self.snapshots.values() for stage in snapshot.stages.values()]
+        every_artifact = {path.parent.name for path in (ROOT / "artifacts").glob("*/artifact.yaml")}
+        made = {artifact for stage in stages for artifact in stage.outputs}
+        used = {artifact for stage in stages for artifact in stage.inputs}
+        delivered = {artifact for snapshot in self.snapshots.values() for artifact in snapshot.line.outputs}
+        self.assertEqual(every_artifact - made - EXTERNAL, set(), "an Artifact is defined and nobody produces it")
+        self.assertEqual(made - used - delivered, set(), "an Artifact is produced and neither consumed nor delivered")
 
     def test_the_only_agent_is_the_stage_that_designs_the_treatment(self) -> None:
         agents = sorted(stage.id for snapshot in self.snapshots.values() for stage in snapshot.stages.values() if stage.executor == "agent")

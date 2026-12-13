@@ -1,0 +1,34 @@
+id: newsletter-video
+name: Newsletter to video
+description: Turn a newsletter into a finished vertical video, and write the content around it when someone asks for it.
+
+lines:
+  - profile-resolution
+  - newsletter-intake
+  - editorial-development
+  - asset-production
+  - scene-assembly
+  - video-composition
+  - master-render
+  - video-delivery
+
+slots:
+  voice:
+    synthesis:
+      - narration-synthesis
+    own:
+      - narration-intake
+  soundtrack:
+    none:
+      - soundtrack-silence
+    music:
+      - soundtrack-music
+  content:
+    skip:
+    adapt:
+      - content-adaptation
+
+default:
+  voice: synthesis
+  soundtrack: none
+  content: skip

@@ -9,10 +9,11 @@ import unittest
 
 from factory_core import yamlsubset
 from factory_core.definitions import DefinitionError, Snapshot, load_definitions
+from factory_core.recipe import load_recipe
 
 ROOT = Path(__file__).resolve().parents[1] / "tests" / "fixtures" / "media_model"
 FACTORY = ROOT / "factories" / "media"
-EXTERNAL = {"newsletter", "brand-profile", "composition-profile", "format-profile", "quality-profile"}
+EXTERNAL = {"newsletter", "brand-profile", "composition-profile", "format-profile", "quality-profile", "operator-narration", "music-audio", "deliverable-request"}
 MOST_STAGES_IN_A_LINE = 7
 
 
@@ -27,7 +28,7 @@ class MediaModelTests(unittest.TestCase):
         cls.stages = {stage_id: stage for snapshot in cls.lines.values() for stage_id, stage in snapshot.stages.items()}
 
     def test_every_line_loads_with_the_rules_of_core(self) -> None:
-        self.assertEqual(sorted(self.lines), ["asset-production", "content-adaptation", "editorial-development", "master-render", "newsletter-intake", "profile-resolution", "scene-assembly", "video-composition", "video-delivery"])
+        self.assertEqual(sorted(self.lines), ["asset-production", "content-adaptation", "editorial-development", "master-render", "narration-intake", "narration-synthesis", "newsletter-intake", "profile-resolution", "scene-assembly", "soundtrack-music", "soundtrack-silence", "video-composition", "video-delivery"])
 
     def test_no_line_is_long_and_the_stages_are_not_listed_twice(self) -> None:
         for name, snapshot in self.lines.items():
@@ -35,28 +36,29 @@ class MediaModelTests(unittest.TestCase):
         listed = [stage for snapshot in self.lines.values() for stage in snapshot.line.stages]
         self.assertEqual(len(listed), len(set(listed)))
 
-    def test_every_artifact_has_one_producer_across_the_whole_factory(self) -> None:
-        producers: dict[str, list[str]] = {}
-        for stage in self.stages.values():
-            for artifact in stage.outputs:
-                producers.setdefault(artifact, []).append(stage.id)
-        self.assertEqual({artifact: ids for artifact, ids in producers.items() if len(ids) > 1}, {})
+    def test_an_artifact_has_one_producer_unless_the_recipe_offers_the_producers_as_alternatives(self) -> None:
+        producers: dict[str, list[tuple[str, str]]] = {}
+        for name, snapshot in self.lines.items():
+            for stage in snapshot.stages.values():
+                for artifact in stage.outputs:
+                    producers.setdefault(artifact, []).append((name, stage.id))
+        recipe = load_recipe(FACTORY / "recipes" / "newsletter-video.yaml")
+        offered = [set(lines) for options in recipe.slots.values() for lines in options.values()]
+        for artifact, made_by in producers.items():
+            lines_that_make = {line for line, _stage in made_by}
+            self.assertEqual(len(lines_that_make), len(made_by), f"two Stages of one Line produce '{artifact}'")
+            if len(made_by) > 1:
+                alternatives = [{line for line in option if line in lines_that_make} for option in recipe.slots[next(slot for slot, options in recipe.slots.items() if any(lines_that_make & set(lines) for lines in options.values()))].values()]
+                self.assertEqual(set().union(*alternatives), lines_that_make, f"'{artifact}' has producers that the recipe does not offer as alternatives")
+                self.assertTrue(all(len(option) == 1 for option in alternatives))
+        self.assertTrue(offered)
 
     def test_what_a_line_receives_is_either_external_or_delivered_by_another_line(self) -> None:
-        delivered = {artifact: name for name, snapshot in self.lines.items() for artifact in snapshot.line.outputs}
+        delivered = {artifact for snapshot in self.lines.values() for artifact in snapshot.line.outputs}
         for name, snapshot in self.lines.items():
             for artifact in snapshot.line.inputs:
-                self.assertTrue(artifact in EXTERNAL or (artifact in delivered and delivered[artifact] != name), f"{name} receives '{artifact}' from nobody")
-
-    def test_the_lines_form_a_chain_with_no_cycle_between_them(self) -> None:
-        delivered = {artifact: name for name, snapshot in self.lines.items() for artifact in snapshot.line.outputs}
-        needs = {name: {delivered[a] for a in snapshot.line.inputs if a in delivered} for name, snapshot in self.lines.items()}
-        order: list[str] = []
-        while len(order) < len(needs):
-            ready = sorted(name for name, deps in needs.items() if name not in order and deps <= set(order))
-            self.assertTrue(ready, "the Lines depend on each other in a cycle")
-            order.append(ready[0])
-        self.assertIn(order[0], ("newsletter-intake", "profile-resolution"))
+                self.assertTrue(artifact in EXTERNAL or artifact in delivered, f"{name} receives '{artifact}' from nobody")
+                self.assertNotIn(artifact, snapshot.line.outputs)
 
     def test_a_skill_is_a_capability_and_never_has_the_id_of_a_stage(self) -> None:
         skills = {name for snapshot in self.lines.values() for name in snapshot.skills}
@@ -96,7 +98,8 @@ class MediaModelTests(unittest.TestCase):
         for stage_id in independent:
             self.assertEqual(set(delivery.stages[stage_id].inputs) & produced_here, set(), stage_id)
         editorial = self.lines["editorial-development"].stages
-        self.assertEqual(set(editorial["narration.produce"].inputs) & set(editorial["storyboard.plan"].outputs), set())
+        narration = self.lines["narration-synthesis"].stages["narration.produce"]
+        self.assertEqual(set(narration.inputs) & set(editorial["storyboard.plan"].outputs), set())
 
     def test_every_name_is_short_and_every_stage_says_what_it_checks(self) -> None:
         for stage in self.stages.values():

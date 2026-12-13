@@ -1,0 +1,7 @@
+id: music-audio
+version: 1.0.0
+name: Music audio
+description: The music audio of a video production.
+format: audio/wav
+contract:
+  kind: audio/wav

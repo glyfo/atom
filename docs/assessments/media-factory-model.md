@@ -1,6 +1,6 @@
 # Media Factory: the model, diagnosed and redesigned
 
-Status: version 2 of the design, with definitions that load and pass the rules of Core, and that run in turn with stand-in Skills. It is not wired to the Skills of Atom yet. The definitions are in `tests/fixtures/media_model/`, `tests/test_media_model.py` keeps the design rules, and `tests/test_media_model_flow.py` runs the nine Lines one after the other. The plan to build it is in [media-factory-plan.md](media-factory-plan.md).
+Status: version 3 of the design, with definitions that load and pass the rules of Core, and that run in turn with stand-in Skills. It is not wired to the Skills of Atom yet. The definitions are in `tests/fixtures/media_model/`, `tests/test_media_model.py` keeps the design rules, and `tests/test_media_model_flow.py` runs every combination of the recipe, Line after Line. The plan to build it is in [media-factory-plan.md](media-factory-plan.md).
 
 ## What was wrong
 
@@ -28,21 +28,26 @@ The old order was also a list of `depends_on`, so independent Stages ran one aft
 | R8 | A Stage with an open choice declares a closed set of Skills and a mode that says how much freedom it has |
 | R9 | A Stage states its executor. A Stage of commands is `logic` and a Stage of instructions is `agent`, and a Stage does not mix them, because an agent is given instructions only. The default of Core would send every `guided` Stage to an agent |
 | R10 | The input of a Line is one kind of document. Another kind of source gets its own intake Line that delivers the same `content-brief`, and the Lines after it do not change |
+| R11 | No input is optional. A thing that may or may not exist is an Artifact that more than one Line can deliver, and a recipe chooses the Line (see below) |
 
 ## The model
 
-Nine Lines, 23 Stages, 30 Skills and 37 Artifacts. The largest Line has six Stages. One Stage is run by an agent, six by a person and sixteen by commands, and each says so.
+Thirteen Lines, 26 Stages, 32 Skills and 41 Artifacts, and a recipe that says which Lines make a newsletter video. The largest Line has six Stages. One Stage is run by an agent, six by a person and nineteen by commands, and each says so.
 
 | Line | Stages | Delivers |
 | --- | --- | --- |
 | `newsletter-intake` | `source.extract` | the content brief |
 | `profile-resolution` | `profile.resolve` | the profile of the production |
-| `editorial-development` | `treatment.design`, `treatment.approve`, `narration.produce`, `storyboard.plan`, `storyboard.approve` | approved treatment, approved storyboard, narration, scene plan |
-| `content-adaptation` | `content.adapt` | social, article and email versions |
+| `narration-synthesis` | `narration.produce` | the narration, generated |
+| `narration-intake` | `narration.accept` | the narration, recorded by a person |
+| `soundtrack-silence` | `soundtrack.silence` | a silent soundtrack |
+| `soundtrack-music` | `soundtrack.prepare` | the music as the soundtrack |
+| `editorial-development` | `treatment.design`, `treatment.approve`, `storyboard.plan`, `storyboard.approve` | approved treatment, approved storyboard, narrative, scene plan |
+| `content-adaptation` | `content.adapt` | social, article and email versions, when someone asks for them |
 | `asset-production` | `assets.produce`, `assets.approve` | approved asset set |
 | `scene-assembly` | `scenes.build`, `scenes.approve` | approved scene components, previews |
 | `video-composition` | `timeline.compose`, `motion.design`, `timeline.approve` | approved timeline, motion plan |
-| `master-render` | `video.render`, `audio.mix` | master video, motion and audio reports |
+| `master-render` | `video.render`, `audio.mix` | master video, motion and audio reports. It receives a soundtrack and the narration |
 | `video-delivery` | `subtitles.generate`, `thumbnail.generate`, `video.validate`, `video.review`, `video.approve`, `deliverables.package` | the video package |
 
 `motion.design` is the Stage that fits the model best: it declares nine motion techniques and the quality evaluation, and chooses among them. Most of the old Stages were the opposite, one command each.
@@ -100,11 +105,35 @@ The direction was right and six details were wrong. Each was found by checking t
 | Trying to run the Stages | Three Stages mixed instructions and commands. An agent is given instructions only, so the command Skill would never have run | The loader refuses the mix, and the Stages were corrected |
 | Asking whether another kind of video fits | `editorial-development` required a newsletter, which closes the model to products, data and ads | An intake Line per kind of source (R10) |
 | Running the nine Lines in turn | Not a defect: it passes, and it shows that six Artifacts stay inside their Line and that none is produced without being used | Kept as a test |
-| Comparing with the old Factory | The four optional inputs of the old runner have no place: operator narration, music, a storyboard seed and a request for content | Open, needs a decision (below) |
+| Comparing with the old Factory | The four optional inputs of the old runner have no place: operator narration, music, a storyboard seed and a request for content | Version 3: alternatives chosen by a recipe, with no change to Core (below) |
 | Reading the runtime | A check Skill inside a Stage is called with the inputs of the Stage and not with what a sibling Skill just made. It works only through the shared workspace | Open: the request must carry what was produced so far |
 | Comparing with the old Factory | The review of each scene, with its decision and its revision target, was an Artifact, and now only the decision of the gate is recorded | Open, see the limits |
 
+## Optional inputs without optional inputs
+
+Core has no input that can be missing, and this version keeps it that way. The old runner had four: a narration that a person recorded, music, a request for content, and a storyboard seed. The model handles them as follows.
+
+**The idea.** A thing that may or may not exist becomes an Artifact that always exists, and the different ways of getting it are different Lines. The Lines that use it never know which way was taken.
+
+| Old optional input | In the model |
+| --- | --- |
+| Narration recorded by a person | `voice-audio` is delivered by `narration-synthesis` (generated) or by `narration-intake` (recorded, and checked against the plan) |
+| Music | `soundtrack` is delivered by `soundtrack-silence` or by `soundtrack-music`, and `audio.mix` always receives one |
+| Request for content | `content-adaptation` receives a `deliverable-request` and runs only when someone makes the request |
+| Storyboard seed | The same pattern, an alternative Line that delivers the brief of the storyboard. It is not built until it is needed |
+
+**The recipe.** `factories/media/recipes/newsletter-video.yaml` lists the Lines that always run and, for each choice (`voice`, `soundtrack`, `content`), the Lines that stand for each option. It is an Atom convention, and Core does not know about it. The runtime does three things with it:
+
+1. **It resolves a choice to Lines** and orders them by what each one receives, so that no Line starts before what it needs exists.
+2. **It says what the operator must bring** for that choice. Own voice needs `operator-narration`, music needs `music-audio`, and content needs `deliverable-request`.
+3. **It chooses from what the operator brings.** If a recording of narration is given, the own-voice option is chosen. This is the behavior of the old optional inputs, and an option that fits two things at once is reported as ambiguous and not guessed.
+
+The recipe is checked for every combination before anything runs: eight combinations of three choices, each a complete production with one deliverer for every Artifact. A Line that cannot be satisfied, two Lines that deliver the same Artifact, or two Lines that wait for each other are errors that name the problem.
+
+**What it costs.** Four Lines of one Stage each, and one file. A Line with a single Stage is a module and not an overhead of a long Line. The number of Lines grows with the number of ways of getting something, and the number of combinations grows with the number of choices, so a recipe with many choices needs the same check to stay trustworthy.
+
+**Why not optional inputs in Core.** An optional input makes a Line behave in two ways, and the definition no longer says what the Line does. With alternatives each Line does one thing, and what varies is the plan, which is data that can be checked.
+
 ## Open decisions
 
-- **Optional inputs.** Core has no optional input, and the Web use case already ran into it. Media needs it for music and for narration that a person supplies. Options: a finding for Core, or one Line variant for each case. A finding for Core is the better one, because two use cases show the need.
-- **Revision requests.** A person who rejects with a request for a change.
+- **A revision request.** A person who rejects with a request for a change. In the model it is a repeat of the Stage that produced the result, with the request recorded. Core has no outcome for it.

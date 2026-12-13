@@ -6,6 +6,7 @@ objective: Mix the narration and the music into the master video.
 input_artifacts:
   - rendered-video
   - voice-audio
+  - soundtrack
   - resolved-media-profile
 
 output_artifacts:

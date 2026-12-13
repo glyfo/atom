@@ -10,7 +10,7 @@ input_artifacts:
 output_artifacts:
   - approved-treatment
   - approved-storyboard
-  - voice-audio
+  - narrative
   - scene-plan
   - video-blueprint
   - directorial-treatment
@@ -18,6 +18,5 @@ output_artifacts:
 stages:
   - treatment.design
   - treatment.approve
-  - narration.produce
   - storyboard.plan
   - storyboard.approve

@@ -1,0 +1,14 @@
+id: soundtrack-silence
+version: 1.0.0
+name: Soundtrack silence
+description: Make a silent soundtrack for a video that has no music.
+
+input_artifacts:
+  - scene-plan
+  - resolved-media-profile
+
+output_artifacts:
+  - soundtrack
+
+stages:
+  - soundtrack.silence

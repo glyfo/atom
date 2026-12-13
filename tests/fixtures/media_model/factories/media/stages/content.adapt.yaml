@@ -1,11 +1,12 @@
 id: content.adapt
 version: 1.0.0
 name: Adapt content
-objective: Write the social, article and email versions of the story.
+objective: Write the social, article and email versions of the story that the request asks for.
 
 input_artifacts:
   - content-brief
   - directorial-treatment
+  - deliverable-request
 
 output_artifacts:
   - content-deliverables

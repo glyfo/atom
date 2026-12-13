@@ -8,6 +8,7 @@ input_artifacts:
   - motion-plan
   - approved-asset-set
   - voice-audio
+  - soundtrack
   - resolved-media-profile
 
 output_artifacts:

@@ -1,0 +1,23 @@
+id: soundtrack.prepare
+version: 1.0.0
+name: Prepare soundtrack
+objective: Prepare the music as a soundtrack as long as the planned video.
+
+input_artifacts:
+  - music-audio
+  - scene-plan
+  - resolved-media-profile
+
+output_artifacts:
+  - soundtrack
+
+execution:
+  mode: deterministic
+  executor: logic
+
+skills:
+  - audio.preparation
+
+acceptance:
+  length-matches-plan: The track is as long as the planned duration.
+  level-within-limits: The music is under the narration level of the profile.

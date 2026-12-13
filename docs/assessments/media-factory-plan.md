@@ -6,7 +6,7 @@ Status: plan. It follows [media-factory-model.md](media-factory-model.md), which
 
 | Piece | State |
 | --- | --- |
-| The model: nine Lines, 23 Stages, 30 Skills, 37 Artifacts | Designed. Loads, passes the validator of Core, runs in turn with stand-in Skills, and its design rules have tests |
+| The model: thirteen Lines, 26 Stages, 32 Skills, 41 Artifacts, and a recipe | Designed. Loads, passes the validator of Core, runs every combination of the recipe with stand-in Skills, and its design rules have tests |
 | The runtime core | Runs Factories in the Core format, with a Brand Factory and a four Stage slice of the delivery phase on real data |
 | The Skills of Atom as commands for the core | Three of 30 |
 | Contracts of the Artifacts | A format only. 42 contracts exist in the old definitions |
@@ -31,13 +31,13 @@ Exit: the delivery slice again, with the storage at most 1.2 times the input and
 
 ### Phase 1: a production that runs the Lines in order
 
-A small piece of Operations, `atom factory produce media`, that runs the Lines in the order of their Artifacts, passes the accepted instances from one Run to the next, waits for a person at a gate and resumes. It holds no state of its own: it reads the records.
+A small piece of Operations, `atom factory produce media`, that reads a recipe, chooses the options from what the operator brings, runs the Lines in the order of their Artifacts, passes the accepted instances from one Run to the next, waits for a person at a gate and resumes. It holds no state of its own: it reads the records. The recipe is resolved and checked by `factory_core/recipe.py`, which exists and is tested.
 
-Exit: the flow test of the model, with real stores and records, runs all nine Lines and can be stopped at any gate and resumed.
+Exit: the flow test of the model, with real stores and records, runs the eight combinations of the recipe and each can be stopped at any gate and resumed. `atom factory produce media --music song.wav` chooses the music option, and a file that fits two options is refused.
 
 ### Phase 2: the contracts
 
-Carry the required fields of the 42 existing contracts into the 37 Artifacts, add the eight new ones (`approved-*`, `timeline-draft`, `validation-report`, `review-report`), and write down which old Artifacts end. Validate each contract against the real outputs of the Run that was kept as a sample.
+Carry the required fields of the 42 existing contracts into the 41 Artifacts, add the twelve new ones (`approved-*`, `timeline-draft`, `validation-report`, `review-report`, `soundtrack` and the three inputs of the alternatives), and write down which old Artifacts end. Validate each contract against the real outputs of the Run that was kept as a sample.
 
 Exit: every Artifact of the sample Run passes the contract of its new Artifact.
 
@@ -64,7 +64,6 @@ Exit for each Line: its comparison passes, a failure of each criterion is tested
 | --- | --- | --- |
 | The request of a Skill carries what the Skills before it produced in the same Stage | The runtime core | A check Skill reads the output of a sibling without a file name agreed outside the definitions |
 | Skills report their cost: time, API charges, GPU time | Atom | The attempt records carry a cost and the view of cost per accepted video can be built from them |
-| Optional inputs | A finding for Core, then the runtime | Music and operator narration are back, as in the old runner |
 | A person's rejection with a revision request | A finding for Core, then the runtime | A reviewer can ask for a change to one scene, and the Stage runs again with the request |
 
 ### Phase 5: the cut-over
@@ -85,16 +84,17 @@ Exit: one runtime, one set of definitions, and the old tests of the Media Factor
 | --- | --- | --- |
 | G0 | Phase 0 | If the store does not reach its target, do not split the Lines, and keep the model with fewer handovers |
 | G1 | Lines 1 and 2 of phase 3 | If an adapter needs code inside the core, stop: the model failed its own test |
-| G2 | Phase 4 | The two findings for Core are published before more Lines are built, so that the Lines are not built twice |
+| G2 | Phase 4 | The finding for Core on revision requests is published before more Lines with reviews are built, so that they are not built twice |
 | G3 | Before the cut-over | The comparison on real work shows no worse result and no worse cost than the old runner |
 
 ## Risks
 
 - **The handover cost.** If the shared store does not remove it, the nine-Line split costs more than it gives, and the answer is fewer, longer Lines.
 - **The language-model Stages are the least tested.** The agent adapters were tested with simulated programs, never with a real model. The real ones come last, so that the rest does not wait for them.
+- **Recipes grow.** Each new choice doubles the combinations that must be checked. The check is automatic, and a recipe with many choices should be split.
 - **Contracts are slow and easy to underestimate.** Forty-odd contracts with fields that were never written as a schema.
 - **The old runner keeps changing.** Every change to it in the meantime has to be repeated in the model.
 
 ## What does not change
 
-Core has no new requirement for this plan, except the two findings. No code of media enters `factory_core`, and a test keeps it out.
+Core has no new requirement for this plan, except one finding: a revision request. No code of media enters `factory_core`, and a test keeps it out.

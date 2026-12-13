@@ -1,0 +1,15 @@
+id: narration-synthesis
+version: 1.0.0
+name: Narration synthesis
+description: Generate the narration of a video from its narrative and its approved treatment.
+
+input_artifacts:
+  - narrative
+  - approved-treatment
+  - resolved-media-profile
+
+output_artifacts:
+  - voice-audio
+
+stages:
+  - narration.produce
