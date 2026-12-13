@@ -4,14 +4,15 @@ Status: plan. It follows [media-factory-model.md](media-factory-model.md), which
 
 ## Where it stands
 
+Status: done. The plan was carried out, and the old runner is gone.
+
 | Piece | State |
 | --- | --- |
-| The model: thirteen Lines, 26 Stages, 32 Skills, 40 Artifacts, and a recipe | Loads, passes the validator of Core, runs every combination of the recipe with stand-in Skills, and its design rules have tests |
-| The runtime core | Runs Factories in the Core format, with a production that chains the Lines of a recipe, and records cost and tokens |
-| The delivery Line (`definitions/`) | Real Skills and real contracts. Compared with a finished Run of the old Factory: same package, same subtitles |
-| The short-video Factory (`definitions-short-video/`) | Real Skills and agents, from the brief or the recording to the approved video, with three decisions of a person |
-| The command line | `atom factory produce`, `decide`, `progress` and `cost` for any Factory in the Core format. The old `atom factory run media` stays for the newsletter video |
-| Costs | Skills that run here report a cost of zero, agents report what the CLI reports. The cost per production is `atom factory cost` |
+| The model: thirteen Lines, 28 Stages, 34 Skills and the Artifacts they pass, and a recipe | In `definitions/`. Loads, passes the validator of Core, runs every combination of the recipe, and its design rules have tests. No Skill is a placeholder |
+| The runtime core | Runs Factories in the Core format, chains the Lines of a recipe, resumes, and records cost and tokens in the Attempts |
+| The newsletter video | Real Skills in all thirteen Lines, run on this machine from the newsletter to the delivery package: 35 s, 1080x1920, with sound and subtitles, 0.36 USD of agent cost |
+| The short-video Factory (`definitions-short-video/`) | Real Skills and agents, from the brief or the recording to the approved video |
+| The command line | `atom factory produce`, `decide`, `progress`, `cost` and `list`. The old runner, its definitions, its bindings and its commands are removed |
 
 ## The sequence and why
 
@@ -72,15 +73,13 @@ Exit for each Line: its comparison passes, a failure of each criterion is tested
 | Skills report their cost: time, API charges, GPU time (done for money and tokens) | Atom | The attempt records carry a cost and `atom factory cost` adds it. GPU time is not reported |
 | A person's rejection with a revision request | A finding for Core, then the runtime | A reviewer can ask for a change to one scene, and the Stage runs again with the request |
 
-### Phase 5: the cut-over
+### Phase 5: the cut-over (done)
 
-Done: the command line for the new runtime (`produce`, `decide`, `progress`, `cost`) and the costs in the Attempt records.
+The command line of the new runtime (`produce`, `decide`, `progress`, `cost`, `list`) exists, the Attempt records carry cost and tokens, and the old runner is removed together with its definitions (`factories/media`, `skills/media`, the old Artifacts), its bindings (`factory_bindings`), its commands (`status`, `approve-*`, `submit-*-review`, `resume`, `retry-stage`, `annotate-stage`, `export-case`, and `run` for media) and its tests. The Brand Factory stays, in the Core format.
 
-Not done, on purpose: pointing `atom factory run media` to the new production and removing the old runner. Gate G3 asks for a comparison on real work with no worse result and cost, and only one of the thirteen Lines of the newsletter video has real Skills. The old runner is the only thing that makes a newsletter video today, so it stays until the Lines of phase 3 exist. The short-video Factory has no old runner and uses the new runtime only.
+Gate G3, the comparison with the old runner on real work, was not run: the owner said that earlier Runs do not matter, so the old runner was retired once the whole newsletter video ran on the new one. The check that stands in its place is a full run, from the newsletter to the delivery package, through `atom factory produce`.
 
-When the Lines of phase 3 are done: point `atom factory run media` to the new production, keep the old runner for one release for a comparison on real work, then remove the old runner, the old definitions, the bindings and the two names of the Line fields.
-
-Exit: one runtime, one set of definitions, and the old tests of the Media Factory replaced by the golden comparisons.
+Exit reached: one runtime and one set of definitions for the Media Factory.
 
 ### Phase 6: use it to answer the commercial questions
 
