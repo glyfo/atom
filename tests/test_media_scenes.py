@@ -44,3 +44,41 @@ class SceneAssemblyTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PremiumWithImagesTests(unittest.TestCase):
+    """A premium project with generated images: the opening and the closing borrow an image of the story when the storyboard has none for them."""
+
+    def test_a_project_with_generated_images_and_the_premium_policy_composes_and_gets_its_components(self) -> None:
+        import copy
+        from PIL import Image
+
+        from factory_adapters.media import assets, editorial
+        from tests.media_support import profile_inputs, resolved_profile, sample_blueprint, sample_brief, sample_treatment
+
+        def fake_image(prompt: str, path: Path, width: int, height: int, steps: int) -> dict:
+            Image.new("RGB", (width, height), (30, 60, 90)).save(path)
+            return {"profile": "fake-model"}
+
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            pipeline = Pipeline(root)
+            profile_dir = root / "premium-profile"
+            work = root / "profile-work"
+            work.mkdir()
+            from factory_adapters.media import profiles
+
+            profiles.profile_resolution(request(work, profile_inputs(profile_dir, quality="premium")), work)
+            pipeline.files["resolved-media-profile"] = work / "resolved-media-profile.json"
+            blueprint = copy.deepcopy(sample_blueprint())
+            for scene, layout in zip(blueprint["scenes"], ("split-editorial", "evidence-card", "split-editorial")):
+                scene.update({"visual_mode": "generated_image", "visual_direction": "a sensor in a vine row", "image_prompt": "a soil sensor in a vine row, morning light, open space at the top", "asset_required": True, "layout": layout})
+            pipeline.store("content-brief", sample_brief())
+            pipeline.store("video-blueprint", blueprint)
+            pipeline.store("approved-treatment", sample_treatment())
+            pipeline.run(editorial.scene_planning, "plan", {name: pipeline.files[name] for name in ("content-brief", "resolved-media-profile", "video-blueprint", "approved-treatment")})
+            pipeline.files["approved-storyboard"] = pipeline.files["storyboard"]
+            pipeline.run(assets.produce_assets, "assets", {name: pipeline.files[name] for name in ("approved-storyboard", "scene-plan", "resolved-media-profile")}, generate=fake_image)
+            pipeline.files["approved-asset-set"] = pipeline.files["asset-set"]
+            result = pipeline.run(scenes.scene_composition, "components", {name: pipeline.files[name] for name in ("approved-asset-set", "scene-plan", "video-blueprint", "resolved-media-profile")})
+            self.assertTrue(all(item["passed"] for item in result["verdicts"].values()), result)

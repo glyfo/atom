@@ -257,6 +257,7 @@ def compose(storyboard: dict[str, Any], pattern: str, output_dir: Path, *, sourc
         scenes[0]["layout"] = "hero-image"
         scenes[-1]["layout"] = "closing-frame"
         image_scenes = [scene for scene in scenes if scene.get("kind") == "content" and scene.get("image")]
+        bookend_assets = storyboard.get("bookend_assets", {})
         if image_scenes and not (isinstance(bookend_assets, dict) and bookend_assets.get("hook", {}).get("image_path")):
             scenes[0]["image"] = image_scenes[0]["image"]
         if image_scenes and not (isinstance(bookend_assets, dict) and bookend_assets.get("cta", {}).get("image_path")):
