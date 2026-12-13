@@ -1,0 +1,9 @@
+id: validation-report
+version: 1.0.0
+name: Validation report
+description: What the checks of the video found.
+format: json
+contract:
+  required_fields:
+    - status
+    - duration_seconds

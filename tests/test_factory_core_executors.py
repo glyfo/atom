@@ -72,6 +72,8 @@ class ResultParsingTests(unittest.TestCase):
             outside.write_text("{}", encoding="utf-8")
             (workspace / "link.json").symlink_to(outside)
             self.assertEqual(contained(workspace, "ok.json"), (workspace / "ok.json").resolve())
+            (workspace / "folder").mkdir()
+            self.assertEqual(contained(workspace, "folder"), (workspace / "folder").resolve())
             for bad in ("../outside.json", str(outside), "missing.json", "link.json", "", None, 5):
                 with self.subTest(bad=bad), self.assertRaises(ExecutorOutputError):
                     contained(workspace, bad)

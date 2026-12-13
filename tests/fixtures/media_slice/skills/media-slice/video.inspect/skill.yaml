@@ -1,0 +1,7 @@
+id: video.inspect
+version: 1.0.0
+name: Inspect video
+description: Decode a video completely and report its format, audio and duration.
+implementation:
+  type: executable
+  entrypoint: inspect.py

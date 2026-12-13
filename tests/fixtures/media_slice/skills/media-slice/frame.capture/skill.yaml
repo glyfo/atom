@@ -1,0 +1,7 @@
+id: frame.capture
+version: 1.0.0
+name: Capture a frame
+description: Save one frame of a video as a PNG image.
+implementation:
+  type: executable
+  entrypoint: capture.py

@@ -1,0 +1,19 @@
+id: thumbnail.generate
+version: 1.0.0
+name: Generate thumbnail
+objective: Take a still of the final video at one second.
+
+input_artifacts:
+  - video
+
+output_artifacts:
+  - thumbnail
+
+execution:
+  mode: deterministic
+
+skills:
+  - frame.capture
+
+acceptance:
+  still-exists: The still is a PNG image that is not empty.

@@ -408,6 +408,16 @@ class PlanningAndDefinitions(unittest.TestCase):
         with self.assertRaises(Exception):
             load_definitions(FIXTURE, "../toy", "brief-to-package")
 
+    def test_a_line_output_the_factory_does_not_declare_is_refused(self) -> None:
+        with TemporaryDirectory() as temporary:
+            copy = Path(temporary) / "d"
+            shutil.copytree(FIXTURE, copy)
+            factory = copy / "factories/toy/factory.yaml"
+            factory.write_text(factory.read_text(encoding="utf-8").replace("outputs:\n  - package\n", "outputs:\n  - brief\n"), encoding="utf-8")
+            with self.assertRaises(DefinitionError) as raised:
+                load_definitions(copy, "toy", "brief-to-package")
+            self.assertTrue(any("which its Factory does not declare" in problem for problem in raised.exception.problems), raised.exception.problems)
+
     def test_a_human_gate_needs_one_input_and_one_output(self) -> None:
         with TemporaryDirectory() as temporary:
             copy = Path(temporary) / "d"

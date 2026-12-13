@@ -61,8 +61,17 @@ def contract_problems(definition: ArtifactDefinition, content: Path) -> list[str
     return [f"missing required field '{field}'" for field in definition.required_fields if field not in value]
 
 
+def _plain_name(name: str) -> str:
+    """The name a stored file keeps: one path segment, so that a Skill that depends on a name or an extension still works."""
+    if not name or name in (".", "..") or "/" in name or "\\" in name or "\x00" in name:
+        raise InvalidRecordError("Artifact content", [f"'{name}' is not a plain file name"])
+    return name
+
+
 class FileArtifactStore:
-    """Layout: <root>/<run>/artifacts/<id>/{content,instance.json}. The id is the type and the start of the digest.
+    """Layout: <root>/<run>/artifacts/<id>/{instance.json,data/<name>}. The id is the type and the start of the digest.
+
+    The content keeps the name of the file or directory that was stored, because the Skills that use it may depend on it.
 
     Storing the same content again with the same type, origin and validation returns the instance that exists.
     """
@@ -78,6 +87,7 @@ class FileArtifactStore:
     def put(self, run_id: str, artifact_type: str, type_version: str, source: Path, produced_by: Mapping[str, str], validation: str) -> ArtifactRef:
         validate_identifier(artifact_type, "Artifact type")
         digest = sha256_of(source)
+        name = _plain_name(source.name)
         wanted = {"type": artifact_type, "type_version": type_version, "produced_by": dict(produced_by), "validation": {"status": validation}}
         for number in range(1, 1000):
             artifact_id = f"{artifact_type}-{digest[:16]}" + ("" if number == 1 else f"-{number}")
@@ -85,7 +95,7 @@ class FileArtifactStore:
             existing = self._existing(directory)
             if existing is None:
                 try:
-                    return self._create(run_id, artifact_id, directory, source, digest, wanted)
+                    return self._create(run_id, artifact_id, directory, source, digest, wanted, name)
                 except FileExistsError:
                     existing = self._existing(directory)  # another writer took this id between the check and the write
             if existing is not None and all(existing.get(key) == value for key, value in wanted.items()):
@@ -99,12 +109,12 @@ class FileArtifactStore:
         except FileNotFoundError:
             return None
 
-    def _create(self, run_id: str, artifact_id: str, directory: Path, source: Path, digest: str, wanted: dict[str, object]) -> ArtifactRef:
-        directory.mkdir(parents=True, exist_ok=True)
-        content = directory / "content"
+    def _create(self, run_id: str, artifact_id: str, directory: Path, source: Path, digest: str, wanted: dict[str, object], name: str) -> ArtifactRef:
+        (directory / "data").mkdir(parents=True, exist_ok=True)
+        content = directory / "data" / name
         if not content.exists() or sha256_of(content) != digest:  # a leftover from an interrupted write is never adopted unchecked
             self._copy_durably(source, content)
-        instance = {"id": artifact_id, "location": f"artifacts/{artifact_id}/content", "digest": {"algorithm": "sha256", "value": digest}, **wanted}
+        instance = {"id": artifact_id, "location": f"artifacts/{artifact_id}/data/{name}", "digest": {"algorithm": "sha256", "value": digest}, **wanted}
         problems = validate(instance, load_schema("artifact-instance"))
         if problems:
             raise InvalidRecordError("Artifact instance", problems)
@@ -149,7 +159,10 @@ class FileArtifactStore:
         return ArtifactRef(run_id, str(record["id"]), str(record["type"]), str(record["type_version"]), str(record["location"]), str(digest["value"]), str(validation["status"]))
 
     def resolve(self, ref: ArtifactRef) -> Path:
-        content = self._directory(ref.run_id, ref.artifact_id) / "content"
+        parts = Path(ref.location).parts
+        if len(parts) != 4 or parts[:2] != ("artifacts", ref.artifact_id) or parts[2] != "data":
+            raise FileNotFoundError(f"Artifact instance '{ref.artifact_id}' has a location that is not in the store")
+        content = self._directory(ref.run_id, ref.artifact_id) / "data" / _plain_name(parts[3])
         if not content.exists():
             raise FileNotFoundError(f"Artifact instance '{ref.artifact_id}' is not stored")
         return content

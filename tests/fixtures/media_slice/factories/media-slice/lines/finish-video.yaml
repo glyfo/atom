@@ -1,0 +1,20 @@
+id: finish-video
+version: 1.0.0
+name: Finish video
+description: Check a finished video, take a still of it, record a person's approval and package it with its subtitles.
+
+input_artifacts:
+  - video
+  - subtitles
+  - review-evidence
+
+output_artifacts:
+  - video-package
+  - thumbnail
+  - validation-report
+
+stages:
+  - video.validate
+  - thumbnail.generate
+  - video.approve
+  - deliverables.package

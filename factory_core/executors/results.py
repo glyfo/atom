@@ -14,15 +14,15 @@ class ExecutorOutputError(RuntimeError):
 
 
 def contained(workspace: Path, relative: object) -> Path:
-    """Resolve an output path that must stay inside the workspace. Absolute paths and escapes are refused."""
+    """Resolve an output path, a file or a directory, that must stay inside the workspace. Absolute paths and escapes are refused."""
     if not isinstance(relative, str) or not relative or Path(relative).is_absolute():
         raise ExecutorOutputError(f"Output path must be relative to the workspace: {relative!r}")
     root = workspace.resolve()
     target = (root / relative).resolve()
     if root != target and root not in target.parents:
         raise ExecutorOutputError(f"Output path leaves the workspace: {relative!r}")
-    if not target.is_file():
-        raise ExecutorOutputError(f"Output file does not exist: {relative!r}")
+    if not target.is_file() and not target.is_dir():
+        raise ExecutorOutputError(f"Output does not exist: {relative!r}")
     return target
 
 

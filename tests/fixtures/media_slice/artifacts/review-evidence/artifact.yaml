@@ -1,0 +1,7 @@
+id: review-evidence
+version: 1.0.0
+name: Review evidence
+description: The review records that go with the video.
+format: directory
+contract:
+  kind: directory

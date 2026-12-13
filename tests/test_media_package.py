@@ -37,6 +37,43 @@ class MediaPackageTest(unittest.TestCase):
             self.assertEqual("manifest.json", Path(result["manifest"]).name)
             self.assertFalse((package_dir / "package.json").exists())
 
+    def make(self, root: Path, bound_to: str | None = "digest", sampled_at: str | None = None):
+        video = root / "final.mp4"
+        subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=s=160x90:r=30:d=2", "-an", "-c:v", "libx264", "-pix_fmt", "yuv420p", str(video)], check=True)
+        review = root / "review"
+        review.mkdir()
+        report = {"result": "passed", "final_video_sampled": sampled_at or str(video)}
+        if bound_to == "digest":
+            report["final_video_sha256"] = hashlib.sha256(video.read_bytes()).hexdigest()
+        (review / "report.json").write_text(json.dumps(report))
+        subtitles = root / "subtitles.srt"
+        subtitles.write_text("1\n00:00:00,000 --> 00:00:01,000\nA caption\n", encoding="utf-8")
+        return video, review, subtitles
+
+    def test_the_review_is_bound_to_the_content_of_the_video_and_not_to_its_path(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            video, review, subtitles = self.make(root, sampled_at="/where/the/video/was/when/it/was/sampled.mp4")
+            moved = root / "kept" / "by" / "reference"
+            moved.mkdir(parents=True)
+            shutil.copy2(video, moved / "video.mp4")
+            result = package_video(moved / "video.mp4", review, root / "package", human_reviewed=True, subtitles_path=subtitles)
+            self.assertTrue(Path(result["manifest"]).is_file())
+
+    def test_a_video_that_changed_after_the_review_or_a_review_without_a_digest_is_refused(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            video, review, subtitles = self.make(root)
+            with video.open("ab") as handle:
+                handle.write(b"x")
+            with self.assertRaisesRegex(MediaPackageError, "Video changed after scene review"):
+                package_video(video, review, root / "package", human_reviewed=True, subtitles_path=subtitles)
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            video, review, subtitles = self.make(root, bound_to=None)
+            with self.assertRaisesRegex(MediaPackageError, "must sample this exact final video"):
+                package_video(video, review, root / "package", human_reviewed=True, subtitles_path=subtitles)
+
 
 if __name__ == "__main__":
     unittest.main()

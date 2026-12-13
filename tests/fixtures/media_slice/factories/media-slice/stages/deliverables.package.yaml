@@ -1,0 +1,21 @@
+id: deliverables.package
+version: 1.0.0
+name: Package deliverables
+objective: Package the approved video with its subtitles and its review evidence.
+
+input_artifacts:
+  - approved-video
+  - subtitles
+  - review-evidence
+
+output_artifacts:
+  - video-package
+
+execution:
+  mode: deterministic
+
+skills:
+  - delivery.package
+
+acceptance:
+  package-complete: The package holds the video, the subtitles and a manifest.

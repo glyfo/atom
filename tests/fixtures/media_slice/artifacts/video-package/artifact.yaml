@@ -1,0 +1,10 @@
+id: video-package
+version: 1.0.0
+name: Video package
+description: The video, its subtitles and its stills, ready to deliver.
+format: directory
+contract:
+  required_fields:
+    - manifest.json
+    - video.mp4
+    - subtitles.srt

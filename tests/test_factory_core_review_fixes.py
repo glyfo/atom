@@ -70,8 +70,8 @@ class ArtifactStoreTests(unittest.TestCase):
             store = FileArtifactStore(root / "store")
             digest = sha256_of(source)
             leftover = root / "store" / "run-1" / "artifacts" / f"outline-{digest[:16]}"
-            leftover.mkdir(parents=True)
-            (leftover / "content").write_text("partial", encoding="utf-8")
+            (leftover / "data").mkdir(parents=True)
+            (leftover / "data" / "source.json").write_text("partial", encoding="utf-8")
             ref = store.put("run-1", "outline", "1.0.0", source, {"kind": "imported", "source": "t"}, "passed")
             self.assertTrue(store.verify(ref))
             self.assertEqual(sha256_of(store.resolve(ref)), digest)

@@ -1,0 +1,7 @@
+id: thumbnail
+version: 1.0.0
+name: Thumbnail
+description: A still frame of the video.
+format: image/png
+contract:
+  kind: image/png

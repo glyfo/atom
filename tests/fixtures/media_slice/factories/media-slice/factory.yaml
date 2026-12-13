@@ -1,0 +1,10 @@
+id: media-slice
+name: Media delivery slice
+version: 0.1.0
+purpose: Check a finished video, take its still, record a person's approval and package it, to try the runtime core on real media.
+outputs:
+  - video-package
+  - thumbnail
+  - validation-report
+lines:
+  - finish-video

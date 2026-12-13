@@ -133,7 +133,7 @@ def _skill(raw: dict[str, object], directory: Path, problems: list[str]) -> Skil
     return SkillDefinition(str(raw["id"]), str(raw["version"]), str(implementation.get("type", "")), entrypoint, instructions, raw, directory)  # type: ignore[union-attr]
 
 
-def _check_graph(line: LineDefinition, stages: dict[str, StageDefinition], problems: list[str]) -> None:
+def _check_graph(line: LineDefinition, stages: dict[str, StageDefinition], factory_outputs: tuple[str, ...], problems: list[str]) -> None:
     producers: dict[str, list[str]] = {}
     for stage_id in line.stages:
         for artifact in stages[stage_id].outputs:
@@ -148,6 +148,8 @@ def _check_graph(line: LineDefinition, stages: dict[str, StageDefinition], probl
     for artifact in line.outputs:
         if artifact not in producers:
             problems.append(f"no Stage produces Line output '{artifact}'")
+    undeclared = [artifact for artifact in line.outputs if artifact not in factory_outputs]
+    problems.extend(f"Line '{line.id}' produces the Artifact '{artifact}', which its Factory does not declare" for artifact in undeclared)
     ordered: list[str] = []
     for _ in line.stages:
         for stage_id in line.stages:
@@ -182,7 +184,7 @@ def load_definitions(root: Path, factory_id: str, line_id: str) -> Snapshot:
     artifacts = _load_artifacts(root, line, stages, problems)
     if problems:
         raise DefinitionError(problems)
-    _check_graph(line, stages, problems)
+    _check_graph(line, stages, _strings(factory_raw.get("outputs")), problems)
     for stage in stages.values():
         problems.extend(_stage_problems(stage, skills))
     if problems:

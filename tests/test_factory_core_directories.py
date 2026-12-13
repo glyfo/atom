@@ -58,6 +58,26 @@ class DirectoryArtifactTests(unittest.TestCase):
         (store.resolve(ref) / "dir" / "b.txt").write_text("tampered", encoding="utf-8")
         self.assertFalse(store.verify(ref))
 
+    def test_a_stored_file_and_a_stored_directory_keep_their_names_and_extensions(self) -> None:
+        store = FileArtifactStore(self.root / "store")
+        origin = {"kind": "imported", "source": "test"}
+        video = self.root / "final video.mp4"
+        video.write_bytes(b"data")
+        ref = store.put("run-1", "video", "1.0.0", video, origin, "passed")
+        self.assertEqual(store.resolve(ref).name, "final video.mp4")
+        self.assertTrue(ref.location.endswith("/data/final video.mp4"))
+        folder = tree(self.root / "review", {"report.json": "{}"})
+        self.assertEqual(store.resolve(store.put("run-1", "review", "1.0.0", folder, origin, "passed")).name, "review")
+
+    def test_a_location_that_is_not_in_the_store_is_not_resolved(self) -> None:
+        store = FileArtifactStore(self.root / "store")
+        source = self.root / "a.json"
+        source.write_text("{}", encoding="utf-8")
+        ref = store.put("run-1", "outline", "1.0.0", source, {"kind": "imported", "source": "t"}, "passed")
+        for location in ("../../x", "artifacts/other/data/a.json", f"artifacts/{ref.artifact_id}/data/../../x", "artifacts"):
+            with self.assertRaises(FileNotFoundError):
+                store.resolve(ref.__class__(ref.run_id, ref.artifact_id, ref.type, ref.type_version, location, ref.sha256, ref.validation))
+
     def test_storing_the_same_directory_twice_gives_one_instance(self) -> None:
         source = tree(self.root / "source", {"a.txt": "one"})
         store = FileArtifactStore(self.root / "store")

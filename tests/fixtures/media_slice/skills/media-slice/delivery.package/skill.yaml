@@ -1,0 +1,7 @@
+id: delivery.package
+version: 1.0.0
+name: Package a delivery
+description: Gather an approved video, its subtitles and its review evidence into one delivery directory.
+implementation:
+  type: executable
+  entrypoint: package.py

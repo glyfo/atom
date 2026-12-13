@@ -1,0 +1,7 @@
+id: approved-video
+version: 1.0.0
+name: Approved video
+description: The final video after a person approved it.
+format: video/mp4
+contract:
+  kind: video/mp4

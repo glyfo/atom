@@ -76,10 +76,12 @@ def package_video(video_path: Path, review_dir: Path, output_dir: Path, *, human
         raise MediaPackageError(f"Cannot read scene review report: {report_path}") from error
     if report.get("result") != "passed":
         raise MediaPackageError("Deterministic scene-review checks did not pass")
-    if Path(report.get("final_video_sampled") or "").expanduser().resolve() != video:
-        raise MediaPackageError("Scene review must sample this exact final video before packaging")
+    # The review is bound to the content of the video and not to where it was when it was sampled: a video that a runtime
+    # keeps by reference has another path, and the digest is the stronger proof of the same video.
     expected_hash = report.get("final_video_sha256")
-    if not expected_hash or expected_hash != _sha256(video):
+    if not expected_hash:
+        raise MediaPackageError("Scene review must sample this exact final video before packaging")
+    if expected_hash != _sha256(video):
         raise MediaPackageError("Video changed after scene review; rerun scene-review before packaging")
     try:
         validation = validate_video(video)
