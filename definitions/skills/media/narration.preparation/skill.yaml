@@ -1,0 +1,7 @@
+id: narration.preparation
+version: 1.0.0
+name: Narration preparation
+description: Bring a recording of narration to the audio format of a production.
+implementation:
+  type: executable
+  entrypoint: run.py

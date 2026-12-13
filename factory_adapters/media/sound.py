@@ -100,13 +100,14 @@ def silence_generation(request: Mapping[str, object], workspace: Path) -> dict[s
     return {"outputs": {"soundtrack": "soundtrack.wav"}, "verdicts": {"length-matches-plan": _verdict(abs(length - seconds) <= limits(request)["plan_tolerance_seconds"], f"{length:.2f} s for a plan of {seconds:.2f} s")}}
 
 
-# --- audio.preparation: soundtrack.prepare and narration.accept ---------------------------------------------------------
+# --- narration.preparation: narration.accept; music.preparation: soundtrack.prepare ---------------------------------------
 
-def audio_preparation(request: Mapping[str, object], workspace: Path) -> dict[str, object]:
-    outputs = request["outputs"]
-    if "voice-audio" in outputs:  # type: ignore[operator]
-        _wav(input_path(request, "operator-narration"), workspace / "voice.wav")
-        return {"outputs": {"voice-audio": "voice.wav"}, "verdicts": {}}
+def narration_preparation(request: Mapping[str, object], workspace: Path) -> dict[str, object]:
+    _wav(input_path(request, "operator-narration"), workspace / "voice.wav")
+    return {"outputs": {"voice-audio": "voice.wav"}, "verdicts": {}}
+
+
+def music_preparation(request: Mapping[str, object], workspace: Path) -> dict[str, object]:
     seconds, bound = planned_seconds(request), limits(request)
     music = workspace / "music.wav"
     _wav(input_path(request, "music-audio"), music, f"loudnorm=I={bound['music_target_lufs']}:TP=-3:LRA=11")
@@ -121,7 +122,7 @@ def audio_preparation(request: Mapping[str, object], workspace: Path) -> dict[st
     }}
 
 
-# --- audio.evaluation: narration.accept and audio.mix -----------------------------------------------------------------
+# --- mix.evaluation: audio.mix; narration.evaluation: narration.accept -----------------------------------------------------------------
 
 def _silences(path: Path, total: float, longest: float, longest_tail: float) -> list[dict[str, float]]:
     """The silences that nobody planned. One inside the video must be shorter than `longest`; the quiet at the very end may last up to
@@ -139,16 +140,19 @@ def _silences(path: Path, total: float, longest: float, longest_tail: float) -> 
     return found
 
 
-def audio_evaluation(request: Mapping[str, object], workspace: Path) -> dict[str, object]:
+def mix_evaluation(request: Mapping[str, object], workspace: Path) -> dict[str, object]:
     bound = limits(request)
-    if "audio-report" in request["outputs"]:  # type: ignore[operator]
-        video = produced_path(request, "video")
-        total = duration_of(video)
-        levels, silences = _levels(video), _silences(video, total, bound["max_silence_seconds"], bound["max_tail_silence_seconds"])
-        within, detail = _within(levels, bound)
-        report = {"status": "succeeded", "skill": "audio-evaluate", "result": "passed" if within and not silences else "failed", "audio": {"measured_levels": levels, "silences": silences, "limits": bound}, "video_duration_seconds": total}
-        (workspace / "audio-report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
-        return {"outputs": {"audio-report": "audio-report.json"}, "verdicts": {"audio-within-limits": _verdict(within, detail), "no-unplanned-silence": _verdict(not silences, f"{len(silences)} silences that nobody planned (more than {bound['max_silence_seconds']} s inside, or {bound['max_tail_silence_seconds']} s at the end)")}}
+    video = produced_path(request, "video")
+    total = duration_of(video)
+    levels, silences = _levels(video), _silences(video, total, bound["max_silence_seconds"], bound["max_tail_silence_seconds"])
+    within, detail = _within(levels, bound)
+    report = {"status": "succeeded", "skill": "audio-evaluate", "result": "passed" if within and not silences else "failed", "audio": {"measured_levels": levels, "silences": silences, "limits": bound}, "video_duration_seconds": total}
+    (workspace / "audio-report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
+    return {"outputs": {"audio-report": "audio-report.json"}, "verdicts": {"audio-within-limits": _verdict(within, detail), "no-unplanned-silence": _verdict(not silences, f"{len(silences)} silences that nobody planned (more than {bound['max_silence_seconds']} s inside, or {bound['max_tail_silence_seconds']} s at the end)")}}
+
+
+def narration_evaluation(request: Mapping[str, object], workspace: Path) -> dict[str, object]:
+    bound = limits(request)
     voice, seconds = produced_path(request, "voice-audio"), planned_seconds(request)
     within, detail = _within(_levels(voice), bound)
     length = duration_of(voice)

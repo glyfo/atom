@@ -28,7 +28,7 @@ skills:
   - motion.effects
   - motion.synchronization
   - motion.choreography
-  - quality.evaluation
+  - composition.evaluation
 
 acceptance:
   quality-policy-passes: The composition meets the quality policy of the profile: image coverage, layout variety, typography budget and source-backed visuals.

@@ -93,8 +93,8 @@ class MediaModelTests(unittest.TestCase):
         for stage in self.stages.values():
             for skill in stage.skills:
                 uses.setdefault(skill, []).append(stage.id)
-        self.assertGreaterEqual(len(uses["video.composition"]), 2)
-        self.assertGreaterEqual(len(uses["quality.evaluation"]), 2)
+        self.assertEqual({"content.adapt", "treatment.design"}, set(uses["brand.composition"]))
+        self.assertEqual({skill for skill, stages in uses.items() if len(stages) > 1}, {"brand.composition"}, "a Skill that two Stages use does the same thing for both")
         self.assertGreaterEqual(len(self.stages["motion.design"].skills), 9)
         self.assertTrue(all(any(skill in stage.skills for stage in self.stages.values()) for snapshot in self.lines.values() for skill in snapshot.skills))
 
@@ -108,9 +108,9 @@ class MediaModelTests(unittest.TestCase):
 
     def test_checks_are_part_of_the_stage_that_produces_the_result(self) -> None:
         self.assertIn("motion.evaluation", self.stages["video.render"].skills)
-        self.assertIn("audio.evaluation", self.stages["audio.mix"].skills)
+        self.assertIn("mix.evaluation", self.stages["audio.mix"].skills)
         self.assertIn("captions.verification", self.stages["subtitles.generate"].skills)
-        self.assertIn("quality.evaluation", self.stages["motion.design"].skills)
+        self.assertIn("composition.evaluation", self.stages["motion.design"].skills)
         for retired in ("motion.evaluate", "audio.evaluate", "captions.verify", "scene.preview", "sequence.preview", "release.approve"):
             self.assertNotIn(retired, self.stages)
 

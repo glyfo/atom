@@ -16,8 +16,8 @@ execution:
   executor: logic
 
 skills:
-  - audio.preparation
-  - audio.evaluation
+  - narration.preparation
+  - narration.evaluation
 
 acceptance:
   narration-fits-plan: The narration is not longer than the planned duration and has the audio format of the profile.

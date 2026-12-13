@@ -19,7 +19,7 @@ execution:
 
 skills:
   - scene.composition
-  - video.composition
+  - scene.previewing
 
 acceptance:
   every-scene-built: Every planned scene has its components and its preview.

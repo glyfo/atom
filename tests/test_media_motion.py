@@ -8,7 +8,6 @@ import unittest
 
 from factory_adapters.media import motion
 from factory_adapters.media.atom_skill import AtomSkillError
-from factory_adapters.media.dispatch import by_output
 from factory_core.artifacts import contract_problems
 from factory_core.definitions import load_definitions
 
@@ -50,10 +49,6 @@ class MotionTests(unittest.TestCase):
         work = self.pipeline.work("alone")
         with self.assertRaises(AtomSkillError):
             motion.motion_skill("motion.camera")(request(work, {"timeline-draft": self.pipeline.files["timeline-draft"]}), work)
-
-    def test_a_skill_shared_by_two_stages_refuses_a_result_it_does_not_make(self) -> None:
-        with self.assertRaises(ValueError):
-            by_output({"a": lambda request, workspace: {}})({"outputs": ["b"]}, Path("."))
 
 
 if __name__ == "__main__":

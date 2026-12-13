@@ -1,0 +1,7 @@
+id: mix.evaluation
+version: 1.0.0
+name: Mix evaluation
+description: Measure the loudness, the peaks and the silences of a mixed video and write the audio report.
+implementation:
+  type: executable
+  entrypoint: run.py

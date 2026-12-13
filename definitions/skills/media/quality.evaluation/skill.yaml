@@ -1,7 +1,0 @@
-id: quality.evaluation
-version: 1.0.0
-name: Quality evaluation
-description: Judge a production against the quality policy of its profile.
-implementation:
-  type: executable
-  entrypoint: run.py

@@ -19,7 +19,7 @@ execution:
 
 skills:
   - audio.mixing
-  - audio.evaluation
+  - mix.evaluation
 
 acceptance:
   audio-within-limits: Loudness and peaks are within the limits of the profile.

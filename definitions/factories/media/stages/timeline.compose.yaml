@@ -18,7 +18,7 @@ execution:
   executor: logic
 
 skills:
-  - video.composition
+  - timeline.composition
 
 acceptance:
   timeline-matches-plan: The timeline follows the scene plan and its timing.

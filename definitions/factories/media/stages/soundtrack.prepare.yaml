@@ -16,7 +16,7 @@ execution:
   executor: logic
 
 skills:
-  - audio.preparation
+  - music.preparation
 
 acceptance:
   length-matches-plan: The track is as long as the planned duration.

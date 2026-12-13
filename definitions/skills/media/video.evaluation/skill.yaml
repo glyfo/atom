@@ -1,0 +1,7 @@
+id: video.evaluation
+version: 1.0.0
+name: Video evaluation
+description: Review a finished video against the composition that was approved for it and the quality policy, and bind the review to the video.
+implementation:
+  type: executable
+  entrypoint: run.py

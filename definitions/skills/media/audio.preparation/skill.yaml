@@ -1,7 +1,0 @@
-id: audio.preparation
-version: 1.0.0
-name: Audio preparation
-description: Bring recorded audio to the format of a production: narration as it is, music trimmed, faded and leveled to the planned length.
-implementation:
-  type: executable
-  entrypoint: run.py

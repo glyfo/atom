@@ -38,7 +38,7 @@ class MasterRenderTests(unittest.TestCase):
         mixing = self.pipeline.work("mix")
         mix_inputs = {"rendered-video": video, "voice-audio": files["voice-audio"], "soundtrack": silence / "soundtrack.wav", "resolved-media-profile": files["resolved-media-profile"]}
         mixed = sound.audio_mixing(request(mixing, mix_inputs, outputs=("video", "audio-report")), mixing)
-        report = sound.audio_evaluation(request(mixing, mix_inputs, {"video": mixing / mixed["outputs"]["video"]}, outputs=("video", "audio-report")), mixing)
+        report = sound.mix_evaluation(request(mixing, mix_inputs, {"video": mixing / mixed["outputs"]["video"]}, outputs=("video", "audio-report")), mixing)
         self.assertTrue(all(item["passed"] for item in report["verdicts"].values()), report)
 
 

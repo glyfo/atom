@@ -1,0 +1,7 @@
+id: composition.evaluation
+version: 1.0.0
+name: Composition evaluation
+description: Judge the composition of a video (quality policy, motion plan, synchronization) and check that its sequence preview plays.
+implementation:
+  type: executable
+  entrypoint: run.py

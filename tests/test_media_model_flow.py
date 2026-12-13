@@ -111,7 +111,7 @@ class MediaModelFlowTests(unittest.TestCase):
 
     def test_a_skill_of_a_stage_receives_what_the_skills_before_it_in_the_stage_produced(self) -> None:
         snapshot = self.snapshots["scene-assembly"]
-        self.assertEqual(snapshot.stages["scenes.build"].skills, ("scene.composition", "video.composition"))
+        self.assertEqual(snapshot.stages["scenes.build"].skills, ("scene.composition", "scene.previewing"))
         seen: list[tuple[str, list[str]]] = []
 
         class Recorder(StandIn):
@@ -128,7 +128,7 @@ class MediaModelFlowTests(unittest.TestCase):
             coordinator.start(inputs, run_id="run-1")
             coordinator.advance("run-1")
         self.assertEqual(seen[0], ("scene.composition", []))
-        self.assertEqual(seen[1], ("video.composition", ["scene-components", "scene-previews"]))
+        self.assertEqual(seen[1], ("scene.previewing", ["scene-components", "scene-previews"]))
 
     def test_the_only_agent_is_the_stage_that_designs_the_treatment(self) -> None:
         agents = sorted(stage.id for snapshot in self.snapshots.values() for stage in snapshot.stages.values() if stage.executor == "agent")

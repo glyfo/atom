@@ -1,0 +1,7 @@
+id: scene.previewing
+version: 1.0.0
+name: Scene previewing
+description: Render the composed project and keep a still of every scene for a person to look at.
+implementation:
+  type: executable
+  entrypoint: run.py

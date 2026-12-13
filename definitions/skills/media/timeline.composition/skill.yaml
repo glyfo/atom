@@ -1,0 +1,7 @@
+id: timeline.composition
+version: 1.0.0
+name: Timeline composition
+description: Give the composed project the effects of its profile, which makes it the draft of the timeline.
+implementation:
+  type: executable
+  entrypoint: run.py

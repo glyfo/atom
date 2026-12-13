@@ -1,0 +1,7 @@
+id: music.preparation
+version: 1.0.0
+name: Music preparation
+description: Trim, fade and level a track of music to the planned length of a production.
+implementation:
+  type: executable
+  entrypoint: run.py

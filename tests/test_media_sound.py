@@ -76,8 +76,8 @@ class SoundTests(unittest.TestCase):
         work = self.work("quiet-voice")
         faint = tone(self.root / "faint.wav", 4, 220, 0.02)
         inputs = {"operator-narration": faint, "scene-plan": self.plan, "resolved-media-profile": self.profile}
-        prepared = sound.audio_preparation(request(work, inputs, outputs=("voice-audio",)), work)
-        result = sound.audio_evaluation(request(work, inputs, {"voice-audio": work / prepared["outputs"]["voice-audio"]}, outputs=("voice-audio",)), work)  # type: ignore[arg-type]
+        prepared = sound.narration_preparation(request(work, inputs, outputs=("voice-audio",)), work)
+        result = sound.narration_evaluation(request(work, inputs, {"voice-audio": work / prepared["outputs"]["voice-audio"]}, outputs=("voice-audio",)), work)  # type: ignore[arg-type]
         self.assertFalse(result["verdicts"]["audio-within-limits"]["passed"])
 
     def test_silence_is_as_long_as_the_plan(self) -> None:
@@ -88,7 +88,7 @@ class SoundTests(unittest.TestCase):
     def test_music_is_trimmed_to_the_plan_and_kept_under_the_narration(self) -> None:
         work = self.work("music")
         music = tone(self.root / "music.wav", 2, 330, 0.9)
-        result = sound.audio_preparation(request(work, {"music-audio": music, "scene-plan": self.plan, "resolved-media-profile": self.profile}, outputs=("soundtrack",)), work)
+        result = sound.music_preparation(request(work, {"music-audio": music, "scene-plan": self.plan, "resolved-media-profile": self.profile}, outputs=("soundtrack",)), work)
         self.assertTrue(all(item["passed"] for item in result["verdicts"].values()), result)
         self.assertAlmostEqual(6, sound.duration_of(work / "soundtrack.wav"), delta=0.2)
 
@@ -96,16 +96,16 @@ class SoundTests(unittest.TestCase):
         recording = tone(self.root / "voice-in.wav", 4, 220, 0.8)
         work = self.work("accept")
         inputs = {"operator-narration": recording, "scene-plan": self.plan, "resolved-media-profile": self.profile}
-        prepared = sound.audio_preparation(request(work, inputs, outputs=("voice-audio",)), work)
-        result = sound.audio_evaluation(request(work, inputs, {"voice-audio": work / prepared["outputs"]["voice-audio"]}, outputs=("voice-audio",)), work)  # type: ignore[arg-type]
+        prepared = sound.narration_preparation(request(work, inputs, outputs=("voice-audio",)), work)
+        result = sound.narration_evaluation(request(work, inputs, {"voice-audio": work / prepared["outputs"]["voice-audio"]}, outputs=("voice-audio",)), work)  # type: ignore[arg-type]
         self.assertTrue(all(item["passed"] for item in result["verdicts"].values()), result)
 
     def test_a_narration_longer_than_the_plan_is_not_accepted(self) -> None:
         long = tone(self.root / "long.wav", 9, 220, 0.8)
         work = self.work("long")
         inputs = {"operator-narration": long, "scene-plan": self.plan, "resolved-media-profile": self.profile}
-        prepared = sound.audio_preparation(request(work, inputs, outputs=("voice-audio",)), work)
-        result = sound.audio_evaluation(request(work, inputs, {"voice-audio": work / prepared["outputs"]["voice-audio"]}, outputs=("voice-audio",)), work)  # type: ignore[arg-type]
+        prepared = sound.narration_preparation(request(work, inputs, outputs=("voice-audio",)), work)
+        result = sound.narration_evaluation(request(work, inputs, {"voice-audio": work / prepared["outputs"]["voice-audio"]}, outputs=("voice-audio",)), work)  # type: ignore[arg-type]
         self.assertFalse(result["verdicts"]["narration-fits-plan"]["passed"])
 
     def test_the_mix_has_the_picture_and_the_sound_and_its_report_says_whether_the_levels_hold(self) -> None:
@@ -115,7 +115,7 @@ class SoundTests(unittest.TestCase):
         silence = self.silent()
         inputs = {"rendered-video": picture, "voice-audio": voice, "soundtrack": silence, "resolved-media-profile": self.profile}
         mixed = sound.audio_mixing(request(work, inputs, outputs=("video", "audio-report")), work)
-        report = sound.audio_evaluation(request(work, inputs, {"video": work / mixed["outputs"]["video"]}, outputs=("video", "audio-report")), work)  # type: ignore[arg-type]
+        report = sound.mix_evaluation(request(work, inputs, {"video": work / mixed["outputs"]["video"]}, outputs=("video", "audio-report")), work)  # type: ignore[arg-type]
         self.assertEqual({"audio-within-limits", "no-unplanned-silence"}, set(report["verdicts"]))
         self.assertEqual([], contract_problems(artifact("master-render", "audio-report"), work / "audio-report.json"))
 
@@ -126,7 +126,7 @@ class SoundTests(unittest.TestCase):
         voice = tone(self.root / "tail-voice.wav", 3, 220, 0.8)
         inputs = {"rendered-video": picture, "voice-audio": voice, "soundtrack": silent, "resolved-media-profile": self.profile}
         mixed = sound.audio_mixing(request(work, inputs, outputs=("video", "audio-report")), work)
-        report = sound.audio_evaluation(request(work, inputs, {"video": work / mixed["outputs"]["video"]}, outputs=("video", "audio-report")), work)  # type: ignore[arg-type]
+        report = sound.mix_evaluation(request(work, inputs, {"video": work / mixed["outputs"]["video"]}, outputs=("video", "audio-report")), work)  # type: ignore[arg-type]
         self.assertTrue(report["verdicts"]["no-unplanned-silence"]["passed"], report)
 
     def test_a_mix_with_a_long_silence_is_not_accepted(self) -> None:
@@ -136,7 +136,7 @@ class SoundTests(unittest.TestCase):
         voice = tone(self.root / "short-voice.wav", 1, 220, 0.8)
         inputs = {"rendered-video": picture, "voice-audio": voice, "soundtrack": silent, "resolved-media-profile": self.profile}
         mixed = sound.audio_mixing(request(work, inputs, outputs=("video", "audio-report")), work)
-        report = sound.audio_evaluation(request(work, inputs, {"video": work / mixed["outputs"]["video"]}, outputs=("video", "audio-report")), work)  # type: ignore[arg-type]
+        report = sound.mix_evaluation(request(work, inputs, {"video": work / mixed["outputs"]["video"]}, outputs=("video", "audio-report")), work)  # type: ignore[arg-type]
         self.assertFalse(report["verdicts"]["no-unplanned-silence"]["passed"])
 
 

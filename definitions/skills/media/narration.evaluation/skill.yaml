@@ -1,0 +1,7 @@
+id: narration.evaluation
+version: 1.0.0
+name: Narration evaluation
+description: Check that a narration is not longer than the plan and that its loudness and peaks are within the limits.
+implementation:
+  type: executable
+  entrypoint: run.py

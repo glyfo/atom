@@ -72,7 +72,7 @@ Thirteen Lines, 26 Stages, 32 Skills and 40 Artifacts, and a recipe that says wh
 | `video.render` and `motion.evaluate` | `video.render`, with the motion evaluation as a Skill and the report as an output |
 | `audio.mix` and `audio.evaluate` | `audio.mix`, with the audio evaluation as a Skill and the report as an output |
 | `subtitles.generate` and `captions.verify` | `subtitles.generate`, with the verification as a Skill |
-| `thumbnail.generate`, `video.validate`, `video.review` | the same, with `quality.evaluation` shared by two Stages |
+| `thumbnail.generate`, `video.validate`, `video.review` | the same, with `video.evaluation` as the Skill of the review |
 | `deliverables.package` with the release gate | `video.approve` and `deliverables.package` |
 | `release.approve` | removed: the recorded decision of `video.approve` is the release evidence |
 
@@ -81,7 +81,7 @@ Thirteen Lines, 26 Stages, 32 Skills and 40 Artifacts, and a recipe that says wh
 - **Parallelism by definition.** Subtitles, still, validation and review no longer wait for each other, and the narration and the storyboard run together. The order comes only from the Artifacts.
 - **Reuse.** Approving the storyboard once serves many variations, and one approved asset set serves several formats. A change to the delivery repeats only the delivery.
 - **One producer for every Artifact.** `quality-report` and `timeline` are no longer written by two Stages.
-- **Skills mean something.** Thirty capabilities, shared (`video.composition` and `quality.evaluation` serve two Stages each), instead of 36 names that mostly echo Stages.
+- **Skills mean something.** Capabilities with one meaning each: a Skill that two Stages use does the same thing for both (only `brand.composition` is shared), and one that would do two things is two Skills (`narration.evaluation` and `mix.evaluation`, `scene.previewing` and `timeline.composition`). The old model had 36 names that mostly echoed Stages.
 - **Decisions are visible.** Six `human` Stages, one for each decision, each bound to the content it approves.
 
 ## What the model does not solve

@@ -16,7 +16,7 @@ execution:
   executor: logic
 
 skills:
-  - quality.evaluation
+  - video.evaluation
 
 acceptance:
   quality-policy-evaluated: Every rule of the quality policy is evaluated.
