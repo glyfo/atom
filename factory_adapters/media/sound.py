@@ -12,7 +12,9 @@ import re
 import subprocess
 from typing import Mapping
 
-from factory_adapters.media.atom_skill import AtomSkillError, input_path, invoke, produced_path
+from atom_media.errors import MediaError
+from atom_media.speech import speak
+from factory_adapters.media.atom_skill import AtomSkillError, input_path, produced_path
 from factory_adapters.media.short_video import _ffmpeg, _json, _verdict, duration_of
 from media_audio import MediaAudioError, _loudness, mix_audio
 
@@ -76,7 +78,10 @@ def voice_synthesis(request: Mapping[str, object], workspace: Path) -> dict[str,
     text = " ".join(str(part) for part in (document.get("opening", ""), *document.get("beats", []), document.get("closing", "")) if str(part).strip())  # type: ignore[union-attr]
     words, rate = len(text.split()), pace
     for attempt in range(2):
-        invoke("voice-generate", "--narrative", str(narrative), "--output", str(workspace / "voice.wav"), "--language", language, "--rate", str(rate), cwd=workspace)
+        try:
+            speak(text, workspace / "voice.wav", language=language, rate=rate)
+        except MediaError as error:
+            raise AtomSkillError(str(error)) from error
         spoken = words / duration_of(workspace / "voice.wav") * 60
         if attempt == 0 and abs(spoken - pace) / pace > 0.04:
             rate = max(80, min(300, round(rate * pace / spoken)))

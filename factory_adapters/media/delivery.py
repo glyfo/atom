@@ -12,8 +12,11 @@ import shutil
 import subprocess
 from typing import Mapping
 
-from factory_adapters.media.atom_skill import AtomSkillError, input_path, invoke, produced_path
-from media_package import MediaPackageError, package_video
+from atom_media.errors import MediaError
+from atom_media.speech import transcribe
+from factory_adapters.media.atom_skill import AtomSkillError, input_path, produced_path
+from local_skills import LocalSkillError, validate_video, verify_captions
+from media_package import MediaPackageError, generate_thumbnail, package_video
 from media_review import scene_review
 
 
@@ -32,24 +35,37 @@ def speech_transcription(request: Mapping[str, object], workspace: Path) -> dict
     completed = subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", str(video), "-vn", "-ac", "1", "-ar", "16000", str(audio)], capture_output=True, text=True, check=False)
     if completed.returncode != 0:
         raise AtomSkillError(f"the audio of the video could not be extracted: {completed.stderr.strip()[:500]}")
-    result = invoke("audio-transcribe", "--input", str(audio), "--output", str(workspace / "subtitles.srt"), cwd=workspace)
-    return {"outputs": {"subtitles": "subtitles.srt"}, "verdicts": {"captions-match-audio": _verdict(int(result.get("segments", 0)) > 0, f"{result.get('segments')} segments in {result.get('language')}")}}
+    try:
+        spoken = transcribe(audio, workspace / "subtitles.srt")
+    except MediaError as error:
+        raise AtomSkillError(str(error)) from error
+    segments = len(spoken["segments"])  # type: ignore[arg-type]
+    return {"outputs": {"subtitles": "subtitles.srt"}, "verdicts": {"captions-match-audio": _verdict(segments > 0, f"{segments} segments in {spoken.get('language')}")}}
 
 
 def captions_verification(request: Mapping[str, object], workspace: Path) -> dict[str, object]:
     """Check that every subtitle is timed inside the video."""
-    result = invoke("captions-verify", "--input", str(produced_path(request, "subtitles")), "--video", str(input_path(request, "video")), cwd=workspace)
+    try:
+        result = verify_captions(produced_path(request, "subtitles"), input_path(request, "video"))
+    except LocalSkillError as error:
+        raise AtomSkillError(str(error)) from error
     return {"outputs": {}, "verdicts": {"captions-timed": _verdict(result.get("result") == "passed", f"{result.get('cues')} cues in {result.get('video_duration_seconds')} s")}}
 
 
 def thumbnail_capture(request: Mapping[str, object], workspace: Path) -> dict[str, object]:
-    result = invoke("thumbnail-generate", "--input", str(input_path(request, "video")), "--output", str(workspace / "thumbnail.png"), "--timestamp", "1.0", cwd=workspace)
+    try:
+        result = generate_thumbnail(input_path(request, "video"), workspace / "thumbnail.png", timestamp_seconds=1.0)
+    except MediaPackageError as error:
+        raise AtomSkillError(str(error)) from error
     png = (workspace / "thumbnail.png").read_bytes()
     return {"outputs": {"thumbnail": "thumbnail.png"}, "verdicts": {"still-exists": _verdict(png[:8] == b"\x89PNG\r\n\x1a\n" and int(result.get("bytes", 0)) > 0, f"{result.get('bytes')} bytes")}}
 
 
 def video_validation(request: Mapping[str, object], workspace: Path) -> dict[str, object]:
-    report = invoke("video-validate", "--input", str(input_path(request, "video")), cwd=workspace)
+    try:
+        report = validate_video(input_path(request, "video"))
+    except LocalSkillError as error:
+        raise AtomSkillError(str(error)) from error
     (workspace / "validation-report.json").write_text(json.dumps(report), encoding="utf-8")
     audio = report.get("audio") or {}
     canvas = (_profile(request).get("format_rules") or {}).get("canvas") or {}  # type: ignore[union-attr]

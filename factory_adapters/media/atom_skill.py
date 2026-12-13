@@ -1,37 +1,21 @@
-"""The adapter between the command protocol of the runtime core and the Skills of Atom.
+"""The protocol of a Skill that is code: one JSON request on standard input and one JSON result on standard output.
 
-An Atom Skill is a command with arguments that prints one JSON document. The core speaks one JSON request on standard input
-and one JSON result on standard output. This module translates between the two, and nothing in factory_core knows about it.
+A Skill is a handler `(request, workspace) -> result`. `serve` reads the request, calls the handler and prints the result. Nothing in
+factory_core knows about this module.
 """
 
 from __future__ import annotations
 
 import json
 from pathlib import Path
-import subprocess
 import sys
 from typing import Callable, Mapping
 
-ATOM_CLIENT = Path(__file__).resolve().parents[2] / "atom_client.py"
 Handler = Callable[[Mapping[str, object], Path], Mapping[str, object]]
 
 
 class AtomSkillError(RuntimeError):
-    """An Atom Skill failed or printed something that is not a JSON document."""
-
-
-def invoke(command: str, *arguments: str, cwd: Path) -> dict[str, object]:
-    """Run `atom skill <command>` and return the JSON document it prints."""
-    completed = subprocess.run([sys.executable, str(ATOM_CLIENT), "skill", command, *arguments], cwd=cwd, capture_output=True, text=True, check=False)
-    if completed.returncode != 0:
-        raise AtomSkillError((completed.stderr.strip() or completed.stdout.strip() or f"{command} failed")[:2000])
-    try:
-        document = json.loads(completed.stdout)
-    except json.JSONDecodeError as error:
-        raise AtomSkillError(f"{command} did not print a JSON document: {error}") from error
-    if not isinstance(document, dict) or document.get("status") != "succeeded":
-        raise AtomSkillError(f"{command} did not succeed: {str(document)[:500]}")
-    return document
+    """A Skill failed: its message says why, for a person."""
 
 
 def input_path(request: Mapping[str, object], artifact_type: str) -> Path:

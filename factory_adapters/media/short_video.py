@@ -14,7 +14,9 @@ import subprocess
 from typing import Mapping, Sequence
 
 
-from factory_adapters.media.atom_skill import AtomSkillError, input_path, invoke
+from atom_media.errors import MediaError
+from atom_media.speech import speak, transcribe
+from factory_adapters.media.atom_skill import AtomSkillError, input_path
 
 GAP_SECONDS = 0.25
 COVER_TOLERANCE = 0.12
@@ -122,10 +124,11 @@ def voice_synthesis(request: Mapping[str, object], workspace: Path) -> dict[str,
     concat: list[str] = []
     elapsed = 0.0
     for index, text in enumerate(texts):
-        narrative = parts / f"line-{index}.json"
-        narrative.write_text(json.dumps({"opening": text}), encoding="utf-8")
         spoken = parts / f"line-{index}.wav"
-        invoke("voice-generate", "--narrative", str(narrative), "--output", str(spoken), "--language", language, cwd=workspace)
+        try:
+            speak(text, spoken, language=language)
+        except MediaError as error:
+            raise AtomSkillError(str(error)) from error
         length = duration_of(spoken)
         lines.append({"text": text, "start": round(elapsed, 3), "end": round(elapsed + length, 3)})
         concat += [f"file '{spoken}'", f"file '{parts / 'gap.wav'}'"]
@@ -151,8 +154,10 @@ def speech_transcription(request: Mapping[str, object], workspace: Path) -> dict
     seconds = duration_of(recording)
     audio = workspace / "speech.wav"
     _ffmpeg("-i", str(recording), "-vn", "-ac", "1", "-ar", "16000", str(audio))
-    invoke("audio-transcribe", "--input", str(audio), "--output", str(workspace / "speech.srt"), cwd=workspace)
-    evidence = _json(workspace / "speech.json")
+    try:
+        evidence = transcribe(audio, workspace / "speech.srt")
+    except MediaError as error:
+        raise AtomSkillError(str(error)) from error
     segments = [{"start": round(float(item["start"]), 3), "end": round(float(item["end"]), 3), "text": str(item["text"]).strip()} for item in evidence["segments"]]  # type: ignore[union-attr]
     (workspace / "transcript.json").write_text(json.dumps({"language": evidence.get("language"), "duration_seconds": round(seconds, 3), "segments": segments}, ensure_ascii=False, indent=2), encoding="utf-8")
     inside = bool(segments) and all(0 <= item["start"] < item["end"] <= seconds + 0.5 for item in segments)

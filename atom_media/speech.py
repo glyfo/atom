@@ -1,0 +1,37 @@
+"""Speak a text and transcribe an audio with the local models, in this process.
+
+These used to run as `atom skill voice-generate` and `atom skill audio-transcribe`, which started the whole command line for each call.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+
+from atom_media.errors import MediaError
+from voice_runtime import VoiceRuntimeError, status as models_status, synthesize, transcribe as run_transcription
+
+
+def client_home() -> Path:
+    return Path(os.environ.get("ATOM_CLIENT_HOME", Path.home() / "Library" / "Application Support" / "Atom"))
+
+
+def speak(text: str, output: Path, *, language: str = "en", rate: int = 180) -> dict[str, object]:
+    """Write the speech of `text` to a WAV at `output` and return what the voice model reports."""
+    home = client_home()
+    try:
+        if not models_status(home)["ready"]:
+            raise MediaError("The local voice models are not installed. Run `atom voice install` first.")
+        return synthesize(home, text, output, voice=None, language=language, rate=rate)
+    except VoiceRuntimeError as error:
+        raise MediaError(str(error)) from error
+
+
+def transcribe(source: Path, output: Path) -> dict[str, object]:
+    """Write timed subtitles (SRT) to `output` and the words with their times to its `.json`, and return the language and the segments."""
+    try:
+        run_transcription(client_home(), source, output, language=None)
+    except VoiceRuntimeError as error:
+        raise MediaError(str(error)) from error
+    return json.loads(output.with_suffix(".json").read_text(encoding="utf-8"))
