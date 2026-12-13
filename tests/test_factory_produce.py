@@ -1,0 +1,143 @@
+"""Produce with a Factory in the Core format: start, wait for a person, decide, resume, and count the cost."""
+
+from __future__ import annotations
+
+import io
+import json
+from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+from dataclasses import replace
+
+import atom_client
+from factory_adapters.produce import DEFINITION_SETS, ProduceError, Workbench, parse_pairs
+from factory_core.coordinator import Executors
+from factory_core.ports import SkillResult
+
+from tests.test_short_video import StandIn, make_content, lines
+
+DEFINITIONS = DEFINITION_SETS["short-video"]
+
+
+class Priced(StandIn):
+    """A stand-in that reports a cost for the agent Stages only, as a real agent does."""
+
+    def execute(self, request, instructions=None, allowed_skills=None):  # type: ignore[no-untyped-def]
+        result: SkillResult = super().execute(request, instructions, allowed_skills)
+        if instructions is not None:
+            return replace(result, cost={"amount": 0.25, "currency": "USD"}, tokens={"input": 100, "output": 10})
+        return replace(result, cost={"amount": 0.0, "currency": "USD"})
+
+
+def executors(snapshot, artifacts, gate):  # type: ignore[no-untyped-def]
+    stand_in = Priced(snapshot)
+    return Executors(logic=stand_in, agent=stand_in, human=gate)  # type: ignore[arg-type]
+
+
+class ProduceTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self._directory = TemporaryDirectory()
+        self.addCleanup(self._directory.cleanup)
+        self.root = Path(self._directory.name)
+        snapshots = lines()
+        self.inputs = {
+            "video-brief": make_content(self.root / "in", snapshots["faceless-intake"], "video-brief"),
+            "resolved-media-profile": make_content(self.root / "in", snapshots["faceless-intake"], "resolved-media-profile"),
+        }
+        self.bench = Workbench(self.root / "productions", "p1", executors)
+
+    def start(self) -> dict:
+        return self.bench.produce("short-video", "short-video", self.inputs, {"source": "faceless"})
+
+    def test_a_production_runs_to_its_first_decision_and_says_what_waits(self) -> None:
+        state = self.start()
+        self.assertEqual("waiting", state["status"])
+        wanted = state["decisions_wanted"]
+        self.assertEqual(["track.review"], [item["stage"] for item in wanted])
+        self.assertTrue(Path(wanted[0]["path"]).exists())
+        self.assertEqual(["done", "waiting"], [line["status"] for line in state["lines"]])
+
+    def test_each_decision_continues_the_production_until_it_is_done(self) -> None:
+        self.start()
+        seen = []
+        for _ in range(3):
+            state = self.bench.decide(True, "editor", "ok")
+            seen.append(state["status"])
+        self.assertEqual(["waiting", "waiting", "done"], seen)
+        with self.assertRaises(ProduceError):
+            self.bench.decide(True, "editor")
+
+    def test_a_rejection_ends_the_line_and_is_reported(self) -> None:
+        self.start()
+        state = self.bench.decide(False, "editor", "the track is wrong")
+        self.assertEqual("failed", state["status"])
+
+    def test_a_decision_may_name_the_stage_and_a_wrong_name_decides_nothing(self) -> None:
+        self.start()
+        with self.assertRaises(ProduceError):
+            self.bench.decide(True, "editor", stage="video.approve")
+        self.assertEqual("waiting", self.bench.decide(True, "editor", stage="track.review")["status"])
+
+    def test_a_new_workbench_resumes_with_only_the_id(self) -> None:
+        self.start()
+        again = Workbench(self.root / "productions", "p1", executors)
+        self.assertEqual("track.review", again.progress()["decisions_wanted"][0]["stage"])
+        self.assertEqual("waiting", again.decide(True, "editor")["status"])
+
+    def test_an_existing_production_refuses_new_inputs_and_an_unknown_one_is_not_found(self) -> None:
+        self.start()
+        with self.assertRaises(ProduceError):
+            self.bench.produce("short-video", "short-video", self.inputs, {})
+        with self.assertRaises(ProduceError):
+            Workbench(self.root / "productions", "nope", executors).progress()
+
+    def test_the_cost_adds_what_was_reported_and_says_when_it_is_not_complete(self) -> None:
+        self.start()
+        for _ in range(3):
+            state = self.bench.decide(True, "editor")
+        cost = state["cost"]
+        self.assertEqual({"amount": 0.5, "currency": "USD"}, cost["total"])
+        self.assertEqual({"input": 200, "output": 20}, cost["tokens"])
+        self.assertTrue(cost["complete"])
+        stages = {(item["line"], item["stage"]): item for item in cost["stages"]}
+        self.assertEqual({"amount": 0.25, "currency": "USD"}, stages[("faceless-intake", "script.write")]["cost"])
+        self.assertNotIn("cost", stages[("short-video-production", "track.review")])
+
+    def test_a_skill_that_reports_no_cost_makes_the_total_incomplete_and_never_zero(self) -> None:
+        bench = Workbench(self.root / "productions", "p2", lambda snapshot, artifacts, gate: Executors(logic=StandIn(snapshot), agent=StandIn(snapshot), human=gate))  # type: ignore[arg-type]
+        state = bench.produce("short-video", "short-video", self.inputs, {"source": "faceless"})
+        cost = state["cost"]
+        self.assertFalse(cost["complete"])
+        self.assertEqual(2, cost["attempts_without_cost"])
+        self.assertEqual(0.0, cost["total"]["amount"])
+
+    def test_pairs_and_definition_sets_are_checked(self) -> None:
+        self.assertEqual({"a": "1", "b": "x=y"}, parse_pairs(["a=1", "b=x=y"], "input"))
+        for bad in (["a"], ["=1"], ["a="], ["a=1", "a=2"]):
+            with self.assertRaises(ProduceError):
+                parse_pairs(bad, "input")
+        with self.assertRaises(ProduceError):
+            Workbench(self.root / "productions", "p3", executors).produce("no-such-set", "short-video", self.inputs, {})
+
+
+class CommandLineTests(unittest.TestCase):
+    def run_cli(self, *arguments: str) -> tuple[int, str, str]:
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            code = atom_client.main(["factory", *arguments])
+        return code, out.getvalue(), err.getvalue()
+
+    def test_the_commands_exist_and_report_a_missing_production_as_an_error(self) -> None:
+        with TemporaryDirectory() as directory:
+            for command in (("progress", "x"), ("cost", "x"), ("decide", "x", "--role", "editor")):
+                code, _out, err = self.run_cli(*command, "--productions-dir", directory)
+                self.assertEqual(2, code, command)
+                self.assertIn("There is no production 'x'", err)
+            code, _out, err = self.run_cli("produce", "x", "--productions-dir", directory)
+            self.assertEqual(2, code)
+            self.assertIn("--definitions and --recipe", err)
+
+
+if __name__ == "__main__":
+    unittest.main()

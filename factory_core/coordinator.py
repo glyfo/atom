@@ -62,6 +62,22 @@ class _Outcome:
     waiting: bool = False
     failure: str | None = None
     retryable: bool = True
+    cost: dict[str, object] | None = None
+    tokens: dict[str, int] | None = None
+    cost_unknown: bool = False
+
+    def add(self, result: SkillResult) -> None:
+        """Add what one Skill reported. A cost is only recorded when every Skill that ran reported one, in one currency."""
+        if result.cost is None:
+            self.cost_unknown = True
+        elif self.cost is None:
+            self.cost = dict(result.cost)
+        elif self.cost["currency"] == result.cost["currency"]:
+            self.cost = {"amount": float(self.cost["amount"]) + float(result.cost["amount"]), "currency": self.cost["currency"]}  # type: ignore[arg-type]
+        else:
+            self.cost_unknown = True
+        if result.tokens is not None:
+            self.tokens = {name: (self.tokens or {}).get(name, 0) + result.tokens[name] for name in ("input", "output")}
 
 
 def iso(unix_nano: int) -> str:
@@ -295,6 +311,7 @@ class Coordinator:
                 return
             outputs.update(result.outputs)
             verdicts.extend(result.verdicts)
+            outcome.add(result)
         outcome.entries.append({"executor": "logic", "result": "produced", "skills": list(stage.skills)})
         outcome.result = SkillResult(outputs, verdicts)
 
@@ -311,6 +328,7 @@ class Coordinator:
             outcome.failure, outcome.retryable = "not covered", False
             return
         outcome.entries.append({"executor": "agent", "result": "produced", "skills": list(stage.skills)})
+        outcome.add(result)
         outcome.result = result
 
     def _human(self, run_id: str, stage: StageDefinition, refs: list[ArtifactRef], outcome: _Outcome) -> None:
@@ -379,5 +397,9 @@ class Coordinator:
         }
         if criteria:
             record["criteria"] = criteria
+        if outcome.cost is not None and not outcome.cost_unknown:
+            record["cost"] = outcome.cost  # type: ignore[typeddict-item]
+        if outcome.tokens is not None:
+            record["tokens"] = outcome.tokens
         self.records.write_attempt(record)
         return record

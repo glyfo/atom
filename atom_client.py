@@ -2683,6 +2683,23 @@ def main(argv: Optional[list[str]] = None) -> int:
     factory_run.add_argument("--brand-source", type=Path)
     factory_run.add_argument("--brand-brief", type=Path)
     factory_run.add_argument("--output-dir", type=Path, help="Media: atom-run root for <line>/<run-uuid>. Brand: candidate output directory.")
+    produce = factory_sub.add_parser("produce", help="Start or resume a production with a Factory in the Core format, until it waits for a person or ends")
+    produce.add_argument("production_id")
+    produce.add_argument("--definitions", help="A set of definitions: a known name or the path of a directory with factories/ (needed to start)")
+    produce.add_argument("--recipe", help="The recipe of the Factory (needed to start)")
+    produce.add_argument("--input", action="append", default=[], metavar="ARTIFACT=PATH", help="An input Artifact of the production")
+    produce.add_argument("--choose", action="append", default=[], metavar="SLOT=OPTION", help="A choice of the recipe")
+    decide = factory_sub.add_parser("decide", help="Record the decision of a person on what a production waits for, and continue it")
+    decide.add_argument("production_id")
+    decide.add_argument("--role", required=True, help="The role in which the person decides")
+    decide.add_argument("--reject", action="store_true", help="Reject instead of approve")
+    decide.add_argument("--reason", default="")
+    decide.add_argument("--stage", help="The Stage to decide, when more than one waits")
+    for command, help_text in (("progress", "Show where a production is and what it waits for"), ("cost", "Show what the Skills of a production reported as cost")):
+        item = factory_sub.add_parser(command, help=help_text)
+        item.add_argument("production_id")
+    for item in (produce, decide, *(factory_sub.choices[name] for name in ("progress", "cost"))):
+        item.add_argument("--productions-dir", type=Path, help="Where productions live (defaults to <atom-run>/productions)")
     approve_brand = factory_sub.add_parser("approve-brand-profile", help="Approve and store a reviewed Brand Profile candidate")
     approve_brand.add_argument("candidate", type=Path)
     factory_run.add_argument("--voice", type=Path, help="Optional supplied narration WAV, MP3, or M4A")
@@ -3021,6 +3038,22 @@ def main(argv: Optional[list[str]] = None) -> int:
                     "formats": catalog(FORMAT_DIR),
                     "quality": catalog(QUALITY_DIR),
                 }
+            elif args.factory_command in ("produce", "decide", "progress", "cost"):
+                from factory_adapters.produce import ProduceError, Workbench, parse_pairs
+                try:
+                    bench = Workbench(args.productions_dir or factory_runs_root() / "productions", args.production_id)
+                    if args.factory_command == "produce":
+                        if not bench._setup_path.is_file() and not (args.definitions and args.recipe):
+                            raise ProduceError("Starting a production needs --definitions and --recipe")
+                        output = bench.produce(args.definitions or "", args.recipe or "", {name: Path(value) for name, value in parse_pairs(args.input, "input").items()}, parse_pairs(args.choose, "choice"))
+                    elif args.factory_command == "decide":
+                        output = bench.decide(not args.reject, args.role, args.reason, args.stage)
+                    elif args.factory_command == "progress":
+                        output = bench.progress()
+                    else:
+                        output = bench.cost()
+                except (ProduceError, ValueError) as error:
+                    raise AtomClientError(str(error)) from error
             elif args.factory_command == "approve-brand-profile":
                 try:
                     approved_path = approve_brand_candidate(args.candidate, client_home() / "brand-profiles")

@@ -50,6 +50,8 @@ class SkillResult:
     verdicts: Sequence[CriterionVerdict] = ()
     notes: str = ""
     not_covered: str | None = None
+    cost: Mapping[str, object] | None = None  # {"amount": number, "currency": "USD"}, absent when not known
+    tokens: Mapping[str, int] | None = None  # {"input": n, "output": n}, absent when not known
 
 
 class SkillExecutor(Protocol):

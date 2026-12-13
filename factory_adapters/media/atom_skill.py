@@ -49,6 +49,18 @@ def produced_path(request: Mapping[str, object], artifact_type: str) -> Path:
     raise AtomSkillError(f"no Skill before this one produced '{artifact_type}'")
 
 
+LOCAL_COST = {"amount": 0.0, "currency": "USD"}
+
+
+def local(handler: Handler) -> Handler:
+    """Mark a Skill as one that runs on this machine, so it has no API charge. A Skill that calls a paid service must not use this."""
+
+    def run(request: Mapping[str, object], workspace: Path) -> Mapping[str, object]:
+        return {**handler(request, workspace), "cost": dict(LOCAL_COST)}
+
+    return run
+
+
 def serve(handler: Handler) -> int:
     """Read the request, call the handler with the request and the workspace, and print its result."""
     request = json.load(sys.stdin)

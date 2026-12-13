@@ -6,12 +6,12 @@ Status: plan. It follows [media-factory-model.md](media-factory-model.md), which
 
 | Piece | State |
 | --- | --- |
-| The model: thirteen Lines, 26 Stages, 32 Skills, 41 Artifacts, and a recipe | Designed. Loads, passes the validator of Core, runs every combination of the recipe with stand-in Skills, and its design rules have tests |
-| The runtime core | Runs Factories in the Core format, with a Brand Factory and a four Stage slice of the delivery phase on real data |
-| The Skills of Atom as commands for the core | Three of 30 |
-| Contracts of the Artifacts | A format only. 42 contracts exist in the old definitions |
-| The command line | Still on the old runner |
-| Costs | The Skills report none |
+| The model: thirteen Lines, 26 Stages, 32 Skills, 40 Artifacts, and a recipe | Loads, passes the validator of Core, runs every combination of the recipe with stand-in Skills, and its design rules have tests |
+| The runtime core | Runs Factories in the Core format, with a production that chains the Lines of a recipe, and records cost and tokens |
+| The delivery Line (`definitions/`) | Real Skills and real contracts. Compared with a finished Run of the old Factory: same package, same subtitles |
+| The short-video Factory (`definitions-short-video/`) | Real Skills and agents, from the brief or the recording to the approved video, with three decisions of a person |
+| The command line | `atom factory produce`, `decide`, `progress` and `cost` for any Factory in the Core format. The old `atom factory run media` stays for the newsletter video |
+| Costs | Skills that run here report a cost of zero, agents report what the CLI reports. The cost per production is `atom factory cost` |
 
 ## The sequence and why
 
@@ -69,12 +69,16 @@ Exit for each Line: its comparison passes, a failure of each criterion is tested
 | Work | Where | Done when |
 | --- | --- | --- |
 | The request of a Skill carries what the Skills before it produced in the same Stage | The runtime core | A check Skill reads the output of a sibling without a file name agreed outside the definitions |
-| Skills report their cost: time, API charges, GPU time | Atom | The attempt records carry a cost and the view of cost per accepted video can be built from them |
+| Skills report their cost: time, API charges, GPU time (done for money and tokens) | Atom | The attempt records carry a cost and `atom factory cost` adds it. GPU time is not reported |
 | A person's rejection with a revision request | A finding for Core, then the runtime | A reviewer can ask for a change to one scene, and the Stage runs again with the request |
 
 ### Phase 5: the cut-over
 
-Point `atom factory run media` to the new production, keep the old runner for one release for a comparison on real work, then remove the old runner, the old definitions, the bindings and the two names of the Line fields.
+Done: the command line for the new runtime (`produce`, `decide`, `progress`, `cost`) and the costs in the Attempt records.
+
+Not done, on purpose: pointing `atom factory run media` to the new production and removing the old runner. Gate G3 asks for a comparison on real work with no worse result and cost, and only one of the thirteen Lines of the newsletter video has real Skills. The old runner is the only thing that makes a newsletter video today, so it stays until the Lines of phase 3 exist. The short-video Factory has no old runner and uses the new runtime only.
+
+When the Lines of phase 3 are done: point `atom factory run media` to the new production, keep the old runner for one release for a comparison on real work, then remove the old runner, the old definitions, the bindings and the two names of the Line fields.
 
 Exit: one runtime, one set of definitions, and the old tests of the Media Factory replaced by the golden comparisons.
 

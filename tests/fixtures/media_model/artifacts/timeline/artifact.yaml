@@ -2,6 +2,6 @@ id: timeline
 version: 1.0.0
 name: Timeline
 description: The timeline of a video production.
-format: json
+format: directory
 contract:
-  kind: json
+  kind: directory

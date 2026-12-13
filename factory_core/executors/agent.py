@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+from dataclasses import replace
 from pathlib import Path
 import shutil
 import tempfile
@@ -31,6 +32,10 @@ class AgentCli(Protocol):
     def command(self, workspace: Path, schema: Path, last_message: Path) -> list[str]: ...
 
     def answer(self, process: ProcessResult, last_message: Path) -> object: ...
+
+    def usage(self, process: ProcessResult) -> tuple[dict[str, object] | None, dict[str, int] | None]:
+        """The cost and the tokens the CLI reports for this call, or None for what it does not report."""
+        ...
 
 
 def answer_schema(outputs: Sequence[str], criteria: Mapping[str, str]) -> dict[str, object]:
@@ -72,6 +77,23 @@ class ClaudeCodeCli:
         return parse_json_text(str(envelope.get("result", "")))
 
 
+    def usage(self, process: ProcessResult) -> tuple[dict[str, object] | None, dict[str, int] | None]:
+        try:
+            envelope = parse_json_text(process.stdout)
+        except ExecutorOutputError:
+            return None, None
+        if not isinstance(envelope, dict):
+            return None, None
+        amount = envelope.get("total_cost_usd")
+        cost = {"amount": float(amount), "currency": "USD"} if isinstance(amount, (int, float)) and not isinstance(amount, bool) and amount >= 0 else None
+        usage = envelope.get("usage")
+        tokens = None
+        if isinstance(usage, dict):
+            read = lambda name: usage.get(name) if isinstance(usage.get(name), int) and not isinstance(usage.get(name), bool) else 0  # noqa: E731
+            tokens = {"input": read("input_tokens") + read("cache_creation_input_tokens") + read("cache_read_input_tokens"), "output": read("output_tokens")}
+        return cost, tokens
+
+
 class CodexCli:
     """`codex exec` in the workspace-write sandbox. It never uses the flag that bypasses approvals and the sandbox."""
 
@@ -85,6 +107,9 @@ class CodexCli:
             *self.executable, "exec", "--sandbox", self.sandbox, "--cd", str(workspace), "--skip-git-repo-check", "--ephemeral",
             "--output-schema", str(schema), "--output-last-message", str(last_message), "-",
         ]
+
+    def usage(self, process: ProcessResult) -> tuple[dict[str, object] | None, dict[str, int] | None]:
+        return None, None
 
     def answer(self, process: ProcessResult, last_message: Path) -> object:
         if not last_message.is_file():
@@ -158,6 +183,8 @@ class HeadlessAgentExecutor:
             if process.returncode != 0:
                 raise AgentFailedError(f"The agent CLI exited with {process.returncode}: {(process.stderr.strip() or process.stdout.strip())[:2000]}")
             try:
-                return parse_result(self.cli.answer(process, last_message), request.workspace)
+                result = parse_result(self.cli.answer(process, last_message), request.workspace)
+                cost, tokens = self.cli.usage(process)
+                return replace(result, cost=cost, tokens=tokens)
             except ExecutorOutputError as error:
                 raise AgentFailedError(f"The agent answer cannot be used: {error}") from error

@@ -32,7 +32,7 @@ The old order was also a list of `depends_on`, so independent Stages ran one aft
 
 ## The model
 
-Thirteen Lines, 26 Stages, 32 Skills and 41 Artifacts, and a recipe that says which Lines make a newsletter video. The largest Line has six Stages. One Stage is run by an agent, six by a person and nineteen by commands, and each says so.
+Thirteen Lines, 26 Stages, 32 Skills and 40 Artifacts, and a recipe that says which Lines make a newsletter video. The largest Line has six Stages. One Stage is run by an agent, six by a person and nineteen by commands, and each says so.
 
 | Line | Stages | Delivers |
 | --- | --- | --- |
@@ -137,3 +137,12 @@ The recipe is checked for every combination before anything runs: eight combinat
 ## Open decisions
 
 - **A revision request.** A person who rejects with a request for a change. In the model it is a repeat of the Stage that produced the result, with the request recorded. Core has no outcome for it.
+
+## Changes after the first real Line
+
+The real delivery Line (`definitions/`) taught three things that the model now carries:
+
+- The composition of a video is a directory (scene, manifest, storyboard and assets), so `timeline` and `approved-timeline` are directory Artifacts, and a Skill that evaluates the video reads the directory and only reads it.
+- `caption-cues` ended. The subtitles come from the speech of the video, and the check of the subtitles reads what the Skill before it in the same Stage produced.
+- The review needs the video, the approved timeline and the profile, and the package needs the evidence reports (validation, review, audio, motion).
+

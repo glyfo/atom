@@ -1,0 +1,15 @@
+{
+  "schema": "1",
+  "brand": {
+    "background": "#14213D",
+    "text": "#FFFFFF",
+    "accent": "#E63946",
+    "voice": "Plain, direct and warm. Short sentences. No hype and no jargon."
+  },
+  "format": {
+    "width": 1080,
+    "height": 1920,
+    "fps": 30,
+    "max_overlay_characters": 48
+  }
+}

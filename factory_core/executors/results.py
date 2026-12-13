@@ -47,7 +47,23 @@ def parse_result(document: object, workspace: Path) -> SkillResult:
             verdicts.append(CriterionVerdict(str(criterion), item["passed"], str(item.get("reason", ""))))
         else:
             raise ExecutorOutputError(f"Verdict of '{criterion}' must be a boolean or an object with 'passed'")
-    return SkillResult(outputs, verdicts, str(document.get("notes", "")), not_covered)
+    return SkillResult(outputs, verdicts, str(document.get("notes", "")), not_covered, _cost(document.get("cost")), _tokens(document.get("tokens")))
+
+
+def _cost(value: object) -> dict[str, object] | None:
+    if value is None:
+        return None
+    if not isinstance(value, dict) or isinstance(value.get("amount"), bool) or not isinstance(value.get("amount"), (int, float)) or value["amount"] < 0 or not isinstance(value.get("currency"), str) or not value["currency"]:
+        raise ExecutorOutputError("'cost' must be an object with a non-negative 'amount' and a 'currency'")
+    return {"amount": float(value["amount"]), "currency": value["currency"]}
+
+
+def _tokens(value: object) -> dict[str, int] | None:
+    if value is None:
+        return None
+    if not isinstance(value, dict) or not all(isinstance(value.get(name), int) and not isinstance(value.get(name), bool) and value[name] >= 0 for name in ("input", "output")):
+        raise ExecutorOutputError("'tokens' must be an object with integer 'input' and 'output'")
+    return {"input": value["input"], "output": value["output"]}
 
 
 def parse_json_text(text: str) -> object:

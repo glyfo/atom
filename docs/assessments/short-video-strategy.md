@@ -1,6 +1,6 @@
 # Short-video strategy of the Media Factory
 
-Evaluation of the proposal "one Factory, two Lines (faceless, talking-head) that produce the same `base-track` and then share Stages". Definitions: `definitions-short-video/` (Core format, real Skills). Skills: `factory_adapters/media/short_video.py`. Run: `scripts/short_video_run.py`. Tests: `tests/test_short_video.py`. No change to Core.
+Evaluation of the proposal "one Factory, two Lines (faceless, talking-head) that produce the same `base-track` and then share Stages". Definitions: `definitions-short-video/` (Core format, real Skills). Skills: `factory_adapters/media/short_video.py`. Run: `atom factory produce` (see `definitions-short-video/README.md`). Tests: `tests/test_short_video.py`. No change to Core.
 
 ## What holds
 
