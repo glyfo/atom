@@ -42,7 +42,7 @@ atom_cli/            the command line: parsers and dispatch, nothing else
 factory_adapters/    the Skills of the Factories and the commands that produce
 definitions*/        the Factories: Lines, Stages, Skills, Artifacts, recipes
 atom_media/          media libraries: compose, effects, motion, render, audio, review, package, profiles
-atom_capabilities/   ports (image, render, text) and providers (atom-server, cloudflare, local)
+atom_capabilities/   ports (image, render, text) and providers (atom-server, local)
 factory_core/        the kernel of the runtime: stdlib only, no media, no server
 ```
 
@@ -89,7 +89,7 @@ Not `atom-cli`: the repository holds the runtime, the Factories, the Skills and 
 | 2 | `atom-server` (new) | `git filter-repo` of the server files; release workflow with zip and SHA-256; installer that verifies the checksum; the contract moves here; `atom` removes the files and pins the contract by tag | Clean Windows install passes `atom factory doctor` | 1-2 | 0, 1, and the owner at the node |
 | 3 | `atom` | Split `atom_client.py` into `atom_cli/`, `atom_capabilities/atom_server.py` and `atom_media/`; `factory_adapters` stops importing `atom_client`; layer boundary test | Cycle gone, suite green, one full production runs | 3-4 | |
 | 4 | `atom-server` | Asynchronous jobs with resume, leases for the GPU, `/status` with what runs, timestamps and request ids in every log line, `/health` and `/ready` defined | A killed client reconnects and gets the render; a stuck slot frees itself | 4-5 | 2 |
-| 5 | `atom` | Adapter for the job API, a second provider (Cloudflare) chosen by configuration with a fallback | A production records the provider of each image | 1-2 | 3, 4 |
+| 5 | `atom` | Adapter for the job API, a second provider chosen by configuration with a fallback | A production records the provider of each image | 1-2 | 3, 4 |
 
 ### The changes, by repository
 
@@ -105,10 +105,10 @@ Not `atom-cli`: the repository holds the runtime, the Factories, the Skills and 
 | --- | --- |
 | 0. Safety net | Done in `atom`: CI workflow `.github/workflows/tests.yml`, contract `contract/atom-server-api.v1.json`, contract tests on both sides (`tests/test_contract.py`). |
 | 1. Able to leave | Boundary test done (`tests/test_layers.py`: server files, installer list). The server motion Skills are not retired: `media_motion` is the one declared shared module (decision 1 below is still the owner's). |
-| 2. New repository | Not started: needs the owner's confirmation and the node. |
+| 2. New repository | Built locally as `/Users/alex/agents/atom-server` (0.5.0, own tests, contract, release workflow, checksum-verified installer). Not on GitHub yet; the copies in `atom` stay until the client's end-to-end tests stop loading `atom.py`. A clean install on the node needs its owner. |
 | 3. Layer the client | Done. |
 | 4. Harden the server | Done in code (jobs, leases, watchdog, request ids, `/ready`, timestamps in the render service log). Not deployed: the owner updates the node. |
-| 5. Providers | Done: the image port and the Atom Server adapter on the job API. A second provider is one more class; Cloudflare was dropped for now. |
+| 5. Providers | Done: the image port and the Atom Server adapter on the job API. A second provider is one more class. |
 
 ## Plan
 
@@ -155,7 +155,7 @@ The improvement of the server itself. It is done in its own repository, with its
 
 ### Stage 5: providers, in `atom` (1 to 2 days)
 
-The ports exist after Stage 3, so this stage is the adapter for the job API of the server and a second provider chosen by configuration with a fallback (the port and the fallback exist; Cloudflare Workers AI was dropped for now).
+The ports exist after Stage 3, so this stage is the adapter for the job API of the server and a second provider chosen by configuration with a fallback.
 
 - Exit: `image.generation` and the GPU render choose their provider from configuration, and a production records which provider made each image.
 

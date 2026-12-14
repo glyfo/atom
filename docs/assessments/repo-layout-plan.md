@@ -30,7 +30,7 @@ atom/                          (glyfo/atom)
 ```
 atom/                          (glyfo/atom)
 |- atom_cli/                   the command line: parsers and dispatch only
-|- atom_capabilities/          ports and providers: atom-server, cloudflare, local
+|- atom_capabilities/          ports and providers: atom-server, local
 |- atom_media/                 the media libraries (what the flat media_*.py become)
 |- atom_skill/                 the protocol of a Skill and the helpers that read a request
 |- factory_core/               the kernel of the runtime, stdlib only
