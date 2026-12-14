@@ -293,6 +293,10 @@ To validate both Skills as one content pipeline, run this one-shot Skill test. I
 atom test prompt-to-motion --runs 1
 ```
 
+### Test the video render
+
+`atom test` checks the node without running a Factory. `atom test all` and `atom test gpu` check text, code, decision, extraction and images. **`atom test render`** renders a 4-second 1080x1920 video on `remote.cpu` and on `remote.gpu` and checks each result: an MP4 with an H.264 stream, the right size and length, two frames that are not blank, and, for the GPU provider, that the browser really used the GPU. It takes about 40 seconds, and a provider that fails does not stop the other.
+
 ## Status and logs
 
 ```bash
