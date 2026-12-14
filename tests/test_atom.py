@@ -1,3 +1,4 @@
+import base64
 import http.client
 import importlib.util
 import io
@@ -178,6 +179,139 @@ class AtomTestCase(unittest.TestCase):
 
     def test_a_socket_that_says_nothing_is_dropped_and_not_held_for_ever(self):
         self.assertEqual(300, atom.AtomHandler.timeout)
+
+    # -- the jobs of the server ----------------------------------------------------------------------------------------------
+    def raw(self, method, path, body=None, headers=None):
+        self.start_server()
+        sent = {"Authorization": "Bearer " + self.token, **(headers or {})}
+        if body is not None:
+            sent["Content-Type"] = "application/json"
+        connection = http.client.HTTPConnection("127.0.0.1", self.server.server_port, timeout=5)
+        connection.request(method, path, body=json.dumps(body) if body is not None else None, headers=sent)
+        response = connection.getresponse()
+        data = response.read()
+        connection.close()
+        return response.status, response, data
+
+    def wait_for_job(self, job_id, wanted=("succeeded", "failed", "cancelled")):
+        import time as clock
+
+        end = clock.monotonic() + 5
+        while clock.monotonic() < end:
+            status, _response, data = self.raw("GET", f"/jobs/{job_id}")
+            state = json.loads(data)
+            if state["state"] in wanted:
+                return state
+            clock.sleep(0.02)
+        self.fail("the job did not finish")
+
+    def png(self, size=4096):
+        return b"\x89PNG\r\n\x1a\n" + bytes(range(256)) * (size // 256)
+
+    def generated(self, data):
+        return {"status": "completed", "profile": "z-image-turbo-q4", "seed": -1, "resolved_seed": 7, "data": [{"b64_json": base64.b64encode(data).decode("ascii")}], "gpu_metrics": {"available": True, "samples": 2}, "resource_policy": {}}
+
+    def test_an_image_job_answers_at_once_and_its_result_is_downloaded_whole_or_in_parts_and_checked(self):
+        import hashlib
+
+        data = self.png()
+        with patch.object(atom.JobShim, "_generate_image", return_value=self.generated(data)):
+            status, response, body = self.raw("POST", "/jobs", {"kind": "image", "input": {"prompt": "a vine row"}, "idempotency_key": "one"}, {"X-Request-Id": "req-123"})
+            self.assertEqual(202, status)
+            self.assertEqual("req-123", response.getheader("X-Request-Id"))
+            created = json.loads(body)
+            self.assertTrue(created["created"])
+            done = self.wait_for_job(created["id"])
+        self.assertEqual(("succeeded", len(data), hashlib.sha256(data).hexdigest(), "image/png"), (done["state"], done["result"]["bytes"], done["result"]["sha256"], done["result"]["media_type"]))
+        status, response, whole = self.raw("GET", f"/jobs/{created['id']}/result")
+        self.assertEqual((200, data, done["result"]["sha256"], "bytes"), (status, whole, response.getheader("X-Content-SHA256"), response.getheader("Accept-Ranges")))
+        status, response, part = self.raw("GET", f"/jobs/{created['id']}/result", headers={"Range": "bytes=100-199"})
+        self.assertEqual((206, data[100:200], f"bytes 100-199/{len(data)}"), (status, part, response.getheader("Content-Range")))
+        status, _response, tail = self.raw("GET", f"/jobs/{created['id']}/result", headers={"Range": "bytes=-16"})
+        self.assertEqual((206, data[-16:]), (status, tail))
+        self.assertEqual(416, self.raw("GET", f"/jobs/{created['id']}/result", headers={"Range": f"bytes={len(data)}-"})[0])
+
+    def test_a_retry_with_the_same_key_is_the_same_job(self):
+        with patch.object(atom.JobShim, "_generate_image", return_value=self.generated(self.png())):
+            first = json.loads(self.raw("POST", "/jobs", {"kind": "image", "input": {"prompt": "a"}, "idempotency_key": "same"})[2])
+            status, _response, body = self.raw("POST", "/jobs", {"kind": "image", "input": {"prompt": "a"}, "idempotency_key": "same"})
+            second = json.loads(body)
+            self.wait_for_job(first["id"])
+        self.assertEqual((200, first["id"], False), (status, second["id"], second["created"]))
+
+    def test_a_job_that_fails_says_why_and_has_no_result(self):
+        error = atom.AtomError("GPU memory is busy", 429, "gpu_busy")
+        with patch.object(atom.JobShim, "_generate_image", side_effect=error):
+            created = json.loads(self.raw("POST", "/jobs", {"kind": "image", "input": {"prompt": "a"}})[2])
+            done = self.wait_for_job(created["id"])
+        self.assertEqual(("failed", "gpu_busy"), (done["state"], done["error"]["code"]))
+        self.assertEqual(409, self.raw("GET", f"/jobs/{created['id']}/result")[0])
+
+    def test_a_job_that_is_asked_to_stop_is_cancelled(self):
+        import threading as threads
+
+        entered, release = threads.Event(), threads.Event()
+
+        def slow(handler, body):
+            entered.set()
+            release.wait(5)
+            handler.job.check_cancelled()
+            return self.generated(self.png())
+
+        with patch.object(atom.JobShim, "_generate_image", slow):
+            created = json.loads(self.raw("POST", "/jobs", {"kind": "image", "input": {"prompt": "a"}})[2])
+            entered.wait(3)
+            status, _response, body = self.raw("DELETE", f"/jobs/{created['id']}")
+            release.set()
+            done = self.wait_for_job(created["id"])
+        self.assertEqual(200, status)
+        self.assertEqual("cancelled", done["state"])
+
+    def test_what_is_running_and_who_waits_is_in_the_status_and_the_version_of_the_api(self):
+        import threading as threads
+
+        entered, release = threads.Event(), threads.Event()
+
+        def slow(handler, body):
+            entered.set()
+            release.wait(5)
+            return self.generated(self.png())
+
+        with patch.object(atom.JobShim, "_generate_image", slow):
+            created = json.loads(self.raw("POST", "/jobs", {"kind": "image", "input": {"prompt": "a"}})[2])
+            entered.wait(3)
+            report = json.loads(self.raw("GET", "/status")[2])
+            release.set()
+            self.wait_for_job(created["id"])
+        self.assertEqual("1", report["api_version"])
+        running = [job for job in report["activity"]["jobs"] if job["id"] == created["id"]]
+        self.assertEqual(["running"], [job["state"] for job in running])
+        self.assertEqual("image", report["activity"]["gpu"]["holders"][0]["kind"])
+        self.assertEqual(created["id"], report["activity"]["gpu"]["holders"][0]["owner"])
+
+    def test_bad_jobs_are_refused_and_an_unknown_one_is_not_found(self):
+        self.assertEqual(400, self.raw("POST", "/jobs", {"kind": "video", "input": {}})[0])
+        self.assertEqual(400, self.raw("POST", "/jobs", {"kind": "image", "input": "x"})[0])
+        self.assertEqual(400, self.raw("POST", "/jobs", {"kind": "image", "input": {}, "idempotency_key": ""})[0])
+        self.assertEqual(404, self.raw("GET", "/jobs/job-nope")[0])
+        self.assertEqual(404, self.raw("DELETE", "/jobs/job-nope")[0])
+        self.assertEqual(404, self.raw("DELETE", "/models/x")[0])
+        self.assertEqual(401, self.request("GET", "/jobs/job-nope", token=False)[0])
+
+    def test_a_request_gets_an_id_when_it_does_not_bring_one_and_health_and_ready_say_what_they_mean(self):
+        status, response, body = self.raw("GET", "/health")
+        self.assertEqual((200, "ok", "1"), (status, json.loads(body)["status"], json.loads(body)["api_version"]))
+        self.assertGreaterEqual(len(response.getheader("X-Request-Id")), 8)
+        ready = json.loads(self.raw("GET", "/ready")[2])
+        self.assertEqual({"ready", "bootstrap", "capabilities_ready"}, set(ready))
+        self.assertIsInstance(ready["ready"], bool)
+
+    def test_a_deployment_job_is_still_read_where_it_was(self):
+        state = atom.load_state(self.workspace)
+        state["jobs"] = {"deploy-1": {"id": "deploy-1", "status": "completed"}}
+        atom.save_state(self.workspace, state)
+        status, _response, body = self.raw("GET", "/jobs/deploy-1")
+        self.assertEqual((200, "completed"), (status, json.loads(body)["status"]))
 
     def test_pairing_issues_one_client_token(self):
         code, _ = atom.create_pairing(self.workspace)

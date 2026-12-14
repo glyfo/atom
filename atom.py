@@ -31,12 +31,16 @@ import zipfile
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 from server_hyperframes import HyperFramesServiceError, HyperFramesServiceManager, stop_hyperframes_processes
+from server_jobs import Job, JobCancelled, JobError, JobResult, JobTable, parse_range
 from server_gpu import GpuAdmissionGate, GpuSampler
 
 SERVER_PACKAGE = "atom-server"
 SERVER_VERSION = "0.4.35"
+API_VERSION = "1"
+IMAGE_JOB_SECONDS = 900.0
+WATCHDOG_SECONDS = 10.0
 MAX_BODY = 32 * 1024 * 1024
 MAX_SKILL_BODY = 96 * 1024 * 1024
 # 256 MiB MP4s are base64 encoded in the HyperFrames skill response.
@@ -1279,6 +1283,59 @@ def stop_managed_runtime(workspace: Path) -> bool:
     state["runtime_process"] = None; save_state(workspace, state); return True
 
 
+def run_hyperframes_render(server: "AtomHTTPServer", value: dict, owner: str = "", cancel: threading.Event | None = None, on_start: Callable[[], None] | None = None) -> dict:
+    """Render a HyperFrames project on this server. One media render runs at a time, and a GPU render also excludes image and video work."""
+    provider = value.get("provider", "remote.cpu")
+    started = time.monotonic()
+    samples: list[dict[str, Any]] = []
+    finished = threading.Event()
+
+    def sample_gpu() -> None:
+        while not finished.is_set():
+            sample = capture_gpu_sample(server.workspace)
+            if sample.get("available"):
+                samples.append(sample)
+            finished.wait(GPU_SAMPLE_INTERVAL_SECONDS)
+
+    sampler = threading.Thread(target=sample_gpu, daemon=True)
+    try:
+        if provider == "remote.gpu":
+            minimum_free = max(
+                int(server.config.get("gpu", {}).get("minimum_free_memory_mb", 1024)),
+                int(server.config.get("gpu", {}).get("image_reserve_memory_mb", 2304)),
+            )
+        # One media render at a time; GPU renders also exclude image/video inference.
+        with server.media_render_lock:
+            if cancel is not None and cancel.is_set():
+                raise JobCancelled()
+            if provider == "remote.gpu":
+                with server.gpu_admission.background(owner=owner):
+                    if on_start is not None:
+                        on_start()
+                    current = capture_gpu_sample(server.workspace)
+                    if current.get("available") and (current.get("memory_free_mb") or 0) < minimum_free:
+                        raise AtomError(f"GPU memory is busy: HyperFrames needs {minimum_free} MB free to preserve capacity for image generation; {current.get('memory_free_mb')} MB is free", 429, "gpu_busy")
+                    if current.get("available"):
+                        samples.append(current)
+                    sampler.start()
+                    result = server.hyperframes.render(value, provider)
+            else:
+                if on_start is not None:
+                    on_start()
+                result = server.hyperframes.render(value, provider)
+    except HyperFramesServiceError as error:
+        raise AtomError(str(error), error.status, error.code) from error
+    finally:
+        finished.set()
+        if sampler.is_alive():
+            sampler.join(timeout=2)
+    result["execution"]["elapsed_ms"] = round((time.monotonic() - started) * 1000)
+    if provider == "remote.gpu":
+        result["execution"]["gpu_metrics"] = summarize_gpu_samples(samples)
+    log_event("HyperFrames remote render completed", provider=provider, elapsed_ms=result["execution"]["elapsed_ms"], duration_seconds=result["video"].get("duration_seconds"), job=owner or "-")
+    return result
+
+
 class AtomHTTPServer(ThreadingHTTPServer):
     daemon_threads = True
     def __init__(self, address: tuple[str, int], workspace: Path):
@@ -1287,9 +1344,28 @@ class AtomHTTPServer(ThreadingHTTPServer):
         self.graphics_status_cache: dict[str, Any] | None = None; self.graphics_status_checked_at = 0.0
         self.deployments = DeploymentManager(workspace, self.config)
         self.hyperframes = HyperFramesServiceManager(workspace, self.config)
+        self.jobs = JobTable(workspace / "jobs")
+        self._watchdog_stop = threading.Event()
+        threading.Thread(target=self._watch, name="atom-watchdog", daemon=True).start()
         super().__init__(address, AtomHandler)
 
+    def _watch(self) -> None:
+        """Free the GPU of an operation that never ends, fail the jobs that ran too long or went silent, and forget the old ones."""
+        while not self._watchdog_stop.wait(WATCHDOG_SECONDS):
+            try:
+                for lease in self.gpu_admission.sweep_expired():
+                    log_event("gpu lease expired", kind=lease.kind, owner=lease.owner or "-")
+                    job = self.jobs.get(lease.owner) if lease.owner else None
+                    if job is not None:
+                        job.cancel.set()
+                for reason, identifiers in self.jobs.sweep().items():
+                    for identifier in identifiers:
+                        log_event(f"job {reason}", job=identifier)
+            except Exception as error:  # noqa: BLE001 - the watchdog must not die
+                log_event("watchdog error", reason=type(error).__name__)
+
     def server_close(self) -> None:
+        self._watchdog_stop.set()
         try:
             # Wait for the active render to finish its transfer and cleanup
             # before stopping Producer and clearing its temporary workspace.
@@ -1312,14 +1388,65 @@ class AtomHTTPServer(ThreadingHTTPServer):
             return dict(result)
 
 
+class JobShim:
+    """What the methods of a handler need when a job calls them: the server, and the job that asks."""
+
+    def __init__(self, server: "AtomHTTPServer", job: Job) -> None:
+        self.server, self.job = server, job
+
+
+def _sniff_media_type(data: bytes) -> str:
+    return "image/png" if data.startswith(b"\x89PNG\r\n\x1a\n") else "image/jpeg" if data.startswith(b"\xff\xd8\xff") else "application/octet-stream"
+
+
+def run_image_job(server: "AtomHTTPServer", value: dict, job: Job, workspace: Path) -> JobResult:
+    started = time.monotonic()
+    shim = JobShim(server, job)
+    with server.gpu_admission.image(owner=job.id, seconds=job.deadline_seconds + 60), server.image_lock:
+        job.check_cancelled()
+        job.running()
+        log_event("image generation admitted", queued_images=server.gpu_admission.status()["queued_images"], job=job.id, request=job.request_id)
+        result = shim._generate_image(value)  # type: ignore[attr-defined]
+    data = base64.b64decode(result["data"][0]["b64_json"])
+    path = workspace / "result.bin"
+    path.write_bytes(data)
+    record = {key: result[key] for key in ("profile", "seed", "resolved_seed") if key in result}
+    record["execution"] = {"elapsed_ms": round((time.monotonic() - started) * 1000), "gpu": result.get("gpu_metrics", {}), "resource_policy": result.get("resource_policy", {})}
+    return JobResult(path, _sniff_media_type(data), record)
+
+
+def run_render_job(server: "AtomHTTPServer", value: dict, job: Job, workspace: Path) -> JobResult:
+    finished = threading.Event()
+
+    def alive() -> None:
+        while not finished.wait(20):
+            job.report(None, "rendering", seconds=round(time.time() - (job.started_at or time.time())))
+
+    threading.Thread(target=alive, name=f"atom-{job.id}-alive", daemon=True).start()
+    try:
+        result = run_hyperframes_render(server, value, owner=job.id, cancel=job.cancel, on_start=job.running)
+    finally:
+        finished.set()
+    artifact = result.pop("artifact")
+    data = base64.b64decode(artifact.pop("data_b64"))
+    path = workspace / "result.bin"
+    path.write_bytes(data)
+    return JobResult(path, "video/mp4", {key: result[key] for key in ("video", "manifest", "execution") if key in result} | {"artifact": artifact})
+
+
 class AtomHandler(BaseHTTPRequestHandler):
     server: AtomHTTPServer
     protocol_version = "HTTP/1.1"
     # A socket that sends or receives nothing for this long is dropped, so a client that stops reading does not hold a thread for ever.
     timeout = RESPONSE_SOCKET_TIMEOUT_SECONDS
+    request_id = "-"
     def log_message(self, format: str, *args: Any) -> None: return
+    def _begin(self) -> None:
+        """Give the request an id: the one that the client sent, or a new one. It is in the answer and in the log lines of the request."""
+        sent = (self.headers.get("X-Request-Id") or "").strip()
+        self.request_id = sent[:64] if sent and all(character.isalnum() or character in "-_." for character in sent) else uuid.uuid4().hex[:16]
     def _json(self, status: int, value: dict, no_store: bool = False) -> None:
-        body = json.dumps(value).encode("utf-8"); self.send_response(status); self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", str(len(body)))
+        body = json.dumps(value).encode("utf-8"); self.send_response(status); self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", str(len(body))); self.send_header("X-Request-Id", self.request_id)
         if no_store: self.send_header("Cache-Control", "no-store")
         self.end_headers()
         started = time.monotonic()
@@ -1351,9 +1478,10 @@ class AtomHandler(BaseHTTPRequestHandler):
         if not self._authorized(): self._json(401, {"error": {"code": "unauthorized", "message": "Bearer token required"}}); return False
         return True
     def do_GET(self) -> None:
+        self._begin()
         if not self._guard(): return
         try:
-            if self.path == "/health": self._json(200, {"status": "ok", "id": self.server.config["id"], "package": SERVER_PACKAGE, "version": SERVER_VERSION})
+            if self.path == "/health": self._json(200, {"status": "ok", "id": self.server.config["id"], "package": SERVER_PACKAGE, "version": SERVER_VERSION, "api_version": API_VERSION})
             elif self.path == "/logs": self._logs()
             elif self.path == "/system":
                 system = discover_system(self.server.config, self.server.workspace)
@@ -1366,8 +1494,10 @@ class AtomHandler(BaseHTTPRequestHandler):
             elif self.path == "/status":
                 report = node_status(self.server.workspace, self.server.config)
                 report["services"] = {"hyperframes": self.server.hyperframes.status()}
+                report["api_version"] = API_VERSION
+                report["activity"] = self._activity()
                 self._json(200, report)
-            elif self.path == "/ready": self._json(200, {"bootstrap": load_state(self.server.workspace).get("bootstrap", {"status": "not_started"})})
+            elif self.path == "/ready": self._ready()
             elif self.path == "/image/status": self._json(200, image_probe(self.server.config))
             elif self.path == "/graphics/status":
                 self._json(200, self.server.graphics_status())
@@ -1389,10 +1519,7 @@ class AtomHandler(BaseHTTPRequestHandler):
             elif self.path == "/capabilities": self._capabilities()
             elif self.path == "/skills": self._skills()
             elif self.path == "/v1/models": self._models_openai()
-            elif self.path.startswith("/jobs/"):
-                job = load_state(self.server.workspace).get("jobs", {}).get(self.path[6:])
-                if not job: raise AtomError("Job not found", 404, "job_not_found")
-                self._json(200, job)
+            elif self.path.startswith("/jobs/"): self._job_get(self.path.split("?", 1)[0][6:])
             else: raise AtomError("Endpoint not found", 404, "not_found")
         except AtomError as error: self._error(error)
     def _logs(self) -> None:
@@ -1441,48 +1568,7 @@ class AtomHandler(BaseHTTPRequestHandler):
         if not isinstance(skill, str) or not isinstance(value, dict):
             raise AtomError("skill and object input are required")
         if skill == "hyperframes.render":
-            provider = value.get("provider", "remote.cpu")
-            started = time.monotonic()
-            samples: list[dict[str, Any]] = []
-            finished = threading.Event()
-
-            def sample_gpu() -> None:
-                while not finished.is_set():
-                    sample = capture_gpu_sample(self.server.workspace)
-                    if sample.get("available"):
-                        samples.append(sample)
-                    finished.wait(GPU_SAMPLE_INTERVAL_SECONDS)
-
-            sampler = threading.Thread(target=sample_gpu, daemon=True)
-            try:
-                if provider == "remote.gpu":
-                    minimum_free = max(
-                        int(self.server.config.get("gpu", {}).get("minimum_free_memory_mb", 1024)),
-                        int(self.server.config.get("gpu", {}).get("image_reserve_memory_mb", 2304)),
-                    )
-                # One media render at a time; GPU renders also exclude image/video inference.
-                with self.server.media_render_lock:
-                    if provider == "remote.gpu":
-                        with self.server.gpu_admission.background():
-                            current = capture_gpu_sample(self.server.workspace)
-                            if current.get("available") and (current.get("memory_free_mb") or 0) < minimum_free:
-                                raise AtomError(f"GPU memory is busy: HyperFrames needs {minimum_free} MB free to preserve capacity for image generation; {current.get('memory_free_mb')} MB is free", 429, "gpu_busy")
-                            if current.get("available"):
-                                samples.append(current)
-                            sampler.start()
-                            result = self.server.hyperframes.render(value, provider)
-                    else:
-                        result = self.server.hyperframes.render(value, provider)
-            except HyperFramesServiceError as error:
-                raise AtomError(str(error), error.status, error.code) from error
-            finally:
-                finished.set()
-                if sampler.is_alive():
-                    sampler.join(timeout=2)
-            result["execution"]["elapsed_ms"] = round((time.monotonic() - started) * 1000)
-            if provider == "remote.gpu":
-                result["execution"]["gpu_metrics"] = summarize_gpu_samples(samples)
-            log_event("HyperFrames remote render completed", provider=provider, elapsed_ms=result["execution"]["elapsed_ms"], duration_seconds=result["video"].get("duration_seconds"))
+            result = run_hyperframes_render(self.server, value)
             self._json(200, result)
             return
         if skill in {"image.generate", "prompt-to-image"}:
@@ -1572,6 +1658,7 @@ class AtomHandler(BaseHTTPRequestHandler):
         models = self.server.config.get("deployments", {}).get("models", {})
         self._json(200, {"object": "list", "data": [{"id": key, "object": "model", "owned_by": "atom", "role": value.get("role", "text")} for key, value in models.items() if isinstance(value, dict) and value.get("role") != "artifact"]})
     def do_POST(self) -> None:
+        self._begin()
         try:
             body = self._body(MAX_SKILL_BODY if self.path == "/skills/run" else MAX_BODY)
             if self.path == "/pair":
@@ -1587,11 +1674,87 @@ class AtomHandler(BaseHTTPRequestHandler):
             elif self.path == "/extract": self._extract(body)
             elif self.path == "/image": self._image(body)
             elif self.path == "/skills/run": self._skill_run(body)
+            elif self.path == "/jobs": self._job_submit(body)
             elif self.path == "/video":
                 with self.server.gpu_admission.background():
                     self._video(body)
             else: raise AtomError("Endpoint not found", 404, "not_found")
         except AtomError as error: self._error(error)
+    def do_DELETE(self) -> None:
+        self._begin()
+        if not self._guard(): return
+        try:
+            if not self.path.startswith("/jobs/"): raise AtomError("Endpoint not found", 404, "not_found")
+            try: job = self.server.jobs.cancel(self.path.split("?", 1)[0][6:])
+            except JobError as error: raise AtomError(str(error), error.status, error.code) from error
+            log_event("job cancel requested", job=job.id, state=job.state, request=self.request_id)
+            self._json(200, job.to_dict())
+        except AtomError as error: self._error(error)
+    def _ready(self) -> None:
+        """Ready means that it can do the work: the setup is done and at least one capability is ready. `/health` only says that the process answers."""
+        bootstrap = load_state(self.server.workspace).get("bootstrap", {"status": "not_started"})
+        capabilities = node_status(self.server.workspace, self.server.config).get("capabilities", {})
+        usable = sorted(name for name, state in capabilities.items() if state == "ready")
+        self._json(200, {"ready": bootstrap.get("status") in ("ready", "complete", "completed") and bool(usable), "bootstrap": bootstrap, "capabilities_ready": usable})
+    def _activity(self) -> dict:
+        """What the server is doing now and who waits, which a client reads to say why it waits."""
+        gate = self.server.gpu_admission.status()
+        return {
+            "jobs": [{"id": job.id, "kind": job.kind, "state": job.state, "started_at": job.started_at, "progress": job.progress, "eta_seconds": job.eta_seconds()} for job in self.server.jobs.active()],
+            "gpu": gate,
+        }
+    def _job_submit(self, body: dict) -> None:
+        kind, value, key = body.get("kind"), body.get("input"), body.get("idempotency_key")
+        if kind not in ("image", "render"): raise AtomError("kind must be image or render", 400, "job_kind_invalid")
+        if not isinstance(value, dict): raise AtomError("input must be an object", 400, "job_input_invalid")
+        if key is not None and (not isinstance(key, str) or not 1 <= len(key) <= 128): raise AtomError("idempotency_key must be 1 to 128 characters", 400, "job_key_invalid")
+        server, request_id = self.server, self.request_id
+        if kind == "image":
+            deadline = IMAGE_JOB_SECONDS
+            def runner(job: Job, workspace: Path) -> JobResult: return run_image_job(server, value, job, workspace)
+        else:
+            milliseconds = value.get("max_render_ms", 15 * 60 * 1000)
+            deadline = (milliseconds / 1000.0 + 120.0) if isinstance(milliseconds, int) and not isinstance(milliseconds, bool) and milliseconds > 0 else 1020.0
+            def runner(job: Job, workspace: Path) -> JobResult: return run_render_job(server, value, job, workspace)
+        job, created = server.jobs.submit(kind, runner, request_id=request_id, key=key, deadline_seconds=deadline)
+        log_event("job accepted" if created else "job already exists", job=job.id, kind=kind, request=request_id)
+        self._json(202 if created else 200, {**job.to_dict(), "created": created})
+    def _job_get(self, rest: str) -> None:
+        identifier, _, part = rest.partition("/")
+        job = self.server.jobs.get(identifier)
+        if job is None:
+            legacy = load_state(self.server.workspace).get("jobs", {}).get(identifier)  # a deployment started by `/deploy`
+            if not legacy or part: raise AtomError("Job not found", 404, "job_not_found")
+            self._json(200, legacy); return
+        if part == "":
+            self._json(200, job.to_dict()); return
+        if part != "result": raise AtomError("Endpoint not found", 404, "not_found")
+        try: _job, path = self.server.jobs.result_file(identifier)
+        except JobError as error: raise AtomError(str(error), error.status, error.code) from error
+        size = path.stat().st_size
+        try: span = parse_range(self.headers.get("Range"), size)
+        except JobError as error: raise AtomError(str(error), error.status, error.code) from error
+        start, end = span if span else (0, size - 1)
+        self.send_response(206 if span else 200)
+        self.send_header("Content-Type", job.result["media_type"]); self.send_header("Content-Length", str(end - start + 1))
+        self.send_header("Accept-Ranges", "bytes"); self.send_header("ETag", '"' + job.result["sha256"] + '"'); self.send_header("X-Content-SHA256", job.result["sha256"]); self.send_header("X-Request-Id", self.request_id)
+        if span: self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+        self.end_headers()
+        began = time.monotonic(); sent = 0
+        try:
+            with path.open("rb") as handle:
+                handle.seek(start)
+                remaining = end - start + 1
+                while remaining > 0:
+                    block = handle.read(min(1024 * 1024, remaining))
+                    if not block: break
+                    self.wfile.write(block); sent += len(block); remaining -= len(block)
+            self.wfile.flush()
+        except (OSError, TimeoutError) as error:
+            log_event("response not delivered", path=self.path, status=206 if span else 200, bytes=sent, of=end - start + 1, seconds=round(time.monotonic() - began, 1), reason=type(error).__name__, request=self.request_id)
+            self.close_connection = True
+            return
+        log_event("result delivered", job=job.id, bytes=sent, seconds=round(time.monotonic() - began, 1), request=self.request_id)
     def _pair(self, body: dict) -> None:
         code, name = body.get("code"), body.get("name")
         if not isinstance(code, str) or not isinstance(name, str):
@@ -1846,10 +2009,17 @@ class AtomHandler(BaseHTTPRequestHandler):
             sample = capture_gpu_sample(self.server.workspace)
             if sample.get("available"):
                 gpu_samples.append(sample)
-        deadline = time.monotonic() + 7200
+        owner = getattr(self, "job", None)  # the Atom job that asked for this, when one did
+        deadline = time.monotonic() + (min(7200.0, owner.deadline_seconds) if owner is not None else 7200.0)
         next_progress = time.monotonic() + 30
         while time.monotonic() < deadline:
+            if owner is not None:
+                owner.check_cancelled()
             poll_status, result = image_request(self.server.config, "GET", f"/sdcpp/v1/jobs/{urllib.parse.quote(job_id)}")
+            if owner is not None:
+                progress = result.get("progress")
+                done, total = (progress.get("completed"), progress.get("total")) if isinstance(progress, dict) else (None, None)
+                owner.report(done / total if isinstance(done, (int, float)) and isinstance(total, (int, float)) and total else None, str(result.get("status", "generating")))
             if poll_status >= 400:
                 raise AtomError(f"Could not read generation job status: {result}", 502, f"{mode}_failed")
             if result.get("status") == "completed":
@@ -2166,6 +2336,11 @@ def cli_revoke(workspace: Path, identifier: str) -> int:
 def cli_version(workspace: Path) -> int:
     print(f"{SERVER_PACKAGE} {SERVER_VERSION}")
     return 0
+
+
+JobShim._generate_image = AtomHandler._generate_image  # type: ignore[attr-defined]
+JobShim._profile_model_files = AtomHandler._profile_model_files  # type: ignore[attr-defined]
+JobShim._native_generation = AtomHandler._native_generation  # type: ignore[attr-defined]
 
 
 def main(argv: list[str] | None = None) -> int:

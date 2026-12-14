@@ -12,7 +12,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 LAYERS = ["factory_core", "atom_capabilities", "atom_media", "atom_skill", "factory_adapters", "atom_cli"]
-SERVER_FILES = ["atom.py", "server_gpu.py", "server_graphics.py", "server_hyperframes.py"]
+SERVER_FILES = ["atom.py", "server_gpu.py", "server_jobs.py", "server_graphics.py", "server_hyperframes.py"]
 ROOT_MODULES = {path.stem for path in ROOT.glob("*.py")}
 
 
