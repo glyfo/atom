@@ -278,7 +278,8 @@ def build_scene_assets(project_dir: Path, *, generate_missing: bool, scene_ids: 
             "model": generated.get("profile"), "width": actual_width, "height": actual_height,
             "bytes": target.stat().st_size, "sha256": _digest(target), "elapsed_ms": elapsed,
             "runtime": "connected-image-endpoint",
-            "provenance": {"kind": "model-generated", "provider": "Atom Server"},
+            "provenance": {"kind": "model-generated", "provider": generated.get("provider") or "Atom Server"},
+            "cost_usd": generated.get("cost_usd", 0.0),
             "rights": {"status": "model-terms-not-verified", "review_required": True},
             "rights_review_status": "not_reviewed",
         }

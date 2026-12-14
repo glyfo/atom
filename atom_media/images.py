@@ -44,14 +44,16 @@ def with_deadline(call: Callable[[], dict], seconds: float, attempts: int, what:
 
 
 def server_generator() -> Generator:
-    from atom_capabilities.atom_server import AtomClientError, client_for, generate_image
+    """The image provider chosen by ATOM_IMAGE_PROVIDERS (default: the Atom Server); each image says which one made it."""
+    from atom_capabilities.providers import image_provider
+    from atom_capabilities.atom_server import AtomClientError
 
     try:
-        client = client_for(None)
+        provider = image_provider()
     except AtomClientError as error:
-        raise MediaError(f"the storyboard asks for generated images and no Atom Server is configured: {error}") from error
+        raise MediaError(f"the storyboard asks for generated images and no image provider is available: {error}") from error
 
     def generate(prompt: str, path: Path, width: int, height: int, steps: int) -> dict:
-        return with_deadline(lambda: generate_image(client, prompt, path, width, height, steps), IMAGE_DEADLINE_SECONDS, IMAGE_ATTEMPTS, "the Atom Server image")
+        return with_deadline(lambda: provider.generate(prompt, path, width, height, steps), IMAGE_DEADLINE_SECONDS, IMAGE_ATTEMPTS, "the image provider")
 
     return generate
