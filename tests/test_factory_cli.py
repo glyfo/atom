@@ -7,20 +7,21 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import Mock, patch
+import atom_cli.main
+import atom_media.profiles
 
-import atom_client
 
 
 class FactoryCliTests(unittest.TestCase):
     def run_cli(self, *arguments: str) -> tuple[int, str, str]:
         out, err = io.StringIO(), io.StringIO()
         with redirect_stdout(out), redirect_stderr(err):
-            code = atom_client.main(["factory", *arguments])
+            code = atom_cli.main.main(["factory", *arguments])
         return code, out.getvalue(), err.getvalue()
 
     def test_factory_help_exposes_production_and_the_brand_factory_and_nothing_of_the_old_runner(self) -> None:
         with self.assertRaises(SystemExit), redirect_stdout(io.StringIO()) as captured:
-            atom_client.main(["factory", "--help"])
+            atom_cli.main.main(["factory", "--help"])
         text = captured.getvalue()
         for command in ("produce", "decide", "progress", "cost", "doctor", "list", "profiles", "approve-brand-profile"):
             self.assertIn(command, text)
@@ -33,9 +34,9 @@ class FactoryCliTests(unittest.TestCase):
         self.assertIn("atom factory produce", err)
 
     def test_media_profiles_are_independent_catalog_inputs(self) -> None:
-        self.assertIn("editorial", atom_client.available_compositions())
-        self.assertIn("linkedin-vertical", atom_client.available_formats())
-        self.assertEqual(["premium", "standard"], atom_client.available_quality_profiles())
+        self.assertIn("editorial", atom_media.profiles.available_compositions())
+        self.assertIn("linkedin-vertical", atom_media.profiles.available_formats())
+        self.assertEqual(["premium", "standard"], atom_media.profiles.available_quality_profiles())
 
     def test_list_names_the_factories_the_lines_and_the_recipes_of_every_set_of_definitions(self) -> None:
         code, out, _err = self.run_cli("list")
@@ -57,8 +58,8 @@ class FactoryCliTests(unittest.TestCase):
             {"status": "ready", "gpu_accelerated": True},
             {"skills": []},
         ]
-        with patch("atom_client.client_for", return_value=client):
-            result = atom_client.factory_doctor()
+        with patch("atom_cli.main.client_for", return_value=client):
+            result = atom_cli.main.factory_doctor()
         self.assertEqual("passed", result["result"])
         self.assertEqual("Atom Server infrastructure and runtime", result["scope"])
         self.assertEqual("RTX", result["infrastructure"]["system"]["gpu"]["name"])

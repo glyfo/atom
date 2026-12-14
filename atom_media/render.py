@@ -25,7 +25,7 @@ def render_project(project: Path, output: Path, quality: str = "high") -> None:
     # and the build refuses to copy a file onto itself. It is a product of the render, so it goes.
     shutil.rmtree(project / "hyperframes-project", ignore_errors=True)
     if needs_gpu(project):
-        from atom_client import AtomClientError, remote_hyperframes_render
+        from atom_capabilities.atom_server import AtomClientError, remote_hyperframes_render
         from atom_media.hyperframes import HyperFramesRenderError, build_hyperframes_project
 
         try:

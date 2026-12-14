@@ -4,7 +4,7 @@ from pathlib import Path
 import unittest
 
 from atom_skill_registry import AtomSkillRegistry, AtomSkillRegistryError, SkillRequest, SkillResult
-import atom_client
+import atom_cli.registry
 
 
 class AtomSkillRegistryTests(unittest.TestCase):
@@ -28,7 +28,7 @@ class AtomSkillRegistryTests(unittest.TestCase):
             registry.register("example", lambda request: SkillResult("succeeded", (), {}, {}))
 
     def test_atom_registers_factory_media_skill_implementations(self) -> None:
-        names = atom_client.atom_skill_registry().names
+        names = atom_cli.registry.atom_skill_registry().names
         for name in ("scene-compose", "scene-assets", "scene-effects", "scene-review", "scene-render", "video-package", "script-to-captions"):
             self.assertIn(name, names)
 

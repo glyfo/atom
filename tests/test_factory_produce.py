@@ -10,12 +10,12 @@ from tempfile import TemporaryDirectory
 import unittest
 from dataclasses import replace
 
-import atom_client
 from factory_adapters.produce import DEFINITION_SETS, ProduceError, Workbench, parse_pairs
 from factory_core.coordinator import Executors
 from factory_core.ports import SkillResult
 
 from tests.test_short_video import StandIn, make_content, lines
+import atom_cli.main
 
 DEFINITIONS = DEFINITION_SETS["short-video"]
 
@@ -149,7 +149,7 @@ class CommandLineTests(unittest.TestCase):
     def run_cli(self, *arguments: str) -> tuple[int, str, str]:
         out, err = io.StringIO(), io.StringIO()
         with redirect_stdout(out), redirect_stderr(err):
-            code = atom_client.main(["factory", *arguments])
+            code = atom_cli.main.main(["factory", *arguments])
         return code, out.getvalue(), err.getvalue()
 
     def test_the_commands_exist_and_report_a_missing_production_as_an_error(self) -> None:

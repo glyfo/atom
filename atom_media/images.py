@@ -44,7 +44,7 @@ def with_deadline(call: Callable[[], dict], seconds: float, attempts: int, what:
 
 
 def server_generator() -> Generator:
-    from atom_client import AtomClientError, client_for, generate_image
+    from atom_capabilities.atom_server import AtomClientError, client_for, generate_image
 
     try:
         client = client_for(None)

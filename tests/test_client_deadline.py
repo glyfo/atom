@@ -7,8 +7,8 @@ import time
 import unittest
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import atom_capabilities.atom_server
 
-import atom_client
 
 
 class Dripping(BaseHTTPRequestHandler):
@@ -42,8 +42,8 @@ class DeadlineTests(unittest.TestCase):
     def test_a_response_that_drips_is_abandoned_at_the_deadline(self) -> None:
         with urllib.request.urlopen(f"http://127.0.0.1:{self.server.server_port}/", timeout=5) as response:
             started = time.monotonic()
-            with self.assertRaises(atom_client.AtomClientError) as caught:
-                atom_client.read_with_deadline(response, 1_000_000, time.monotonic() + 0.6)
+            with self.assertRaises(atom_capabilities.atom_server.AtomClientError) as caught:
+                atom_capabilities.atom_server.read_with_deadline(response, 1_000_000, time.monotonic() + 0.6)
         self.assertLess(time.monotonic() - started, 3)
         self.assertIn("too slow", str(caught.exception))
 
@@ -56,7 +56,7 @@ class DeadlineTests(unittest.TestCase):
                 chunk, self.left = self.left[:amount], self.left[amount:]
                 return chunk
 
-        self.assertEqual(200_000, len(atom_client.read_with_deadline(Quick(), 1_000_000, time.monotonic() + 5)))
+        self.assertEqual(200_000, len(atom_capabilities.atom_server.read_with_deadline(Quick(), 1_000_000, time.monotonic() + 5)))
 
 
 if __name__ == "__main__":

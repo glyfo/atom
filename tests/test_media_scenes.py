@@ -96,7 +96,7 @@ class RenderRoutingTests(unittest.TestCase):
             self.assertFalse(rendering.needs_gpu(project))
             (project / "scene-plan.json").write_text(json.dumps({"scenes": [{"render_requirements": {"webgl": False}}, {"render_requirements": {"webgl": True}}]}), encoding="utf-8")
             self.assertTrue(rendering.needs_gpu(project))
-            with mock.patch("atom_client.remote_hyperframes_render") as remote, mock.patch("atom_media.hyperframes.build_hyperframes_project", return_value=project), mock.patch.object(rendering, "render") as local:
+            with mock.patch("atom_capabilities.atom_server.remote_hyperframes_render") as remote, mock.patch("atom_media.hyperframes.build_hyperframes_project", return_value=project), mock.patch.object(rendering, "render") as local:
                 rendering.render_project(project, project / "out.mp4", "draft")
             remote.assert_called_once()
             self.assertEqual(("remote.gpu",), remote.call_args.args[2:3])

@@ -3,23 +3,24 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
+import atom_capabilities.atom_server
+import atom_cli.server_tests
 
-import atom_client
 
 
 class GpuResponseArchiveTest(unittest.TestCase):
     def test_remote_gpu_render_requires_capture_fix_server_release(self):
-        with self.assertRaisesRegex(atom_client.AtomClientError, "needs Atom Server 0.4.35"):
-            atom_client.require_hyperframes_gpu_server({"server": {"version": "0.4.34"}})
-        atom_client.require_hyperframes_gpu_server({"server": {"version": "0.4.35"}})
+        with self.assertRaisesRegex(atom_capabilities.atom_server.AtomClientError, "needs Atom Server 0.4.35"):
+            atom_capabilities.atom_server.require_hyperframes_gpu_server({"server": {"version": "0.4.34"}})
+        atom_capabilities.atom_server.require_hyperframes_gpu_server({"server": {"version": "0.4.35"}})
 
     def test_remote_cpu_render_requires_large_artifact_server_release(self):
-        with self.assertRaisesRegex(atom_client.AtomClientError, "remote.cpu HyperFrames rendering needs Atom Server 0.4.35"):
-            atom_client.require_hyperframes_render_server({"server": {"version": "0.4.34"}}, "remote.cpu")
-        atom_client.require_hyperframes_render_server({"server": {"version": "0.4.35"}}, "remote.cpu")
+        with self.assertRaisesRegex(atom_capabilities.atom_server.AtomClientError, "remote.cpu HyperFrames rendering needs Atom Server 0.4.35"):
+            atom_capabilities.atom_server.require_hyperframes_render_server({"server": {"version": "0.4.34"}}, "remote.cpu")
+        atom_capabilities.atom_server.require_hyperframes_render_server({"server": {"version": "0.4.35"}}, "remote.cpu")
 
     def test_response_record_preserves_text_and_usage(self):
-        record = atom_client.gpu_response_record(
+        record = atom_cli.server_tests.gpu_response_record(
             Path("/tmp"), 1, "text-generation", "Summarize the incident.",
             {"model": "lfm3-1.7b", "status": "completed", "output": {"text": "Complete answer."},
              "usage": {"prompt_tokens": 7, "completion_tokens": 4, "total_tokens": 11}},
@@ -35,13 +36,13 @@ class GpuResponseArchiveTest(unittest.TestCase):
             "answers": {"refund": {"type": "noul", "noul": 0.98}},
             "usage": {"input_tokens": 44, "output_tokens": 0, "source": "llama.cpp.systemone"},
         }}
-        record = atom_client.gpu_response_record(Path("/tmp"), 1, "decision", "refund question", response, "passed", 90)
+        record = atom_cli.server_tests.gpu_response_record(Path("/tmp"), 1, "decision", "refund question", response, "passed", 90)
         self.assertEqual(record["output"]["decisions"]["answers"]["refund"]["noul"], 0.98)
         self.assertEqual(record["usage"]["status"], "partial")
         self.assertEqual(record["usage"]["reported"]["output_tokens"], 0)
 
     def test_failed_request_record_keeps_error_without_fabricating_output(self):
-        record = atom_client.gpu_response_record(Path("/tmp"), 1, "decision", "test input", None, "failed", 25, error="timeout")
+        record = atom_cli.server_tests.gpu_response_record(Path("/tmp"), 1, "decision", "test input", None, "failed", 25, error="timeout")
         self.assertIsNone(record["output"])
         self.assertEqual(record["error"], "timeout")
         self.assertEqual(record["usage"]["status"], "unavailable")
@@ -52,7 +53,7 @@ class GpuResponseArchiveTest(unittest.TestCase):
             image = output_dir / "run-1" / "image-01.png"
             image.parent.mkdir()
             image.write_bytes(b"\x89PNG\r\n\x1a\nsynthetic-image")
-            record = atom_client.gpu_response_record(
+            record = atom_cli.server_tests.gpu_response_record(
                 output_dir, 1, "image-01", "Editorial vineyard image.",
                 {"profile": "z-image-turbo-q4", "file": str(image), "bytes": image.stat().st_size,
                  "execution": {"backend": "stable-diffusion.cpp/cuda"}}, "passed", 125,
@@ -83,16 +84,16 @@ class GpuResponseArchiveTest(unittest.TestCase):
         scenes = json.dumps({"scenes": [{"beat": "a", "visual": "b", "narration": "c"}] * 3})
         with tempfile.TemporaryDirectory() as temporary:
             output_dir = Path(temporary) / "gpu-test"
-            with patch.object(atom_client, "preflight_skill_test"), \
-                 patch.object(atom_client, "generate_text", side_effect=[
+            with patch.object(atom_cli.server_tests, "preflight_skill_test"), \
+                 patch.object(atom_cli.server_tests, "generate_text", side_effect=[
                      {"model": "lfm3-1.7b", "output": {"text": text}, "usage": {"prompt_tokens": 20, "completion_tokens": 30, "total_tokens": 50}},
                      {"model": "lfm3-1.7b", "output": {"text": scenes}, "usage": {"prompt_tokens": 20, "completion_tokens": 30, "total_tokens": 50}},
                  ]), \
-                 patch.object(atom_client, "generate_code", return_value={"model": "lfm3-1.7b", "output": {"text": code}, "usage": {"prompt_tokens": 20, "completion_tokens": 30, "total_tokens": 50}}), \
-                 patch.object(atom_client, "decide", return_value={"model": "d1-3b", "status": "completed", "decisions": {"answers": {"refund": {"type": "noul", "noul": 0.9}}, "usage": {"input_tokens": 20, "output_tokens": 0}}}), \
-                 patch.object(atom_client, "extract", return_value={"model": "nuextract-2.0-2b", "status": "completed", "output": {"data": {"invoice_number": "1042", "vendor": "Acme", "total": 85}}, "usage": {"prompt_tokens": 20, "completion_tokens": 10, "total_tokens": 30}}), \
-                 patch.object(atom_client, "generate_image", side_effect=image_response):
-                report = atom_client.run_gpu_test(Client(), output_dir, runs=1)
+                 patch.object(atom_cli.server_tests, "generate_code", return_value={"model": "lfm3-1.7b", "output": {"text": code}, "usage": {"prompt_tokens": 20, "completion_tokens": 30, "total_tokens": 50}}), \
+                 patch.object(atom_cli.server_tests, "decide", return_value={"model": "d1-3b", "status": "completed", "decisions": {"answers": {"refund": {"type": "noul", "noul": 0.9}}, "usage": {"input_tokens": 20, "output_tokens": 0}}}), \
+                 patch.object(atom_cli.server_tests, "extract", return_value={"model": "nuextract-2.0-2b", "status": "completed", "output": {"data": {"invoice_number": "1042", "vendor": "Acme", "total": 85}}, "usage": {"prompt_tokens": 20, "completion_tokens": 10, "total_tokens": 30}}), \
+                 patch.object(atom_cli.server_tests, "generate_image", side_effect=image_response):
+                report = atom_cli.server_tests.run_gpu_test(Client(), output_dir, runs=1)
 
             archive = json.loads((output_dir / "responses.json").read_text())
             manifest = json.loads((output_dir / "manifest.json").read_text())

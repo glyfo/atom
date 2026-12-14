@@ -18,7 +18,7 @@ class Atom < Formula
 
   def install
     libexec.install %w[atom_client.py atom_skill_registry.py media_motion.py]
-    libexec.install %w[atom_media atom_skill definitions factory_adapters factory_core hyperframes media-blocks media_profiles schemas vendor
+    libexec.install %w[atom_capabilities atom_cli atom_media atom_skill definitions factory_adapters factory_core hyperframes media-blocks media_profiles schemas vendor
                        style_profiles voice]
     resource("node").stage do
       node_dir = libexec/"node"
