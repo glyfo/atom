@@ -394,7 +394,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     release_record.add_argument("--package", required=True, type=Path)
     release_record.add_argument("--output", required=True, type=Path)
     test = sub.add_parser("test", help="Validate one Atom Skill or a Skill sequence")
-    test.add_argument("target", choices=("all", "prompt-to-motion", "cpu", "gpu", "render", "video"))
+    test.add_argument("target", choices=("all", "prompt-to-motion", "cpu", "gpu", "render"))
     test.add_argument("--name")
     test.add_argument("--output-dir", type=Path)
     test.add_argument("--runs", type=int, default=1)
@@ -547,11 +547,6 @@ def main(argv: Optional[list[str]] = None) -> int:
                     if args.runs != 1: raise AtomClientError("prompt-to-motion test uses exactly one run")
                     print("Testing prompt-to-image and image-to-motion.")
                     output = run_prompt_to_motion_test(client, args.output_dir or Path("atom-skills-test"))
-                elif args.target == "video":
-                    from atom_cli.video_test import run_video_test
-                    if args.runs != 1: raise AtomClientError("The video test runs once; omit --runs or use --runs 1")
-                    print("Making the smallest video of each kind (text-to-video, image-to-video) and checking it.")
-                    output = run_video_test(client, args.output_dir or Path(f"atom-video-test-{time.strftime('%Y%m%d-%H%M%S')}"), progress=print)
                 elif args.target == "render":
                     from atom_cli.render_test import run_render_test
                     if args.runs != 1: raise AtomClientError("The render test runs once; omit --runs or use --runs 1")
@@ -584,11 +579,6 @@ def main(argv: Optional[list[str]] = None) -> int:
         if args.command == "test":
             if args.target == "prompt-to-motion":
                 print(json.dumps(output, indent=2))
-            elif args.target == "video":
-                from atom_cli.video_test import summary as video_summary
-                print(video_summary(output))
-                if output.get("result") != "passed":
-                    return 2
             elif args.target == "render":
                 from atom_cli.render_test import summary as render_summary
                 print(render_summary(output))
