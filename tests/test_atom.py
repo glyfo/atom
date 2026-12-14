@@ -327,6 +327,16 @@ class AtomTestCase(unittest.TestCase):
         trace = json.loads((output_dir / "trace.json").read_text())
         self.assertEqual(trace["resourceSpans"][0]["scopeSpans"][0]["spans"][0]["status"]["code"], 2)
 
+    def test_the_preflight_accepts_an_idle_capability_and_still_refuses_a_blocked_one(self):
+        def client_with(**capabilities):
+            client = Mock()
+            client.require.return_value = {"server": {"version": "0.6.2"}, "capabilities": {"text": "ready", "code": "ready", "decision": "ready", "extraction": "ready", "image": "ready", **capabilities}}
+            return client
+
+        atom_cli.server_tests.preflight_skill_test(client_with(text="idle", code="idle", decision="idle", extraction="idle"))
+        with self.assertRaisesRegex(atom_capabilities.atom_server.AtomClientError, "not ready: image"):
+            atom_cli.server_tests.preflight_skill_test(client_with(image="blocked"))
+
     def test_skill_test_evaluators_reject_incorrect_code_and_extraction(self):
         code = atom_cli.server_tests.evaluate_test_output("code", {"output": {"text": "def square(value):\n    return value + value"}})
         self.assertFalse(code["passed"])

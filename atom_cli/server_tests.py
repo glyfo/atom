@@ -165,7 +165,7 @@ def preflight_skill_test(client: AtomClient) -> None:
 
     capabilities = status.get("capabilities", {}) if isinstance(status, dict) else {}
     required_capabilities = ("text", "code", "decision", "extraction", "image")
-    blocked = [name.replace("_", "-") for name in required_capabilities if capabilities.get(name) != "ready"]
+    blocked = [name.replace("_", "-") for name in required_capabilities if capabilities.get(name) not in ("ready", "idle")]  # idle: stopped to free the GPU, started by the first request
     if blocked:
         raise AtomClientError("Skills are not ready: " + ", ".join(blocked) + ". Run atom start on the Windows server, then check atom status.")
 
