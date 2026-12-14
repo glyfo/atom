@@ -5,7 +5,7 @@ objective: Turn the script into the voice track.
 
 input_artifacts:
   - video-script
-  - resolved-media-profile
+  - short-media-profile
 
 output_artifacts:
   - base-track

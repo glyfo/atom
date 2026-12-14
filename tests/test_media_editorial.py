@@ -40,7 +40,7 @@ class ScenePlanningTests(unittest.TestCase):
     def test_a_sourced_blueprint_becomes_a_scene_plan_and_a_storyboard_that_meet_their_contracts(self) -> None:
         result = self.plan()
         self.assertTrue(all(item["passed"] for item in result["verdicts"].values()), result)
-        snapshot = load_definitions(DEFINITIONS, "media", "editorial-development")
+        snapshot = load_definitions(DEFINITIONS, "newsletter-video", "editorial-development")
         plan, storyboard = self.work / result["outputs"]["scene-plan"], self.work / result["outputs"]["storyboard"]
         self.assertEqual([], contract_problems(snapshot.artifacts["scene-plan"], plan))
         self.assertEqual([], contract_problems(snapshot.artifacts["storyboard"], storyboard))

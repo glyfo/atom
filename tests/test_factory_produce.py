@@ -43,7 +43,7 @@ class ProduceTests(unittest.TestCase):
         snapshots = lines()
         self.inputs = {
             "video-brief": make_content(self.root / "in", snapshots["faceless-intake"], "video-brief"),
-            "resolved-media-profile": make_content(self.root / "in", snapshots["faceless-intake"], "resolved-media-profile"),
+            "short-media-profile": make_content(self.root / "in", snapshots["faceless-intake"], "short-media-profile"),
         }
         self.bench = Workbench(self.root / "productions", "p1", executors)
 

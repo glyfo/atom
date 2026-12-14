@@ -58,7 +58,7 @@ class AssetTests(unittest.TestCase):
         result, work = self.produce(sample_blueprint())
         self.assertTrue(all(item["passed"] for item in result["verdicts"].values()), result)
         folder = work / result["outputs"]["asset-set"]
-        self.assertEqual([], contract_problems(load_definitions(DEFINITIONS, "media", "asset-production").artifacts["asset-set"], folder))
+        self.assertEqual([], contract_problems(load_definitions(DEFINITIONS, "newsletter-video", "asset-production").artifacts["asset-set"], folder))
         self.assertEqual([], json.loads((folder / "asset-plan.json").read_text())["assets"])
         self.assertIn("source_text", json.loads((folder / "storyboard.json").read_text()))
 

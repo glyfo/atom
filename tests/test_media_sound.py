@@ -22,7 +22,7 @@ NEEDS_FFMPEG = unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffpr
 
 
 def artifact(line: str, name: str):  # type: ignore[no-untyped-def]
-    return load_definitions(DEFINITIONS, "media", line).artifacts[name]
+    return load_definitions(DEFINITIONS, "newsletter-video", line).artifacts[name]
 
 
 class ProfileTests(unittest.TestCase):

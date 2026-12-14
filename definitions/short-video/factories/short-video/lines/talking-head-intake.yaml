@@ -5,7 +5,7 @@ description: Transcribe a recording of a person, choose what to keep of it and c
 
 input_artifacts:
   - source-recording
-  - resolved-media-profile
+  - short-media-profile
 
 output_artifacts:
   - base-track

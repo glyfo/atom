@@ -28,7 +28,7 @@ class Rig:
     def __init__(self, root: Path, failing_stage: str | None = None) -> None:
         self.root = root
         self.recipe = load_recipe(FACTORY / "recipes" / "newsletter-video.yaml")
-        self.snapshots = {path.stem: load_definitions(ROOT, "media", path.stem) for path in sorted((FACTORY / "lines").glob("*.yaml"))}
+        self.snapshots = {path.stem: load_definitions(ROOT, "newsletter-video", path.stem) for path in sorted((FACTORY / "lines").glob("*.yaml"))}
         self.records, self.artifacts = RecordStore(root / "records"), FileArtifactStore(root / "store")
         self.gate = FileHumanGate(root / "gates")
         self.failing_stage = failing_stage

@@ -20,7 +20,7 @@ class SkillCliTests(unittest.TestCase):
     def test_the_list_says_kind_and_stages(self) -> None:
         by_id = {item["id"]: item for item in skills.list_skills()["skills"]}
         self.assertEqual("executable", by_id["audio.mixing"]["kind"])
-        self.assertIn("media/master-render:audio.mix", by_id["audio.mixing"]["stages"])
+        self.assertIn("newsletter-video/master-render:audio.mix", by_id["audio.mixing"]["stages"])
 
     def test_a_new_skill_is_written_checked_and_run_alone(self) -> None:
         tmp = Path(tempfile.mkdtemp())

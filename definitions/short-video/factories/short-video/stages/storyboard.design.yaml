@@ -5,10 +5,10 @@ objective: Design the scenes, their pacing and their overlays over the base trac
 
 input_artifacts:
   - approved-base-track
-  - resolved-media-profile
+  - short-media-profile
 
 output_artifacts:
-  - storyboard
+  - short-storyboard
 
 execution:
   mode: adaptive

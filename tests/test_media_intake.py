@@ -40,7 +40,7 @@ class BriefVerificationTests(unittest.TestCase):
         brief = json.loads((work / "content-brief.json").read_text())
         self.assertEqual(SOURCE, brief["source_text"])
         self.assertEqual(["Sensors scheduled irrigation.", "Yield held."], brief["key_points"])
-        self.assertEqual([], contract_problems(load_definitions(DEFINITIONS, "media", "newsletter-intake").artifacts["content-brief"], work / "content-brief.json"))
+        self.assertEqual([], contract_problems(load_definitions(DEFINITIONS, "newsletter-video", "newsletter-intake").artifacts["content-brief"], work / "content-brief.json"))
 
     def test_a_claim_that_does_not_quote_the_newsletter_is_refused(self) -> None:
         for bad in ({"id": "C3", "text": "x", "evidence_excerpt": "sensors saved a fortune"}, {"id": "C3", "text": "", "evidence_excerpt": "used soil sensors"}, {"id": "C1", "text": "dup", "evidence_excerpt": "used soil sensors"}):

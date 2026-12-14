@@ -5,7 +5,7 @@ objective: Write the script of a faceless short video from its brief.
 
 input_artifacts:
   - video-brief
-  - resolved-media-profile
+  - short-media-profile
 
 output_artifacts:
   - video-script

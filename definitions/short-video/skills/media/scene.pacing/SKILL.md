@@ -8,7 +8,7 @@ Read `manifest.json` in `approved-base-track`: `duration_seconds` and `lines`, t
 - A scene starts when its first line starts and ends when the next scene starts. A scene lasts between 2 and 8 seconds. Never cut a spoken line across two scenes.
 - Change scene at the changes of idea, and a little faster at the start of the video than at the end.
 
-Write the Artifact `storyboard` as a JSON object. Each scene has an `id`, a `start` and an `end` in seconds and its `overlays` (see the Skill `overlay.pieces`):
+Write the Artifact `short-storyboard` as a JSON object. Each scene has an `id`, a `start` and an `end` in seconds and its `overlays` (see the Skill `overlay.pieces`):
 
 ```json
 {"scenes": [{"id": "s1", "start": 0, "end": 3.4, "overlays": [{"text": "…", "position": "center"}]}]}

@@ -4,9 +4,9 @@ name: Render video
 objective: Render the approved storyboard over the base track.
 
 input_artifacts:
-  - approved-storyboard
+  - approved-short-storyboard
   - approved-base-track
-  - resolved-media-profile
+  - short-media-profile
 
 output_artifacts:
   - short-video

@@ -4,9 +4,9 @@ name: Preview storyboard
 objective: Draw the overlays over a still of each scene and package them with the storyboard.
 
 input_artifacts:
-  - storyboard
+  - short-storyboard
   - approved-base-track
-  - resolved-media-profile
+  - short-media-profile
 
 output_artifacts:
   - storyboard-preview

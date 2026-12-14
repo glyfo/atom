@@ -10,12 +10,12 @@ from factory_core.definitions import LineDefinition, Snapshot, load_definitions
 from factory_core.recipe import Recipe, RecipeError, all_choices, infer_choices, load_recipe, plan
 
 ROOT = Path(__file__).resolve().parents[1] / "definitions" / "newsletter-video"
-RECIPE = ROOT / "factories" / "media" / "recipes" / "newsletter-video.yaml"
+RECIPE = ROOT / "factories" / "newsletter-video" / "recipes" / "newsletter-video.yaml"
 BASE = {"newsletter", "brand-profile", "composition-profile", "format-profile", "quality-profile"}
 
 
 def snapshots() -> dict[str, Snapshot]:
-    return {path.stem: load_definitions(ROOT, "media", path.stem) for path in sorted((ROOT / "factories" / "media" / "lines").glob("*.yaml"))}
+    return {path.stem: load_definitions(ROOT, "newsletter-video", path.stem) for path in sorted((ROOT / "factories" / "newsletter-video" / "lines").glob("*.yaml"))}
 
 
 def recipe_with(**changes: object) -> Recipe:

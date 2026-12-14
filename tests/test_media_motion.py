@@ -30,7 +30,7 @@ class MotionTests(unittest.TestCase):
 
     def test_the_timeline_draft_follows_the_plan(self) -> None:
         folder = self.pipeline.files["timeline-draft"]
-        self.assertEqual([], contract_problems(load_definitions(DEFINITIONS, "media", "video-composition").artifacts["timeline-draft"], folder))
+        self.assertEqual([], contract_problems(load_definitions(DEFINITIONS, "newsletter-video", "video-composition").artifacts["timeline-draft"], folder))
 
     def test_each_technique_builds_on_the_work_of_the_one_before_and_the_evaluation_judges_the_result(self) -> None:
         work = self.pipeline.work("motion")
@@ -42,7 +42,7 @@ class MotionTests(unittest.TestCase):
         final = skill("composition.evaluation").handle(request(work, {}, produced, outputs=("motion-plan", "timeline", "sequence-preview")), work)
         self.assertEqual({"quality-policy-passes", "motion-plan-valid", "motion-synchronized", "preview-plays"}, set(final["verdicts"]))
         self.assertTrue(all(item["passed"] for item in final["verdicts"].values()), final)
-        snapshot = load_definitions(DEFINITIONS, "media", "video-composition")
+        snapshot = load_definitions(DEFINITIONS, "newsletter-video", "video-composition")
         self.assertEqual([], contract_problems(snapshot.artifacts["motion-plan"], work / final["outputs"]["motion-plan"]))
         self.assertEqual([], contract_problems(snapshot.artifacts["timeline"], work / final["outputs"]["timeline"]))
 

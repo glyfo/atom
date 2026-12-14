@@ -24,7 +24,7 @@ class MasterRenderTests(unittest.TestCase):
         cls._directory.cleanup()
 
     def test_the_timeline_is_rendered_checked_against_its_motion_plan_and_mixed_with_the_sound(self) -> None:
-        files, snapshot = self.pipeline.files, load_definitions(DEFINITIONS, "media", "master-render")
+        files, snapshot = self.pipeline.files, load_definitions(DEFINITIONS, "newsletter-video", "master-render")
         work = self.pipeline.work("render")
         inputs = {name: files[name] for name in ("approved-timeline", "voice-audio", "resolved-media-profile")}
         rendered = skill("video.rendering").handle(request(work, inputs), work)

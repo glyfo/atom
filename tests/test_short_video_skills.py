@@ -32,7 +32,7 @@ def dimensions(path: Path) -> tuple[int, int]:
 
 
 def definition(artifact: str):
-    return load_definitions(DEFINITIONS, "media", "short-video-production").artifacts.get(artifact) or load_definitions(DEFINITIONS, "media", "faceless-intake").artifacts[artifact]
+    return load_definitions(DEFINITIONS, "short-video", "short-video-production").artifacts.get(artifact) or load_definitions(DEFINITIONS, "short-video", "faceless-intake").artifacts[artifact]
 
 
 @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe") and voice_status(HOME)["ready"], "ffmpeg and the local voice models are needed")
@@ -47,7 +47,7 @@ class ShortVideoSkillsTests(unittest.TestCase):
         script.write_text(json.dumps({"language": "en", "hook": "Short videos win attention.", "lines": ["Start with the promise.", "Then say one thing at a time."]}), encoding="utf-8")
         cls.work = cls.root / "voice"
         cls.work.mkdir()
-        cls.voice = skill("script.narration").handle(request(cls.work, {"video-script": script, "resolved-media-profile": cls.profile}), cls.work)
+        cls.voice = skill("script.narration").handle(request(cls.work, {"video-script": script, "short-media-profile": cls.profile}), cls.work)
         cls.track = cls.work / "track"
 
     @classmethod
@@ -71,7 +71,7 @@ class ShortVideoSkillsTests(unittest.TestCase):
         broken = self.root / "broken.json"
         broken.write_text(json.dumps({"brand": PROFILE["brand"], "format": {"width": 360}}), encoding="utf-8")
         with self.assertRaises(AtomSkillError):
-            skill("script.narration").handle(request(self.workspace("broken"), {"video-script": self.root / "script.json", "resolved-media-profile": broken}), self.workspace("broken"))
+            skill("script.narration").handle(request(self.workspace("broken"), {"video-script": self.root / "script.json", "short-media-profile": broken}), self.workspace("broken"))
 
     def make_recording(self) -> Path:
         recording = self.root / "recording.mp4"
@@ -89,7 +89,7 @@ class ShortVideoSkillsTests(unittest.TestCase):
         plan = self.root / "plan.json"
         plan.write_text(json.dumps({"keep": [{"start": segments[0]["start"], "end": segments[0]["end"]}]}), encoding="utf-8")
         assemble = self.workspace("assemble")
-        result = skill("track.assembly").handle(request(assemble, {"source-recording": recording, "transcript": transcript, "cut-plan": plan, "resolved-media-profile": self.profile}), assemble)
+        result = skill("track.assembly").handle(request(assemble, {"source-recording": recording, "transcript": transcript, "cut-plan": plan, "short-media-profile": self.profile}), assemble)
         self.assertTrue(all(item["passed"] for item in result["verdicts"].values()), result)
         track = assemble / "track"
         self.assertEqual([], contract_problems(definition("base-track"), track))
@@ -98,7 +98,7 @@ class ShortVideoSkillsTests(unittest.TestCase):
         late = self.root / "late.json"
         late.write_text(json.dumps({"keep": [{"start": 500, "end": 501}]}), encoding="utf-8")
         with self.assertRaises(AtomSkillError):
-            skill("track.assembly").handle(request(assemble, {"source-recording": recording, "transcript": transcript, "cut-plan": late, "resolved-media-profile": self.profile}), assemble)
+            skill("track.assembly").handle(request(assemble, {"source-recording": recording, "transcript": transcript, "cut-plan": late, "short-media-profile": self.profile}), assemble)
 
     def storyboard(self, overlay: str = "Attention first") -> Path:
         seconds = json.loads((self.track / "manifest.json").read_text())["duration_seconds"]
@@ -113,13 +113,13 @@ class ShortVideoSkillsTests(unittest.TestCase):
     def test_the_storyboard_is_previewed_and_rendered_into_a_video_with_sound(self) -> None:
         storyboard = self.storyboard()
         preview_work = self.workspace("preview")
-        preview = skill("overlay.rendering").handle(request(preview_work, {"storyboard": storyboard, "approved-base-track": self.track, "resolved-media-profile": self.profile}), preview_work)
+        preview = skill("overlay.rendering").handle(request(preview_work, {"short-storyboard": storyboard, "approved-base-track": self.track, "short-media-profile": self.profile}), preview_work)
         self.assertTrue(preview["verdicts"]["every-scene-has-a-still"]["passed"], preview)
         folder = preview_work / "preview"
         self.assertEqual([], contract_problems(definition("storyboard-preview"), folder))
         self.assertEqual(2, len(list(folder.glob("scene-*.png"))))
         render_work = self.workspace("render")
-        rendered = skill("storyboard.rendering").handle(request(render_work, {"approved-storyboard": folder, "approved-base-track": self.track, "resolved-media-profile": self.profile}), render_work)
+        rendered = skill("storyboard.rendering").handle(request(render_work, {"approved-short-storyboard": folder, "approved-base-track": self.track, "short-media-profile": self.profile}), render_work)
         self.assertTrue(all(item["passed"] for item in rendered["verdicts"].values()), rendered)
         video = render_work / "short-video.mp4"
         self.assertEqual((360, 640), dimensions(video))
@@ -127,14 +127,14 @@ class ShortVideoSkillsTests(unittest.TestCase):
 
     def test_a_storyboard_with_a_gap_or_a_long_overlay_is_refused(self) -> None:
         work = self.workspace("refused")
-        inputs = {"approved-base-track": self.track, "resolved-media-profile": self.profile}
+        inputs = {"approved-base-track": self.track, "short-media-profile": self.profile}
         with self.assertRaises(AtomSkillError):
-            skill("overlay.rendering").handle(request(work, {"storyboard": self.storyboard("x" * 41), **inputs}), work)
+            skill("overlay.rendering").handle(request(work, {"short-storyboard": self.storyboard("x" * 41), **inputs}), work)
         seconds = json.loads((self.track / "manifest.json").read_text())["duration_seconds"]
         gap = self.root / "gap.json"
         gap.write_text(json.dumps({"scenes": [{"id": "s1", "start": 0, "end": 1, "overlays": []}, {"id": "s2", "start": 2, "end": seconds, "overlays": []}]}), encoding="utf-8")
         with self.assertRaises(AtomSkillError):
-            skill("overlay.rendering").handle(request(work, {"storyboard": gap, **inputs}), work)
+            skill("overlay.rendering").handle(request(work, {"short-storyboard": gap, **inputs}), work)
 
 
 if __name__ == "__main__":

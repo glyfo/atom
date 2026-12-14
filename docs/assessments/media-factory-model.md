@@ -122,7 +122,7 @@ Core has no input that can be missing, and this version keeps it that way. The o
 | Request for content | `content-adaptation` receives a `deliverable-request` and runs only when someone makes the request |
 | Storyboard seed | The same pattern, an alternative Line that delivers the brief of the storyboard. It is not built until it is needed |
 
-**The recipe.** `factories/media/recipes/newsletter-video.yaml` lists the Lines that always run and, for each choice (`voice`, `soundtrack`, `content`), the Lines that stand for each option. It is an Atom convention, and Core does not know about it. The runtime does three things with it:
+**The recipe.** `factories/newsletter-video/recipes/newsletter-video.yaml` lists the Lines that always run and, for each choice (`voice`, `soundtrack`, `content`), the Lines that stand for each option. It is an Atom convention, and Core does not know about it. The runtime does three things with it:
 
 1. **It resolves a choice to Lines** and orders them by what each one receives, so that no Line starts before what it needs exists.
 2. **It says what the operator must bring** for that choice. Own voice needs `operator-narration`, music needs `music-audio`, and content needs `deliverable-request`.

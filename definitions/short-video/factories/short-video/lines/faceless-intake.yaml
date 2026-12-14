@@ -5,7 +5,7 @@ description: Write a script from the brief and synthesize the voice track it is 
 
 input_artifacts:
   - video-brief
-  - resolved-media-profile
+  - short-media-profile
 
 output_artifacts:
   - base-track

@@ -5,7 +5,7 @@ description: Have the base track approved, design and review the storyboard over
 
 input_artifacts:
   - base-track
-  - resolved-media-profile
+  - short-media-profile
 
 output_artifacts:
   - approved-short-video

@@ -38,7 +38,7 @@ class ContentVerificationTests(unittest.TestCase):
         self.assertTrue(result["verdicts"]["source-grounded"]["passed"])
         folder = work / result["outputs"]["content-deliverables"]
         self.assertTrue((folder / "linkedin-post.md").is_file())
-        self.assertEqual([], contract_problems(load_definitions(DEFINITIONS, "media", "content-adaptation").artifacts["content-deliverables"], folder))
+        self.assertEqual([], contract_problems(load_definitions(DEFINITIONS, "newsletter-video", "content-adaptation").artifacts["content-deliverables"], folder))
 
     def test_a_number_that_the_source_does_not_state_or_an_unknown_claim_is_refused(self) -> None:
         for bad in ({**GOOD, "caption": "Water use fell 40% in the pilot."}, {**GOOD, "source_refs": ["C99"]}, {**GOOD, "caption": " "}):

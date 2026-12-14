@@ -163,7 +163,7 @@ The old `--profile cinematic-editorial`, `--profile data-newsroom`, and `--profi
 
 Each profile selector accepts either an installed catalog ID or a path to a JSON profile with an `id` and `version`. This lets teams introduce their own compatible compositions, output formats, and quality policies without editing the Line or Atom binding. The current renderer supports 1080 × 1920 at 30 fps and the scene patterns and effect recipes shipped with Atom.
 
-The local definition tree is part of this repository. `factories/brand/` defines the Brand Factory. `factories/media/` defines Media production. Each Stage declares Artifact inputs and outputs, Skills, dependencies, and approval gates. `factory_bindings/atom-local/` maps Skills to executable Atom Skills. It does not own palette, typography, composition, or quality choices. The runtime records profile versions and hashes alongside the Run and its Stage, Skill, and Artifact evidence.
+The local definition tree is part of this repository. `factories/brand/` defines the Brand Factory. `factories/newsletter-video/` defines Media production. Each Stage declares Artifact inputs and outputs, Skills, dependencies, and approval gates. `factory_bindings/atom-local/` maps Skills to executable Atom Skills. It does not own palette, typography, composition, or quality choices. The runtime records profile versions and hashes alongside the Run and its Stage, Skill, and Artifact evidence.
 
 The motion contract, reusable Skills, CLI examples, and current renderer limits are documented in [Advanced motion Skills](advanced-motion-skills.md).
 

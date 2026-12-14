@@ -12,13 +12,13 @@ from factory_core.definitions import DefinitionError, Snapshot, load_definitions
 from factory_core.recipe import load_recipe
 
 ROOT = Path(__file__).resolve().parents[1] / "definitions" / "newsletter-video"
-FACTORY = ROOT / "factories" / "media"
+FACTORY = ROOT / "factories" / "newsletter-video"
 EXTERNAL = {"newsletter", "brand-profile", "composition-profile", "format-profile", "quality-profile", "operator-narration", "music-audio", "deliverable-request"}
 MOST_STAGES_IN_A_LINE = 7
 
 
 def lines(root: Path = ROOT) -> dict[str, Snapshot]:
-    return {path.stem: load_definitions(root, "media", path.stem) for path in sorted((root / "factories" / "media" / "lines").glob("*.yaml"))}
+    return {path.stem: load_definitions(root, "newsletter-video", path.stem) for path in sorted((root / "factories" / "newsletter-video" / "lines").glob("*.yaml"))}
 
 
 class MediaModelTests(unittest.TestCase):
@@ -140,18 +140,18 @@ class MediaModelTests(unittest.TestCase):
         with TemporaryDirectory() as temporary:
             copy = Path(temporary) / "media"
             shutil.copytree(ROOT, copy)
-            stage = copy / "factories/media/stages/video.render.yaml"
+            stage = copy / "factories/newsletter-video/stages/video.render.yaml"
             stage.write_text(stage.read_text(encoding="utf-8").replace("  - approved-timeline\n", "", 1), encoding="utf-8")
             with self.assertRaises(DefinitionError) as raised:
-                load_definitions(copy, "media", "master-render")
+                load_definitions(copy, "newsletter-video", "master-render")
             self.assertTrue(any("approved-timeline" in problem and "not consumed" in problem for problem in raised.exception.problems), raised.exception.problems)
         with TemporaryDirectory() as temporary:
             copy = Path(temporary) / "media"
             shutil.copytree(ROOT, copy)
-            line = copy / "factories/media/lines/master-render.yaml"
+            line = copy / "factories/newsletter-video/lines/master-render.yaml"
             line.write_text(line.read_text(encoding="utf-8").replace("  - approved-timeline\n", "", 1), encoding="utf-8")
             with self.assertRaises(DefinitionError) as raised:
-                load_definitions(copy, "media", "master-render")
+                load_definitions(copy, "newsletter-video", "master-render")
             self.assertTrue(any("approved-timeline" in problem and "no provider" in problem for problem in raised.exception.problems), raised.exception.problems)
 
 

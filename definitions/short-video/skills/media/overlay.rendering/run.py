@@ -19,10 +19,10 @@ from atom_skill.media import canvas_of
 def handle(request: Mapping[str, object], workspace: Path) -> dict[str, object]:
     canvas = canvas_of(request)
     track = input_path(request, "approved-base-track")
-    scenes = read_storyboard(input_path(request, "storyboard"), canvas, duration_of(track / "audio.wav"))
+    scenes = read_storyboard(input_path(request, "short-storyboard"), canvas, duration_of(track / "audio.wav"))
     preview = workspace / "preview"
     preview.mkdir()
-    shutil.copyfile(input_path(request, "storyboard"), preview / "storyboard.json")
+    shutil.copyfile(input_path(request, "short-storyboard"), preview / "storyboard.json")
     for index, scene in enumerate(scenes, 1):
         middle = (float(scene["start"]) + float(scene["end"])) / 2
         frame = preview / f"scene-{index:02d}.png"

@@ -40,7 +40,7 @@ def request(workspace: Path, inputs: dict[str, Path], produced: dict[str, Path] 
 
 class DefinitionsTests(unittest.TestCase):
     def test_the_line_loads_and_every_skill_has_an_entrypoint(self) -> None:
-        snapshot = load_definitions(DEFINITIONS, "media", "video-delivery")
+        snapshot = load_definitions(DEFINITIONS, "newsletter-video", "video-delivery")
         self.assertEqual(6, len(snapshot.stages))
         for skill in snapshot.skills.values():
             self.assertTrue((skill.directory / "run.py").is_file(), skill.id)
@@ -106,7 +106,7 @@ class DeliverySkillsTests(unittest.TestCase):
     def test_the_review_binds_to_the_video_and_leaves_the_timeline_untouched(self) -> None:
         before = sorted(path.relative_to(self.timeline).as_posix() for path in self.timeline.rglob("*"))
         review = self.review()
-        self.assertEqual([], contract_problems(load_definitions(DEFINITIONS, "media", "video-delivery").artifacts["review-report"], review))
+        self.assertEqual([], contract_problems(load_definitions(DEFINITIONS, "newsletter-video", "video-delivery").artifacts["review-report"], review))
         self.assertEqual(hashlib.sha256(self.video.read_bytes()).hexdigest(), json.loads((review / "report.json").read_text())["final_video_sha256"])
         self.assertEqual(before, sorted(path.relative_to(self.timeline).as_posix() for path in self.timeline.rglob("*")))
 
@@ -124,7 +124,7 @@ class DeliverySkillsTests(unittest.TestCase):
         result = skill("delivery.packaging").handle(request(package_workspace, inputs), package_workspace)
         package = package_workspace / result["outputs"]["video-package"]
         self.assertTrue(result["verdicts"]["package-complete"]["passed"], result)
-        self.assertEqual([], contract_problems(load_definitions(DEFINITIONS, "media", "video-delivery").artifacts["video-package"], package))
+        self.assertEqual([], contract_problems(load_definitions(DEFINITIONS, "newsletter-video", "video-delivery").artifacts["video-package"], package))
         self.assertTrue((package / "evidence" / "motion-report.json").is_file())
         other = self.root / "other.mp4"
         make_video(other, 3)

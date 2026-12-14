@@ -1,0 +1,6 @@
+id: brand
+name: Brand profile
+description: Derive a reviewable Brand Profile from the identity materials and the brief of a brand.
+
+lines:
+  - identity-to-profile

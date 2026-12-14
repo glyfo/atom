@@ -1,7 +1,8 @@
 id: brand-profile
 version: 1.0.0
 name: Brand profile
-description: The brand profile of a video production.
+description: Versioned and approved brand identity reusable across Factories.
 format: json
 contract:
-  kind: json
+  required_fields:
+    - typography

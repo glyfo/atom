@@ -16,12 +16,12 @@ from factory_core.records import RecordStore
 from tests.test_factory_core_scenarios import FakeClock
 
 ROOT = Path(__file__).resolve().parents[1] / "definitions" / "short-video"
-FACTORY = ROOT / "factories" / "media"
+FACTORY = ROOT / "factories" / "short-video"
 EXTERNAL = {"video-brief", "source-recording"}
 
 
 def lines() -> dict[str, Snapshot]:
-    return {path.stem: load_definitions(ROOT, "media", path.stem) for path in sorted((FACTORY / "lines").glob("*.yaml"))}
+    return {path.stem: load_definitions(ROOT, "short-video", path.stem) for path in sorted((FACTORY / "lines").glob("*.yaml"))}
 
 
 def make_content(directory: Path, snapshot: Snapshot, artifact: str) -> Path:
@@ -76,7 +76,7 @@ class ShortVideoTests(unittest.TestCase):
 
     def test_a_person_decides_on_one_thing_and_the_decision_carries_it(self) -> None:
         stages = self.snapshots["short-video-production"].stages
-        for gate, inputs, outputs in (("track.review", "base-track", "approved-base-track"), ("storyboard.review", "storyboard-preview", "approved-storyboard"), ("video.approve", "short-video", "approved-short-video")):
+        for gate, inputs, outputs in (("track.review", "base-track", "approved-base-track"), ("storyboard.review", "storyboard-preview", "approved-short-storyboard"), ("video.approve", "short-video", "approved-short-video")):
             review = stages[gate]
             self.assertEqual((review.executor, review.inputs, review.outputs, review.skills), ("human", (inputs,), (outputs,), ()))
 
@@ -88,8 +88,8 @@ class ShortVideoTests(unittest.TestCase):
         self.assertEqual(("approved-short-video",), self.snapshots["short-video-production"].line.outputs)
 
     def test_the_brand_profile_reaches_the_script_and_the_storyboard(self) -> None:
-        self.assertIn("resolved-media-profile", self.snapshots["faceless-intake"].stages["script.write"].inputs)
-        self.assertIn("resolved-media-profile", self.snapshots["short-video-production"].stages["storyboard.design"].inputs)
+        self.assertIn("short-media-profile", self.snapshots["faceless-intake"].stages["script.write"].inputs)
+        self.assertIn("short-media-profile", self.snapshots["short-video-production"].stages["storyboard.design"].inputs)
 
     def test_both_producers_of_the_base_track_make_the_audio_its_contract_requires(self) -> None:
         self.assertEqual(("manifest.json", "audio.wav", "picture.mp4"), self.snapshots["faceless-intake"].artifacts["base-track"].required_fields)
@@ -124,7 +124,7 @@ class ShortVideoTests(unittest.TestCase):
                             for instance_id in attempt["outputs"]:
                                 ref = store.get(f"run-{name}", instance_id)
                                 pool[ref.type] = Path(store.resolve(ref))
-                self.assertEqual(sorted(plan.externals), sorted({"video-brief", "resolved-media-profile"} if choices["source"] == "faceless" else {"source-recording", "resolved-media-profile"}))
+                self.assertEqual(sorted(plan.externals), sorted({"video-brief", "short-media-profile"} if choices["source"] == "faceless" else {"source-recording", "short-media-profile"}))
                 self.assertIn("approved-short-video", pool)
                 self.assertTrue({"track.review", "storyboard.review", "video.approve"} <= set(ran))
                 self.assertEqual("recording.cut" in ran, choices["source"] == "talking-head")

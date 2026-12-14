@@ -1,4 +1,4 @@
-id: storyboard
+id: short-storyboard
 version: 1.0.0
 name: Storyboard
 description: The scenes of a short video, with timing, overlays and the base-track span each one covers.

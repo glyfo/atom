@@ -15,9 +15,21 @@ from atom_media.motion import MOTION_SKILLS
 from media_motion import MotionDesignError, apply_skill
 
 
+PROFILE_ARTIFACTS = ("resolved-media-profile", "short-media-profile")
+
+
+def profile_path(request):  # type: ignore[no-untyped-def]
+    """The media profile of the production, under the name that its Factory gives it."""
+    kinds = {item["type"] for item in request["inputs"]}
+    for name in PROFILE_ARTIFACTS:
+        if name in kinds:
+            return input_path(request, name)
+    return input_path(request, PROFILE_ARTIFACTS[0])
+
+
 def limits(request: Mapping[str, object]) -> dict[str, float]:
     try:
-        profile = json_object(input_path(request, "resolved-media-profile"))
+        profile = json_object(profile_path(request))
     except AtomSkillError:
         return dict(LIMITS)
     audio = (profile.get("format_rules") or {}).get("audio") or {}  # type: ignore[union-attr]
@@ -33,7 +45,7 @@ def planned_seconds(request: Mapping[str, object]) -> float:
 
 
 def target_seconds(request: Mapping[str, object]) -> float:
-    format_ = json_object(input_path(request, "resolved-media-profile")).get("format")
+    format_ = json_object(profile_path(request)).get("format")
     seconds = format_.get("target_duration_seconds") if isinstance(format_, dict) else None
     if not isinstance(seconds, (int, float)):
         raise AtomSkillError("the profile has no target duration")
@@ -42,7 +54,7 @@ def target_seconds(request: Mapping[str, object]) -> float:
 
 def canvas_of(request: Mapping[str, object]) -> Format:
     """The canvas, the frame rate, the colors and the text limit that the profile of the request gives."""
-    return Format(json_object(input_path(request, "resolved-media-profile")))
+    return Format(json_object(profile_path(request)))
 
 
 def motion_technique(name: str) -> Handler:

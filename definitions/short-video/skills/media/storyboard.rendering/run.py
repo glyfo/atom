@@ -20,7 +20,7 @@ def handle(request: Mapping[str, object], workspace: Path) -> dict[str, object]:
     canvas = canvas_of(request)
     track = input_path(request, "approved-base-track")
     seconds = duration_of(track / "audio.wav")
-    scenes = read_storyboard(input_path(request, "approved-storyboard") / "storyboard.json", canvas, seconds)
+    scenes = read_storyboard(input_path(request, "approved-short-storyboard") / "storyboard.json", canvas, seconds)
     arguments = ["-i", str(track / "picture.mp4"), "-i", str(track / "audio.wav")]
     steps: list[str] = []
     last, count = "0:v", 0
