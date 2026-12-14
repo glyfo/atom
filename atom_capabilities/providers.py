@@ -1,14 +1,12 @@
 """Capability ports: who makes an image, and how a production chooses and records it.
 
 An `ImageProvider` turns a prompt into a PNG file and says who made it and what it cost. The Atom Server (through its jobs API,
-and through the old synchronous endpoints for a server that has none) and Cloudflare Workers AI are two adapters of one port.
+and through the old synchronous endpoints for a server that has none) is the adapter of this port; another provider is one more class.
 """
 
 from __future__ import annotations
 
-import base64
 import hashlib
-import io
 import json
 import os
 import time
@@ -18,7 +16,7 @@ import uuid
 from pathlib import Path
 from typing import Any, Callable, Optional, Protocol
 
-from atom_capabilities.atom_server import AtomClient, AtomClientError, client_for, generate_image, keychain_read
+from atom_capabilities.atom_server import AtomClient, AtomClientError, client_for, generate_image
 
 PNG = b"\x89PNG\r\n\x1a\n"
 JOB_POLL_SECONDS = 2.0
@@ -125,62 +123,6 @@ class AtomServerImages:
         return bytes(got)
 
 
-class CloudflareImages:
-    """Cloudflare Workers AI, FLUX.1 schnell, over its REST API. The model answers a JPEG at its own size: it is converted to a PNG of the size asked."""
-
-    name = "cloudflare-workers-ai"
-    model = "@cf/black-forest-labs/flux-1-schnell"
-    # Per the Cloudflare price list: a 512x512 tile and a step. The size and step limits are not verified against the live service.
-    tile_usd, step_usd, max_steps = 0.000053, 0.00011, 8
-
-    def __init__(self, account: str, token: str, post: Optional[Callable[[str, dict[str, str], dict[str, Any]], dict[str, Any]]] = None):
-        self.account, self.token, self.post = account, token, post or self._post
-
-    @classmethod
-    def from_environment(cls) -> "CloudflareImages":
-        account, token = os.environ.get("CLOUDFLARE_ACCOUNT_ID", ""), os.environ.get("CLOUDFLARE_API_TOKEN", "")
-        if not token:
-            try:
-                token = keychain_read("cloudflare-workers-ai")
-            except AtomClientError:
-                token = ""
-        if not account or not token:
-            raise ProviderError("Cloudflare Workers AI needs CLOUDFLARE_ACCOUNT_ID and a token in CLOUDFLARE_API_TOKEN or the Keychain item cloudflare-workers-ai")
-        return cls(account, token)
-
-    @staticmethod
-    def _post(url: str, headers: dict[str, str], body: dict[str, Any]) -> dict[str, Any]:
-        request = urllib.request.Request(url, data=json.dumps(body).encode(), headers={**headers, "Content-Type": "application/json"}, method="POST")
-        try:
-            with urllib.request.urlopen(request, timeout=120) as response:
-                return json.loads(response.read())
-        except urllib.error.HTTPError as error:
-            raise ProviderError(f"Cloudflare answered HTTP {error.code}: {error.read()[:300].decode('utf-8', 'replace')}") from error
-        except (urllib.error.URLError, OSError, json.JSONDecodeError) as error:
-            raise ProviderError(f"Cannot reach Cloudflare: {error}") from error
-
-    def cost(self, width: int, height: int, steps: int) -> float:
-        tiles = -(-width // 512) * -(-height // 512)
-        return round(tiles * self.tile_usd + steps * self.step_usd, 6)
-
-    def generate(self, prompt: str, output: Path, width: int, height: int, steps: int) -> dict[str, Any]:
-        if not prompt.strip():
-            raise ProviderError("An image prompt is required")
-        steps = max(1, min(steps, self.max_steps))
-        url = f"https://api.cloudflare.com/client/v4/accounts/{self.account}/ai/run/{self.model}"
-        body = self.post(url, {"Authorization": "Bearer " + self.token}, {"prompt": prompt, "steps": steps})
-        encoded = (body.get("result") or {}).get("image") if body.get("success", True) else None
-        if not isinstance(encoded, str):
-            raise ProviderError("Cloudflare returned no image: " + json.dumps(body.get("errors") or body)[:300])
-        try:
-            data = _to_png(base64.b64decode(encoded, validate=True), width, height)
-        except ValueError as error:
-            raise ProviderError("Cloudflare returned invalid image data") from error
-        output.parent.mkdir(parents=True, exist_ok=True)
-        output.write_bytes(data)
-        return {"result": "saved", "provider": self.name, "profile": self.model, "file": str(output), "bytes": len(data), "cost_usd": self.cost(width, height, steps)}
-
-
 class Fallback:
     """Try the providers in order; the answer says which one made the image."""
 
@@ -199,14 +141,12 @@ class Fallback:
 
 
 def image_provider(spec: Optional[str] = None, client: Optional[AtomClient] = None) -> ImageProvider:
-    """`spec` is a comma list in order of preference (`atom-server`, `cloudflare`); the default is ATOM_IMAGE_PROVIDERS or `atom-server`."""
+    """`spec` is a comma list in order of preference (`atom-server`; more adapters plug into the same port); the default is ATOM_IMAGE_PROVIDERS or `atom-server`."""
     names = [n.strip() for n in (spec or os.environ.get("ATOM_IMAGE_PROVIDERS", "atom-server")).split(",") if n.strip()]
     made: list[ImageProvider] = []
     for name in names:
         if name == "atom-server":
             made.append(AtomServerImages(client or client_for(None)))
-        elif name == "cloudflare":
-            made.append(CloudflareImages.from_environment())
         else:
             raise ProviderError(f"unknown image provider: {name}")
     if not made:

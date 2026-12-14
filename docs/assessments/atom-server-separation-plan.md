@@ -99,6 +99,17 @@ Not `atom-cli`: the repository holds the runtime, the Factories, the Skills and 
 | `atom-server` | 2, 4 | 5-7 |
 | Total | | 11-17 |
 
+## Status
+
+| Stage | State |
+| --- | --- |
+| 0. Safety net | Done in `atom`: CI workflow `.github/workflows/tests.yml`, contract `contract/atom-server-api.v1.json`, contract tests on both sides (`tests/test_contract.py`). |
+| 1. Able to leave | Boundary test done (`tests/test_layers.py`: server files, installer list). The server motion Skills are not retired: `media_motion` is the one declared shared module (decision 1 below is still the owner's). |
+| 2. New repository | Not started: needs the owner's confirmation and the node. |
+| 3. Layer the client | Done. |
+| 4. Harden the server | Done in code (jobs, leases, watchdog, request ids, `/ready`, timestamps in the render service log). Not deployed: the owner updates the node. |
+| 5. Providers | Done: the image port and the Atom Server adapter on the job API. A second provider is one more class; Cloudflare was dropped for now. |
+
 ## Plan
 
 The end state is the repository `glyfo/atom-server`. There is no intermediate folder: `git filter-repo` takes the server files where they are now, at the root, and in the new repository they stay at the root, which is where the Windows installer already looks for them (`$Repository/$Version/atom.py`). Moving them into a `server/` folder first would be work that is undone the day after.
@@ -144,7 +155,7 @@ The improvement of the server itself. It is done in its own repository, with its
 
 ### Stage 5: providers, in `atom` (1 to 2 days)
 
-The ports exist after Stage 3, so this stage is the adapter for the job API of the server and a second provider (Cloudflare Workers AI for images), chosen by configuration with a fallback.
+The ports exist after Stage 3, so this stage is the adapter for the job API of the server and a second provider chosen by configuration with a fallback (the port and the fallback exist; Cloudflare Workers AI was dropped for now).
 
 - Exit: `image.generation` and the GPU render choose their provider from configuration, and a production records which provider made each image.
 

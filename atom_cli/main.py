@@ -28,6 +28,7 @@ from atom_media.packaging import MediaPackageError, VARIANTS as MEDIA_VARIANTS
 from atom_media.storyboard import DEFAULT_DURATION_SECONDS, StoryboardError
 from atom_skill_registry import AtomSkillRegistryError, SkillRequest
 
+from atom_cli import skills as skills_cli
 from atom_capabilities.atom_server import AtomClient, AtomClientError, DEFAULT_MODEL, client_for, client_home, connection_url, decide, default_client_name, extract, generate_code, generate_image, generate_text, generate_video, keychain_store, load_connections, pair_node, remote_hyperframes_render, save_connections, wait_until_ready
 from atom_cli.registry import atom_skill_registry
 from atom_cli.server_tests import TEST_PROFILES, format_elapsed_ms, gpu_test_summary, run_gpu_test, run_prompt_to_motion_test, run_skill_test, skill_test_summary
@@ -124,7 +125,14 @@ def main(argv: Optional[list[str]] = None) -> int:
     voice_sub.add_parser("status", help="Show local voice model readiness")
     skills = sub.add_parser("skill", help="List or execute an Atom Skill"); skills.add_argument("--name")
     skills_sub = skills.add_subparsers(dest="skill_command")
-    skills_sub.add_parser("list", help="Show Skills and where they run")
+    skills_sub.add_parser("list", help="List the Skills of the definitions: id, kind, the Stages that use it")
+    skills_sub.add_parser("status", help="Show the legacy Skills and where they run (this machine or the Atom Server)")
+    skill_run = skills_sub.add_parser("run", help="Run one executable Skill alone, as the executor does, and print its outputs, verdicts and cost")
+    skill_run.add_argument("skill_id"); skill_run.add_argument("--input", action="append", default=[], metavar="ARTIFACT=PATH"); skill_run.add_argument("--produced", action="append", default=[], metavar="ARTIFACT=PATH")
+    skill_run.add_argument("--workspace", type=Path)
+    skill_new = skills_sub.add_parser("new", help="Write the folder, the definition, the entry point and the test of a new Skill")
+    skill_new.add_argument("path", help="<group>/<id>"); skill_new.add_argument("--kind", choices=("executable", "instructional"), required=True); skill_new.add_argument("--definitions", default="short-video")
+    skills_sub.add_parser("check", help="Validate the definitions and the structure of every Skill")
     factory = sub.add_parser("factory", help="Run an AI Factory Line through Atom Skills")
     factory_sub = factory.add_subparsers(dest="factory_command", required=True)
     factory_sub.add_parser("doctor", help="Check local skills and the paired Atom Server")
@@ -379,6 +387,8 @@ def main(argv: Optional[list[str]] = None) -> int:
     extraction = sub.add_parser("extract"); extraction.add_argument("document"); extraction.add_argument("--template", required=True, help="JSON object describing the fields to extract"); extraction.add_argument("--name")
     sub.add_parser("version")
     args = parser.parse_args(argv)
+    if args.command == "skill" and skills_cli.deprecation(str(args.skill_command)):
+        print(skills_cli.deprecation(str(args.skill_command)), file=sys.stderr)
     skill_registry = atom_skill_registry()
     try:
         if args.command == "hyperframes":
@@ -486,7 +496,18 @@ def main(argv: Optional[list[str]] = None) -> int:
             print(f"{CLIENT_PACKAGE} {CLIENT_VERSION}"); return 0
         elif args.command == "skill" and args.skill_command in skill_registry.names:
             output = skill_registry.invoke(args.skill_command, SkillRequest(dict(vars(args)))).payload
-        elif args.command == "skill" and args.skill_command in (None, "list"):
+        elif args.command == "skill" and args.skill_command == "list":
+            output = skills_cli.list_skills()
+        elif args.command == "skill" and args.skill_command == "run":
+            from factory_adapters.produce import parse_pairs
+            output = skills_cli.run_skill(args.skill_id, parse_pairs(args.input, "--input"), parse_pairs(args.produced, "--produced"), workspace=args.workspace)
+        elif args.command == "skill" and args.skill_command == "new":
+            output = skills_cli.new_skill(args.path, args.kind, args.definitions)
+        elif args.command == "skill" and args.skill_command == "check":
+            output = skills_cli.check_skills()
+            if output["result"] != "passed":
+                print(json.dumps(output, indent=2)); return 1
+        elif args.command == "skill" and args.skill_command in (None, "status"):
             try:
                 output = skills_status(client_for(args.name))
             except AtomClientError:

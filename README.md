@@ -174,6 +174,23 @@ npm ci
 
 Newsletter drafting and still-image generation need a connected Atom server. Local style previews, storyboard edits, effects, rendering, narration, transcription, audio mix, and review run on the Mac CPU. Install the pinned Kokoro and faster-whisper models with `atom voice install`; check readiness with `atom voice status`. `voice-generate` defaults to English; use `--language es` for Spanish. Pass `--voice` to a Factory Run to use a reviewed recording instead, and pass `--music` for licensed music. `scene-review` marks deterministic source checks separately from human aesthetic review.
 
+## Develop a Skill
+
+A Skill lives in `definitions/<set>/skills/<group>/<id>/` (`skill.yaml` plus `run.py` or `SKILL.md`). The commands that work with them:
+
+```bash
+atom skill list                                  # every Skill: kind, the Stages that use it
+atom skill new util/echo.thing --kind executable # folder, definition, entry point and test
+atom skill run audio.mixing --input mix-plan=plan.json --produced base-track=voice.json   # run one Skill alone: outputs, verdicts, cost
+atom skill check                                 # core validation, structure of every Skill, entry points
+```
+
+The old `atom skill scene-*`, `audio-*`, `video-*`, `content-*`, `motion-evaluate` and similar commands are replaced by Skills; each prints which one until it is removed.
+
+## Atom Server API
+
+The server runs long work as jobs (`POST /jobs`, `GET /jobs/<id>`, `GET /jobs/<id>/result`): see `docs/atom-server-jobs-api.md`. The contract that the client relies on is `contract/atom-server-api.v1.json`, and both sides are tested against it. Image generation chooses its provider with `ATOM_IMAGE_PROVIDERS` (default `atom-server`).
+
 ## Requirements
 
 - A Windows node with Python 3.10 or later and an NVIDIA GPU.

@@ -50,6 +50,11 @@ class LayerTests(unittest.TestCase):
         shared = sorted({top for name in SERVER_FILES for top in imported_tops(ROOT / name) & ROOT_MODULES} - {Path(name).stem for name in SERVER_FILES})
         self.assertEqual(["media_motion"], shared)
 
+    def test_the_windows_installer_ships_every_server_file(self) -> None:
+        text = (ROOT / "install.ps1").read_text(encoding="utf-8")
+        missing = [name for name in [*SERVER_FILES, "media_motion.py"] if f'"{name}"' not in text]
+        self.assertEqual([], missing)
+
     def test_the_command_line_is_a_package_and_atom_client_is_only_its_entry_point(self) -> None:
         text = (ROOT / "atom_client.py").read_text(encoding="utf-8")
         self.assertLess(len(text.splitlines()), 20)

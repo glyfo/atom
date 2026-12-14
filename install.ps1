@@ -260,7 +260,7 @@ try {
 Set-AtomHighPerformanceGpuPreference -BrowserRoots @($graphicsBrowsers)
 
 $base = "$Repository/$Version"
-foreach ($file in @("atom.py", "media_motion.py", "server_graphics.py", "server_hyperframes.py", "server_gpu.py")) {
+foreach ($file in @("atom.py", "media_motion.py", "server_graphics.py", "server_hyperframes.py", "server_gpu.py", "server_jobs.py")) {
     $destination = Join-Path $workspace $file
     $temporary = "$destination.download"
     Invoke-WebRequest -UseBasicParsing -Uri "$base/$file" -OutFile $temporary

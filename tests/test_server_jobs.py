@@ -212,3 +212,20 @@ class LeaseTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LogPumpTests(unittest.TestCase):
+    def test_every_line_of_the_render_service_gets_a_timestamp(self) -> None:
+        import io
+        import re
+        import tempfile
+        from pathlib import Path
+
+        from server_hyperframes import pump_log
+
+        path = Path(tempfile.mkdtemp()) / "service.log"
+        pump_log(io.BytesIO(b"first\r\nsecond\n"), path)
+        lines = path.read_text().splitlines()
+        self.assertEqual(2, len(lines))
+        self.assertTrue(all(re.match(r"^\[\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\] ", line) for line in lines))
+        self.assertTrue(lines[0].endswith("first") and lines[1].endswith("second"))

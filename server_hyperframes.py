@@ -44,6 +44,14 @@ def _clear_directory(path: Path) -> None:
             item.unlink(missing_ok=True)
 
 
+def pump_log(stream: Any, path: Path) -> None:
+    """Copy the output of the render service to its log, one line at a time, with the time of each line."""
+    with path.open("ab") as log:
+        for line in iter(stream.readline, b""):
+            log.write(time.strftime("[%Y-%m-%d %H:%M:%S] ").encode("ascii") + line.rstrip(b"\r\n") + b"\n")
+            log.flush()
+
+
 class HyperFramesServiceError(ValueError):
     def __init__(self, message: str, code: str = "hyperframes_error", status: int = 400):
         super().__init__(message)
@@ -467,8 +475,8 @@ class HyperFramesServiceManager:
             flags = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0) | getattr(subprocess, "DETACHED_PROCESS", 0) if os.name == "nt" else 0
             marker = "atom-hyperframes-" + uuid.uuid4().hex
             try:
-                with log_path.open("ab") as log:
-                    process = subprocess.Popen([node, str(script), "--" + marker], cwd=str(self.workspace / "hyperframes"), env=env, stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, creationflags=flags)
+                process = subprocess.Popen([node, str(script), "--" + marker], cwd=str(self.workspace / "hyperframes"), env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, creationflags=flags)
+                threading.Thread(target=pump_log, args=(process.stdout, log_path), daemon=True).start()
             except OSError as error:
                 raise HyperFramesServiceError(f"Could not start HyperFrames {provider} service: {error}", "hyperframes_service_start_failed", 503) from error
             handle = {"process": process, "token": token, "provider": provider, "port": port, "pid": process.pid, "marker": marker, "log": log_path}
