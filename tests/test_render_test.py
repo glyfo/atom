@@ -45,41 +45,43 @@ class RenderTestTests(unittest.TestCase):
         renderer = Renderer()
         report = self.run_test(renderer)
         self.assertEqual("passed", report["result"])
-        self.assertEqual(["remote.cpu", "remote.gpu"], [item["provider"] for item in report["providers"]])
+        self.assertEqual([("remote.cpu", "2d"), ("remote.gpu", "2d"), ("remote.gpu", "webgl")], [(item["provider"], item["scene"]) for item in report["renders"]])
         self.assertTrue(all(options["quality"] == "draft" for _provider, options in renderer.calls))
-        self.assertTrue(all(check["passed"] for item in report["providers"] for check in item["checks"]))
+        self.assertTrue(all(check["passed"] for item in report["renders"] for check in item["checks"]))
 
     def test_a_provider_that_fails_is_reported_and_the_other_still_runs(self) -> None:
         report = self.run_test(Renderer(**{"remote.gpu": {"error": "GPU render needs a hardware browser"}}))
         self.assertEqual("failed", report["result"])
-        by_provider = {item["provider"]: item for item in report["providers"]}
+        by_provider = {item["provider"]: item for item in report["renders"]}
         self.assertEqual("passed", by_provider["remote.cpu"]["result"])
         self.assertIn("hardware browser", by_provider["remote.gpu"]["error"])
+        self.assertEqual(["failed", "failed"], [item["result"] for item in report["renders"] if item["provider"] == "remote.gpu"])
 
     def test_a_video_of_the_wrong_size_or_length_fails(self) -> None:
         report = self.run_test(Renderer(**{"remote.cpu": {"size": "540x960"}, "remote.gpu": {"seconds": 9}}))
-        failed = {item["provider"]: [check["check"] for check in item["checks"] if not check["passed"]] for item in report["providers"]}
+        failed = {item["provider"]: [check["check"] for check in item["checks"] if not check["passed"]] for item in report["renders"] if item["scene"] == "2d"}
         self.assertEqual(["size"], failed["remote.cpu"])
         self.assertEqual(["length"], failed["remote.gpu"])
 
     def test_a_blank_video_fails_even_when_everything_else_is_right(self) -> None:
         report = self.run_test(Renderer(**{"remote.gpu": {"source": "color"}}))
-        gpu = next(item for item in report["providers"] if item["provider"] == "remote.gpu")
+        gpu = next(item for item in report["renders"] if item["provider"] == "remote.gpu" and item["scene"] == "2d")
         self.assertEqual("failed", gpu["result"])
         self.assertIn("first scene is not blank", [check["check"] for check in gpu["checks"] if not check["passed"]])
 
     def test_a_gpu_render_that_used_the_software_browser_fails(self) -> None:
         report = self.run_test(Renderer(**{"remote.gpu": {"browser": "software"}}))
-        gpu = next(item for item in report["providers"] if item["provider"] == "remote.gpu")
+        gpu = next(item for item in report["renders"] if item["provider"] == "remote.gpu" and item["scene"] == "2d")
         self.assertEqual("failed", gpu["result"])
         self.assertEqual(["browser uses the GPU"], [check["check"] for check in gpu["checks"] if not check["passed"]])
-        self.assertEqual("passed", next(item for item in report["providers"] if item["provider"] == "remote.cpu")["result"])
+        self.assertEqual("passed", next(item for item in report["renders"] if item["provider"] == "remote.cpu")["result"])
 
     def test_the_summary_says_what_failed(self) -> None:
         report = self.run_test(Renderer(**{"remote.gpu": {"error": "boom"}}))
         text = render_test.summary(report)
         self.assertIn("Render test failed", text)
-        self.assertIn("remote.gpu: failed", text)
+        self.assertIn("remote.gpu [2d]: failed", text)
+        self.assertIn("remote.gpu [webgl]: failed", text)
         self.assertIn("error: boom", text)
 
     def test_without_ffmpeg_it_says_so_before_it_renders(self) -> None:
@@ -88,6 +90,16 @@ class RenderTestTests(unittest.TestCase):
 
 
 class ProjectTests(unittest.TestCase):
+    def test_the_webgl_project_loads_three_and_draws_on_the_timeline(self) -> None:
+        with TemporaryDirectory() as directory:
+            project, seconds = render_test.build_project(Path(directory) / "w", "webgl")
+            page = (project / "index.html").read_text(encoding="utf-8")
+            self.assertEqual(4.0, seconds)
+            self.assertIn("three.module.min.js", page)
+            self.assertIn("WebGLRenderer", page)
+            self.assertIn('tl.eventCallback("onUpdate", draw)', page)
+            self.assertTrue((project / "assets" / "three.module.min.js").is_file() and (project / "assets" / "three.core.min.js").is_file())
+
     def test_the_project_is_a_portrait_composition_of_the_length_that_the_checks_expect(self) -> None:
         with TemporaryDirectory() as directory:
             project, seconds = render_test.build_project(Path(directory) / "p")
