@@ -222,7 +222,7 @@ class MediaReviewTest(unittest.TestCase):
             {"id": "hook", "duration_seconds": 4},
             {"id": "scene-1", "duration_seconds": 5},
         ]
-        with mock.patch.dict(sys.modules, {"media_hyperframes": fake_bridge}):
+        with mock.patch.dict(sys.modules, {"atom_media.hyperframes": fake_bridge}):
             frames = _capture_premium_frames(project, scenes, project)
         self.assertEqual([frame for frame, _ in calls[0][1]], [60, 195])
         self.assertEqual([item["scene_id"] for item in frames], ["hook", "scene-1"])
