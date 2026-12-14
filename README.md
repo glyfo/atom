@@ -199,14 +199,13 @@ The server runs long work as jobs (`POST /jobs`, `GET /jobs/<id>`, `GET /jobs/<i
 
 ## Install the Windows server
 
-The server is its own project: [glyfo/atom-server](https://github.com/glyfo/atom-server). Run this on the Windows node:
+The server is its own project: [glyfo/atom-server](https://github.com/glyfo/atom-server). One command in PowerShell on the Windows node installs the latest release and starts it:
 
 ```powershell
-$v = "v0.5.0"
-irm "https://raw.githubusercontent.com/glyfo/atom-server/$v/install.ps1" -OutFile "$env:TEMP/atom-install.ps1"; & "$env:TEMP/atom-install.ps1" -Version $v
+irm https://raw.githubusercontent.com/glyfo/atom-server/main/install.ps1 | iex
 ```
 
-The same command installs, updates or repairs the node. It downloads one release zip, checks its SHA-256, and preserves the node identity, network settings and downloaded models in `%LOCALAPPDATA%\Atom`. When it finishes, run the `atom start` command it prints: it prints the Windows IP and a pairing code. Do not copy DLLs manually.
+The same command installs, updates or repairs the node. It checks the SHA-256 of the release, and preserves the node identity, network settings and downloaded models in `%LOCALAPPDATA%\Atom`. It prints the IP of the node and a pairing code. Do not copy DLLs manually.
 
 ## Update an existing node once
 
