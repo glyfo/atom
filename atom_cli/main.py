@@ -36,10 +36,27 @@ from atom_cli.settings import CLIENT_PACKAGE, CLIENT_VERSION, DEFAULT_PORT, fact
 from atom_media.composition import local_skills_status, run_cpu_media_test
 
 
-def factory_doctor() -> dict[str, Any]:
-    """Inspect Atom Server infrastructure without reading Factory definitions."""
+def agents_report(explicit: str | None) -> dict[str, Any]:
+    """The agent CLIs that the routing uses: their binary and version. A CLI that nothing uses is not checked, so a missing one is not a failure."""
+    from factory_adapters import agents as agent_routing
+    from factory_adapters.produce import DEFINITION_SETS
+
+    try:
+        if explicit or os.environ.get(agent_routing.ENVIRONMENT_VARIABLE):
+            configs = [agent_routing.resolve(explicit, None)]
+        else:
+            configs = [agent_routing.resolve(None, root) for _name, root in sorted(DEFINITION_SETS.items())]
+    except agent_routing.AgentsConfigError as error:
+        return {"result": "failed", "error": str(error), "clis": []}
+    clis = agent_routing.check_clis(agent_routing.uses(configs))
+    return {"result": "failed" if any(entry["result"] != "passed" for entry in clis) else "passed", "sources": sorted({config.source for config in configs}), "clis": clis}
+
+
+def factory_doctor(agents: str | None = None) -> dict[str, Any]:
+    """Inspect the agent CLIs and the Atom Server infrastructure without reading Factory definitions."""
     infrastructure: dict[str, Any] = {}
     failures: list[str] = []
+    agents_result = agents_report(agents)
     try:
         client = client_for(None)
         status = client.require("GET", "/status")
@@ -49,6 +66,7 @@ def factory_doctor() -> dict[str, Any]:
             "result": "blocked",
             "scope": "Atom Server infrastructure and runtime",
             "connected": False,
+            "agents": agents_result,
             "infrastructure": {},
             "error": str(exception),
         }
@@ -66,6 +84,7 @@ def factory_doctor() -> dict[str, Any]:
         "result": "blocked" if failures else "passed",
         "scope": "Atom Server infrastructure and runtime",
         "connected": True,
+        "agents": agents_result,
         "infrastructure": infrastructure,
         "error": "; ".join(failures) or None,
     }
@@ -135,7 +154,8 @@ def main(argv: Optional[list[str]] = None) -> int:
     skills_sub.add_parser("check", help="Validate the definitions and the structure of every Skill")
     factory = sub.add_parser("factory", help="Run an AI Factory Line through Atom Skills")
     factory_sub = factory.add_subparsers(dest="factory_command", required=True)
-    factory_sub.add_parser("doctor", help="Check local skills and the paired Atom Server")
+    doctor = factory_sub.add_parser("doctor", help="Check the agent CLIs, local skills and the paired Atom Server")
+    doctor.add_argument("--agents", metavar="PATH", help="Check the CLIs of this agents.yaml (by default: ATOM_AGENTS, or the agents.yaml of each set of definitions)")
     factory_sub.add_parser("list", help="List Lines available in the associated Factory")
     factory_sub.add_parser("profiles", help="List shared composition, format, and quality profiles")
     factory_run = factory_sub.add_parser("run", help="Run the Brand Factory: turn a brand source into a Brand Profile candidate (media videos use `produce`)")
@@ -150,6 +170,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     produce.add_argument("--recipe", help="The recipe of the Factory (needed to start)")
     produce.add_argument("--input", action="append", default=[], metavar="ARTIFACT=PATH", help="An input Artifact of the production")
     produce.add_argument("--choose", action="append", default=[], metavar="SLOT=OPTION", help="A choice of the recipe")
+    produce.add_argument("--agents", metavar="PATH", help="The agents.yaml that says which CLI (claude or codex) and model run each agent Stage (read once, when the production starts)")
     decide = factory_sub.add_parser("decide", help="Record the decision of a person on what a production waits for, and continue it")
     decide.add_argument("production_id")
     decide.add_argument("--role", required=True, help="The role in which the person decides")
@@ -426,7 +447,7 @@ def main(argv: Optional[list[str]] = None) -> int:
                 output = voice_models_status(client_home())
         elif args.command == "factory":
             if args.factory_command == "doctor":
-                output = factory_doctor()
+                output = factory_doctor(args.agents)
             elif args.factory_command == "list":
                 from factory_adapters.produce import list_definitions
                 output = list_definitions()
@@ -456,7 +477,7 @@ def main(argv: Optional[list[str]] = None) -> int:
                     if args.factory_command == "produce":
                         if not bench._setup_path.is_file() and not (args.definitions and args.recipe):
                             raise ProduceError("Starting a production needs --definitions and --recipe")
-                        output = bench.produce(args.definitions or "", args.recipe or "", {name: Path(value) for name, value in parse_pairs(args.input, "input").items()}, parse_pairs(args.choose, "choice"))
+                        output = bench.produce(args.definitions or "", args.recipe or "", {name: Path(value) for name, value in parse_pairs(args.input, "input").items()}, parse_pairs(args.choose, "choice"), args.agents)
                     elif args.factory_command == "decide":
                         output = bench.decide(not args.reject, args.role, args.reason, args.stage)
                     elif args.factory_command == "progress":

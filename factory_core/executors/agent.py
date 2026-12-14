@@ -13,7 +13,7 @@ from dataclasses import replace
 from pathlib import Path
 import shutil
 import tempfile
-from typing import Mapping, Protocol, Sequence
+from typing import Callable, Mapping, Protocol, Sequence
 
 from ..ports import ArtifactStore, SkillRequest, SkillResult
 from .process import DEFAULT_MAX_OUTPUT_BYTES, ProcessResult, run_process
@@ -28,6 +28,9 @@ class AgentFailedError(RuntimeError):
 
 class AgentCli(Protocol):
     """One headless agent CLI: how to start it and how to read its answer."""
+
+    name: str
+    model: str | None
 
     def command(self, workspace: Path, schema: Path, last_message: Path) -> list[str]: ...
 
@@ -57,12 +60,14 @@ def _prefix(executable: str | Sequence[str]) -> tuple[str, ...]:
 class ClaudeCodeCli:
     """`claude -p` with structured output. Unlisted tools are denied, and it never bypasses permissions."""
 
-    def __init__(self, executable: str | Sequence[str] = "claude", allowed_tools: Sequence[str] = ("Read", "Write"), permission_mode: str = "dontAsk") -> None:
-        self.executable, self.allowed_tools, self.permission_mode = _prefix(executable), tuple(allowed_tools), permission_mode
+    name = "claude"
+
+    def __init__(self, executable: str | Sequence[str] = "claude", allowed_tools: Sequence[str] = ("Read", "Write"), permission_mode: str = "dontAsk", model: str | None = None) -> None:
+        self.executable, self.allowed_tools, self.permission_mode, self.model = _prefix(executable), tuple(allowed_tools), permission_mode, model
 
     def command(self, workspace: Path, schema: Path, last_message: Path) -> list[str]:
         return [
-            *self.executable, "-p", "--output-format", "json", "--json-schema", schema.read_text(encoding="utf-8"),
+            *self.executable, "-p", *(["--model", self.model] if self.model else []), "--output-format", "json", "--json-schema", schema.read_text(encoding="utf-8"),
             "--permission-mode", self.permission_mode, "--allowedTools", *self.allowed_tools, "--add-dir", str(workspace),
         ]
 
@@ -97,14 +102,16 @@ class ClaudeCodeCli:
 class CodexCli:
     """`codex exec` in the workspace-write sandbox. It never uses the flag that bypasses approvals and the sandbox."""
 
-    def __init__(self, executable: str | Sequence[str] = "codex", sandbox: str = "workspace-write") -> None:
+    name = "codex"
+
+    def __init__(self, executable: str | Sequence[str] = "codex", sandbox: str = "workspace-write", model: str | None = None) -> None:
         if sandbox not in ("read-only", "workspace-write"):
             raise ValueError("The sandbox must be 'read-only' or 'workspace-write'")
-        self.executable, self.sandbox = _prefix(executable), sandbox
+        self.executable, self.sandbox, self.model = _prefix(executable), sandbox, model
 
     def command(self, workspace: Path, schema: Path, last_message: Path) -> list[str]:
         return [
-            *self.executable, "exec", "--sandbox", self.sandbox, "--cd", str(workspace), "--skip-git-repo-check", "--ephemeral",
+            *self.executable, "exec", *(["--model", self.model] if self.model else []), "--sandbox", self.sandbox, "--cd", str(workspace), "--skip-git-repo-check", "--ephemeral",
             "--output-schema", str(schema), "--output-last-message", str(last_message), "-",
         ]
 
@@ -188,3 +195,26 @@ class HeadlessAgentExecutor:
                 return replace(result, cost=cost, tokens=tokens)
             except ExecutorOutputError as error:
                 raise AgentFailedError(f"The agent answer cannot be used: {error}") from error
+
+
+class RoutedAgentExecutor:
+    """Send each agent Stage to the executor that is bound to it, and the Stages that are not bound to the default one.
+
+    The binding is runtime configuration: the definitions of the Factory never say which agent or model runs a Stage. `on_execute` is called
+    with the request, the name of the CLI and its model before each call, so that the runtime can record who made each attempt.
+    """
+
+    def __init__(
+        self, default: HeadlessAgentExecutor, stages: Mapping[str, HeadlessAgentExecutor] | None = None,
+        on_execute: Callable[[SkillRequest, str, str | None], None] | None = None,
+    ) -> None:
+        self.default, self.stages, self.on_execute = default, dict(stages or {}), on_execute
+
+    def executor_for(self, stage_id: str) -> HeadlessAgentExecutor:
+        return self.stages.get(stage_id, self.default)
+
+    def execute(self, request: SkillRequest, instructions: str, allowed_skills: Sequence[str]) -> SkillResult:
+        chosen = self.executor_for(request.stage_id)
+        if self.on_execute is not None:
+            self.on_execute(request, getattr(chosen.cli, "name", "agent"), getattr(chosen.cli, "model", None))
+        return chosen.execute(request, instructions, allowed_skills)

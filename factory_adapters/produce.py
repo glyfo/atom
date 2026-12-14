@@ -7,6 +7,7 @@ people and a `production.json` that says which definitions and recipe it uses, s
 from __future__ import annotations
 
 from contextlib import contextmanager
+import inspect
 import json
 import os
 from pathlib import Path
@@ -19,12 +20,13 @@ from typing import Callable, Mapping, Sequence
 from factory_core.artifacts import FileArtifactStore
 from factory_core.coordinator import Executors
 from factory_core.definitions import Snapshot, load_definitions, validate_identifier
-from factory_core.executors.agent import ClaudeCodeCli, HeadlessAgentExecutor
 from factory_core.executors.command import CommandSkillExecutor, commands_from_definitions
 from factory_core.gates import FileHumanGate
 from factory_core.production import Production
 from factory_core.recipe import load_recipe
 from factory_core.records import RecordStore
+
+from . import agents as agent_routing
 
 REPOSITORY = Path(__file__).resolve().parents[1]
 DEFINITION_SETS = {"short-video": REPOSITORY / "definitions" / "short-video", "newsletter-video": REPOSITORY / "definitions" / "newsletter-video", "brand": REPOSITORY / "definitions" / "brand"}
@@ -61,10 +63,11 @@ def login_identity() -> dict[str, str]:
     return {name: os.environ[name] for name in ("USER", "LOGNAME") if name in os.environ}
 
 
-def real_executors(snapshot: Snapshot, artifacts: FileArtifactStore, gate: FileHumanGate) -> Executors:
+def real_executors(snapshot: Snapshot, artifacts: FileArtifactStore, gate: FileHumanGate, agents: agent_routing.AgentsConfig | None = None, journal: Callable[..., None] | None = None) -> Executors:
     # A Skill is a program of its own folder. It finds `atom_skill` and `atom_media` through the one path that is set here.
     logic = CommandSkillExecutor(commands_from_definitions(snapshot), artifacts, timeout_seconds=1800, environment={"PYTHONPATH": str(REPOSITORY)})
-    return Executors(logic=logic, agent=HeadlessAgentExecutor(ClaudeCodeCli(), artifacts, environment=login_identity()), human=gate)
+    agent = agent_routing.build_executor(agents or agent_routing.AgentsConfig(), artifacts, environment=login_identity(), on_execute=journal)
+    return Executors(logic=logic, agent=agent, human=gate)
 
 
 def definitions_root(name_or_path: str) -> Path:
@@ -87,32 +90,61 @@ class Workbench:
     def _setup_path(self) -> Path:
         return self.directory / "production.json"
 
-    def _production(self, definitions: Path, factory: str, recipe: str) -> tuple[Production, FileHumanGate, FileArtifactStore, RecordStore]:
+    @property
+    def _journal_path(self) -> Path:
+        return self.directory / "agents.jsonl"
+
+    def _record_routing(self, request, cli: str, model: str | None) -> None:  # type: ignore[no-untyped-def]
+        """Who made each attempt of an agent Stage. The attempt record of Core has no place for it, so it is kept beside the production."""
+        self.directory.mkdir(parents=True, exist_ok=True)
+        entry = {"run": request.run_id, "stage": request.stage_id, "attempt": request.attempt, "agent_cli": cli, "agent_model": model or "default"}
+        with self._journal_path.open("a", encoding="utf-8") as journal:
+            journal.write(json.dumps(entry) + "\n")
+
+    def _executors(self, snapshot: Snapshot, artifacts: FileArtifactStore, gate: FileHumanGate, config: agent_routing.AgentsConfig) -> Executors:
+        accepted = inspect.signature(self.executors_for).parameters
+        extra = {"agents": config, "journal": self._record_routing} if "agents" in accepted else {}
+        return self.executors_for(snapshot, artifacts, gate, **extra)
+
+    def _production(self, definitions: Path, factory: str, recipe: str, config: agent_routing.AgentsConfig | None = None) -> tuple[Production, FileHumanGate, FileArtifactStore, RecordStore]:
+        config = config or agent_routing.AgentsConfig()
         folder = definitions / "factories" / factory
         snapshots = {path.stem: load_definitions(definitions, factory, path.stem) for path in sorted((folder / "lines").glob("*.yaml"))}
+        try:
+            agent_routing.validate_against(config, snapshots)
+        except agent_routing.AgentsConfigError as error:
+            raise ProduceError(str(error)) from error
         records, artifacts, gate = RecordStore(self.directory / "records"), FileArtifactStore(self.directory / "store"), FileHumanGate(self.directory / "gates")
-        production = Production(load_recipe(folder / "recipes" / f"{recipe}.yaml"), snapshots, records, artifacts, lambda snapshot: self.executors_for(snapshot, artifacts, gate), Clock(), self.directory / "workspaces", keep_workspaces=False)
+        production = Production(load_recipe(folder / "recipes" / f"{recipe}.yaml"), snapshots, records, artifacts, lambda snapshot: self._executors(snapshot, artifacts, gate, config), Clock(), self.directory / "workspaces", keep_workspaces=False)
         return production, gate, artifacts, records
 
     def _open(self):  # type: ignore[no-untyped-def]
         if not self._setup_path.is_file():
             raise ProduceError(f"There is no production '{self.id}' in {self.directory.parent}")
         setup = json.loads(self._setup_path.read_text(encoding="utf-8"))
-        return self._production(Path(setup["definitions"]), setup["factory"], setup["recipe"])
+        return self._production(Path(setup["definitions"]), setup["factory"], setup["recipe"], agent_routing.from_saved(setup.get("agents")))
 
     # -- the commands -------------------------------------------------------------------------------------------------
 
-    def produce(self, definitions: str, recipe: str, inputs: Mapping[str, Path], choices: Mapping[str, str]) -> dict[str, object]:
-        """Start the production if it does not exist, and in any case run it until it waits for a person or ends."""
+    def produce(self, definitions: str, recipe: str, inputs: Mapping[str, Path], choices: Mapping[str, str], agents: str | None = None) -> dict[str, object]:
+        """Start the production if it does not exist, and in any case run it until it waits for a person or ends.
+
+        `agents` is the path of the routing of agents. It is read once, when the production starts, and recorded in production.json."""
         if not self._setup_path.is_file():
             root = definitions_root(definitions)
             factories = sorted(path.name for path in (root / "factories").iterdir() if path.is_dir())
             if len(factories) != 1:
                 raise ProduceError(f"The definitions have {len(factories)} Factories; this command needs exactly one")
-            production, *_ = self._production(root, factories[0], recipe)
+            try:
+                config = agent_routing.resolve(agents, root)
+            except agent_routing.AgentsConfigError as error:
+                raise ProduceError(str(error)) from error
+            production, *_ = self._production(root, factories[0], recipe, config)
             self.directory.mkdir(parents=True, exist_ok=True)
             production.start(self.id, {name: Path(path).expanduser().resolve() for name, path in inputs.items()}, dict(choices))
-            self._setup_path.write_text(json.dumps({"definitions": str(root), "factory": factories[0], "recipe": recipe}, indent=2), encoding="utf-8")
+            self._setup_path.write_text(json.dumps({"definitions": str(root), "factory": factories[0], "recipe": recipe, "agents": config.to_json()}, indent=2), encoding="utf-8")
+        elif agents:
+            raise ProduceError(f"The production '{self.id}' already exists: it keeps the agents it started with. Resume it without --agents")
         elif inputs or choices:
             raise ProduceError(f"The production '{self.id}' already exists: it takes no new inputs or choices. Resume it without them")
         production, *_ = self._open()
@@ -126,8 +158,18 @@ class Workbench:
         wanted = [{"run": run, "stage": stage, "artifact": ref.artifact_id, "type": ref.type, "path": str(artifacts.resolve(ref))} for run, stage, ref in production.decisions_wanted(self.id)]
         statuses = [state.status for state in states]
         status = "failed" if "failed" in statuses else "done" if all(item == "done" for item in statuses) else "waiting" if wanted else "running"
-        return {"production": self.id, "status": status, "lines": [{"line": state.line, "status": state.status, "waiting_at": state.waiting_at} for state in states],
-                "decisions_wanted": wanted, "cost": self.cost()}
+        config = agent_routing.from_saved(json.loads(self._setup_path.read_text(encoding="utf-8")).get("agents"))
+
+        def line_entry(state) -> dict[str, object]:  # type: ignore[no-untyped-def]
+            entry: dict[str, object] = {"line": state.line, "status": state.status, "waiting_at": state.waiting_at}
+            stage = production.snapshots[state.line].stages.get(state.waiting_at) if state.waiting_at else None
+            if stage is not None and stage.executor == "agent":
+                route = config.route_for(stage.id)
+                entry["agent"] = {"cli": route.cli, "model": route.model or "default"}
+            return entry
+
+        return {"production": self.id, "status": status, "lines": [line_entry(state) for state in states],
+                "decisions_wanted": wanted, "agents": config.to_json(), "cost": self.cost()}
 
     def decide(self, approved: bool, role: str, reason: str = "", stage: str | None = None) -> dict[str, object]:
         """Record the decision of a person on what is waiting, and continue the production."""
@@ -141,9 +183,21 @@ class Workbench:
             production.advance(self.id)
         return self.progress()
 
+    def _routing_journal(self) -> dict[tuple[str, str, int], dict[str, str]]:
+        found: dict[tuple[str, str, int], dict[str, str]] = {}
+        if self._journal_path.is_file():
+            for line in self._journal_path.read_text(encoding="utf-8").splitlines():
+                try:
+                    entry = json.loads(line)
+                    found[(entry["run"], entry["stage"], int(entry["attempt"]))] = {"agent_cli": entry["agent_cli"], "agent_model": entry["agent_model"]}
+                except (ValueError, KeyError, TypeError):
+                    continue
+        return found
+
     def cost(self) -> dict[str, object]:
         """What the Skills reported, by Stage. The total adds only what was reported: `complete` says whether every Skill reported, and an attempt that did not is counted in `attempts_without_cost`, never as zero."""
         production, _gate, _artifacts, records = self._open()
+        routing = self._routing_journal()
         stages: list[dict[str, object]] = []
         total, tokens, unknown = 0.0, {"input": 0, "output": 0}, 0
         currencies: set[str] = set()
@@ -153,6 +207,7 @@ class Workbench:
             for stage_id in production.snapshots[state.line].line.stages:
                 for attempt in records.attempts(state.run, stage_id):
                     item: dict[str, object] = {"line": state.line, "stage": stage_id, "attempt": attempt["number"], "outcome": attempt["outcome"], "seconds": _seconds(attempt)}
+                    item.update(routing.get((state.run, stage_id, attempt["number"]), {}))
                     cost = attempt.get("cost")
                     if cost is not None:
                         item["cost"] = cost

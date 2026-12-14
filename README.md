@@ -174,6 +174,31 @@ npm ci
 
 Newsletter drafting and still-image generation need a connected Atom server. Local style previews, storyboard edits, effects, rendering, narration, transcription, audio mix, and review run on the Mac CPU. Install the pinned Kokoro and faster-whisper models with `atom voice install`; check readiness with `atom voice status`. `voice-generate` defaults to English; use `--language es` for Spanish. Pass `--voice` to a Factory Run to use a reviewed recording instead, and pass `--music` for licensed music. `scene-review` marks deterministic source checks separately from human aesthetic review.
 
+## Choose the agent of each Stage
+
+Each Stage that an agent runs can run on **Claude Code** or on **Codex**, with a model of your choice. The choice is Atom runtime configuration in an `agents.yaml`; no definition of a Factory says it. One agent can make an Artifact and the other evaluate it in a later Stage.
+
+```yaml
+default: {cli: claude}
+stages:
+  presence.plan:   {cli: claude, model: opus}
+  presence.design: {cli: claude, model: opus}
+  presence.write:  {cli: claude, model: sonnet}
+  presence.test:   {cli: codex}
+  release.verify:  {cli: claude, model: haiku}
+```
+
+`cli` is `claude` or `codex`, and `model` is optional (the CLI keeps its own default). A Stage that is not listed uses `default`. The file is checked before the production starts: an unknown `cli`, an unknown key, or a Stage that is not an agent Stage of the definitions is an error. The CLIs keep their own permissions: Claude Code reads and writes only, and Codex runs in `workspace-write`; Atom never adds a flag that bypasses either.
+
+Where Atom looks for the file, in this order:
+
+1. `atom factory produce ... --agents PATH`
+2. the `ATOM_AGENTS` environment variable
+3. `agents.yaml` next to the definitions (for example `definitions/<set>/agents.yaml`)
+4. the built-in default, `{cli: claude}`, which is what Atom did before
+
+The routing is read once, when the production starts, and copied into its `production.json`, so `atom factory produce <id>` resumes with the same agents even if the file changed. `atom factory progress <id>` shows the agent of the Stage that waits, and `atom factory cost <id>` shows the CLI and model of each attempt. `atom factory doctor [--agents PATH]` checks that the binary of each CLI in use is installed and prints its version; a CLI that nothing uses is not checked.
+
 ## Develop a Skill
 
 A Skill lives in `definitions/<set>/skills/<group>/<id>/` (`skill.yaml` plus `run.py` or `SKILL.md`). The commands that work with them:
