@@ -199,15 +199,14 @@ The server runs long work as jobs (`POST /jobs`, `GET /jobs/<id>`, `GET /jobs/<i
 
 ## Install the Windows server
 
-Run this command on the Windows node:
+The server is its own project: [glyfo/atom-server](https://github.com/glyfo/atom-server). Run this on the Windows node:
 
 ```powershell
-irm https://raw.githubusercontent.com/glyfo/atom/main/install.ps1 -OutFile "$env:TEMP/atom-install.ps1"; & "$env:TEMP/atom-install.ps1"
+$v = "v0.5.0"
+irm "https://raw.githubusercontent.com/glyfo/atom-server/$v/install.ps1" -OutFile "$env:TEMP/atom-install.ps1"; & "$env:TEMP/atom-install.ps1" -Version $v
 ```
 
-Run the same command once to install, update, or repair Atom. It preserves the node identity, network settings, and downloaded models in `%LOCALAPPDATA%\Atom`.
-
-The installer replaces the server with the current release and preserves the node identity and downloaded files. It installs an isolated, pinned Playwright and Chromium runtime for GPU graphics. When it finishes, run the `atom start` command it prints. Atom downloads or verifies the configured models, runtime, and required CUDA files. GPU video generation remains outside the node’s validated capacity. Do not copy DLLs manually. `atom start` prints the Windows IP and a pairing code.
+The same command installs, updates or repairs the node. It downloads one release zip, checks its SHA-256, and preserves the node identity, network settings and downloaded models in `%LOCALAPPDATA%\Atom`. When it finishes, run the `atom start` command it prints: it prints the Windows IP and a pairing code. Do not copy DLLs manually.
 
 ## Update an existing node once
 
@@ -234,7 +233,7 @@ For a new client, replace `brew upgrade` with `brew install glyfo/atom/atom`.
 
 Enter the Windows IP and pairing code from `atom start`. `atom connect` verifies the network connection and authorization.
 
-Release tags: `cli-v0.5.43` and `server-v0.4.35`. The Mac client and Windows server have separate version numbers and release tags. Run `atom --version` on each machine to see the installed package version. Updating the Homebrew client does not update the Windows server. To install a Server release, run the Windows PowerShell installer again on the Windows host, then run `atom start` there. `atom status` reports whether text inference actually offloads model layers to CUDA; a detected RTX alone does not count as proof.
+Release tags: `cli-v0.5.44` here and `v0.5.0` in [atom-server](https://github.com/glyfo/atom-server). The Mac client and Windows server have separate version numbers and release tags. Run `atom --version` on each machine to see the installed package version. Updating the Homebrew client does not update the Windows server. To install a Server release, run the installer of atom-server again on the Windows host, then run `atom start` there. `atom status` reports whether text inference actually offloads model layers to CUDA; a detected RTX alone does not count as proof.
 
 ## Test Skills
 

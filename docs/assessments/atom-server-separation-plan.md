@@ -105,7 +105,7 @@ Not `atom-cli`: the repository holds the runtime, the Factories, the Skills and 
 | --- | --- |
 | 0. Safety net | Done in `atom`: CI workflow `.github/workflows/tests.yml`, contract `contract/atom-server-api.v1.json`, contract tests on both sides (`tests/test_contract.py`). |
 | 1. Able to leave | Boundary test done (`tests/test_layers.py`: server files, installer list). The server motion Skills are not retired: `media_motion` is the one declared shared module (decision 1 below is still the owner's). |
-| 2. New repository | Built locally as `/Users/alex/agents/atom-server` (0.5.0, own tests, contract, release workflow, checksum-verified installer). Not on GitHub yet; the copies in `atom` stay until the client's end-to-end tests stop loading `atom.py`. A clean install on the node needs its owner. |
+| 2. New repository | Done: `glyfo/atom-server` v0.5.0 (own tests, contract, release workflow, checksum-verified installer). `atom` no longer holds any server file or installer. A clean install on the node needs its owner. |
 | 3. Layer the client | Done. |
 | 4. Harden the server | Done in code (jobs, leases, watchdog, request ids, `/ready`, timestamps in the render service log). Not deployed: the owner updates the node. |
 | 5. Providers | Done: the image port and the Atom Server adapter on the job API. A second provider is one more class. |

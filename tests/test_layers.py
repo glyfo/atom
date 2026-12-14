@@ -12,7 +12,6 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 LAYERS = ["factory_core", "atom_capabilities", "atom_media", "atom_skill", "factory_adapters", "atom_cli"]
-SERVER_FILES = ["atom.py", "server_gpu.py", "server_jobs.py", "server_graphics.py", "server_hyperframes.py"]
 ROOT_MODULES = {path.stem for path in ROOT.glob("*.py")}
 
 
@@ -42,18 +41,6 @@ class LayerTests(unittest.TestCase):
             for top in imported_tops(path) & {"factory_adapters", "atom_cli", "factory_core", "atom_client"}:
                 problems.append(f"{path.relative_to(ROOT)} imports {top}")
         self.assertEqual([], problems)
-
-    def test_the_server_files_import_nothing_of_the_client_but_the_module_that_they_share(self) -> None:
-        client = set(LAYERS) | {"atom_client", "atom_skill_registry"}
-        problems = [f"{name} imports {top}" for name in SERVER_FILES for top in imported_tops(ROOT / name) & client]
-        self.assertEqual([], problems)
-        shared = sorted({top for name in SERVER_FILES for top in imported_tops(ROOT / name) & ROOT_MODULES} - {Path(name).stem for name in SERVER_FILES})
-        self.assertEqual(["media_motion"], shared)
-
-    def test_the_windows_installer_ships_every_server_file(self) -> None:
-        text = (ROOT / "install.ps1").read_text(encoding="utf-8")
-        missing = [name for name in [*SERVER_FILES, "media_motion.py"] if f'"{name}"' not in text]
-        self.assertEqual([], missing)
 
     def test_the_command_line_is_a_package_and_atom_client_is_only_its_entry_point(self) -> None:
         text = (ROOT / "atom_client.py").read_text(encoding="utf-8")
