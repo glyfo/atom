@@ -58,7 +58,8 @@ class PremiumWithImagesTests(unittest.TestCase):
         from tests.media_support import profile_inputs, resolved_profile, sample_blueprint, sample_brief, sample_treatment
 
         def fake_image(prompt: str, path: Path, width: int, height: int, steps: int) -> dict:
-            Image.new("RGB", (width, height), (30, 60, 90)).save(path)
+            shade = __import__("hashlib").sha256(prompt.encode()).digest()
+            Image.new("RGB", (width, height), (shade[0], shade[1], shade[2])).save(path)
             return {"profile": "fake-model"}
 
         with TemporaryDirectory() as directory:
@@ -71,8 +72,9 @@ class PremiumWithImagesTests(unittest.TestCase):
             skill("profile.resolution").handle(request(work, profile_inputs(profile_dir, quality="premium")), work)
             pipeline.files["resolved-media-profile"] = work / "resolved-media-profile.json"
             blueprint = copy.deepcopy(sample_blueprint())
-            for scene, layout in zip(blueprint["scenes"], ("split-editorial", "evidence-card", "split-editorial")):
-                scene.update({"visual_mode": "generated_image", "visual_direction": "a sensor in a vine row", "image_prompt": "a soil sensor in a vine row, morning light, open space at the top", "asset_required": True, "layout": layout})
+            subjects = ("a soil sensor in a vine row", "a drip line between two vine rows", "a weathered gate at the end of a vine row")
+            for scene, layout, subject in zip(blueprint["scenes"], ("split-editorial", "evidence-card", "split-editorial"), subjects):
+                scene.update({"visual_mode": "generated_image", "visual_direction": subject, "image_prompt": f"{subject}, morning light, open space at the top", "asset_required": True, "layout": layout})
             pipeline.store("content-brief", sample_brief())
             pipeline.store("video-blueprint", blueprint)
             pipeline.store("approved-treatment", sample_treatment())

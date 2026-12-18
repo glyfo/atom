@@ -94,7 +94,7 @@ class SceneAssetsTest(unittest.TestCase):
             self.assertEqual(result["generated"], 1)
             self.assertEqual(calls, [(1024, 1536)])
 
-    def test_regeneration_keeps_previous_image_and_rewrites_infographic_as_photo(self):
+    def test_regeneration_keeps_previous_image_and_sends_the_prompt_of_the_agent_as_it_is(self):
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary) / "project"
             story = self.make_project(project)
@@ -116,8 +116,9 @@ class SceneAssetsTest(unittest.TestCase):
             self.assertEqual(1, result["generated"])
             self.assertTrue(old_image.is_file())
             self.assertNotEqual("assets/generated/scene-1.png", result["assets"][0]["path"])
-            self.assertIn("no screen or display", prompts[0])
-            self.assertIn("prompt_rewrite", result["assets"][0])
+            self.assertTrue(prompts[0].startswith("Close-up of soil sensor device on vine row, with digital display."))
+            self.assertNotIn("matte sealed housing", prompts[0])
+            self.assertIsNone(result["assets"][0].get("prompt_rewrite"))
 
     def test_premium_approval_rejects_landscape_or_missing_required_assets(self):
         with tempfile.TemporaryDirectory() as temporary:

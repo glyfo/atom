@@ -85,6 +85,17 @@ class ProduceTests(unittest.TestCase):
         self.assertEqual("track.review", again.progress()["decisions_wanted"][0]["stage"])
         self.assertEqual("waiting", again.decide(True, "editor")["status"])
 
+    def test_a_production_survives_the_move_of_the_install(self) -> None:
+        """An upgrade of the client removes the folder that the production was started from: the set is found again by its name."""
+        self.start()
+        setup_path = self.root / "productions" / "p1" / "production.json"
+        setup = json.loads(setup_path.read_text(encoding="utf-8"))
+        self.assertEqual("short-video", setup["definitions_name"])
+        setup["definitions"] = str(self.root / "gone" / "definitions" / "short-video")
+        setup_path.write_text(json.dumps(setup), encoding="utf-8")
+        again = Workbench(self.root / "productions", "p1", executors)
+        self.assertEqual("track.review", again.progress()["decisions_wanted"][0]["stage"])
+
     def test_an_existing_production_refuses_new_inputs_and_an_unknown_one_is_not_found(self) -> None:
         self.start()
         with self.assertRaises(ProduceError):

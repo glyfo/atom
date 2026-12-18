@@ -131,37 +131,6 @@ def _require_premium_dimensions(width: int, height: int) -> None:
         )
 
 
-def _photographic_prompt(scene: dict[str, Any], prompt: str) -> tuple[str, str | None]:
-    """Turn infographic requests into honest photographic plates for the compositor."""
-    text = " ".join((prompt + " " + str(scene.get("visual_direction", ""))).lower().split())
-    if any(term in text for term in ("map of chile", "map of the country", "highlighting vineyard", "map graphic")):
-        return (
-            "Documentary wide photograph of a real Chilean vineyard in a dry central valley, "
-            "long parallel vine rows, distant foothills, natural late-afternoon light, no map or labels",
-            "Replaced map request with a geographic establishing photograph; factual location details remain in editorial typography.",
-        )
-    if any(term in text for term in ("bar chart", "chart comparing", "graph comparing", "data visualization")):
-        return (
-            "Editorial documentary photograph of drip irrigation lines running between vineyard rows, "
-            "visible water-efficient field infrastructure, natural light, no chart, numbers, labels, or infographic",
-            "Replaced chart request with a photographic evidence plate; the measured value is rendered by deterministic graphics.",
-        )
-    if any(term in text for term in ("before/after", "before and after", "schedule comparison", "comparison graphic")):
-        return (
-            "Documentary photograph of a vineyard irrigation specialist inspecting a soil-moisture sensor "
-            "beside a drip line, candid fieldwork, natural light, no comparison panels or signage",
-            "Replaced comparison graphic with documentary fieldwork; the comparison is composed from verified source facts.",
-        )
-    if any(term in text for term in ("sensor device", "soil sensor", "digital display", "screen")):
-        return (
-            "Photorealistic macro editorial photograph of an unbranded soil-moisture probe installed "
-            "in vineyard soil beside a vine row, matte sealed housing with no screen or display, "
-            "no lettering, markings, labels, or numbers",
-            "Specified an unmarked sensor without a display to prevent fabricated device text.",
-        )
-    return (prompt, None)
-
-
 def build_scene_assets(project_dir: Path, *, generate_missing: bool, scene_ids: list[str] | None, force: bool, generate: Callable[[str, Path, int, int, int], dict[str, Any]] | None, style_prompt_rules: list[str] | None = None, style_id: str | None = None, width: int = 1024, height: int = 576, steps: int = 12) -> dict[str, Any]:
     project = project_dir.expanduser().resolve()
     story_path = project / "storyboard.json"
@@ -245,7 +214,7 @@ def build_scene_assets(project_dir: Path, *, generate_missing: bool, scene_ids: 
         prompt = str(scene.get("image_prompt", "")).strip()
         if not prompt:
             raise SceneAssetError(f"Scene {scene_id} needs an image_prompt before image generation")
-        prompt, prompt_rewrite = _photographic_prompt(scene, prompt)
+        prompt_rewrite = None
         safe_id = re.sub(r"[^A-Za-z0-9_-]+", "-", scene_id).strip("-") or "scene"
         safe_id += "-" + hashlib.sha256(scene_id.encode()).hexdigest()[:6]
         if force:
@@ -304,6 +273,13 @@ def build_scene_assets(project_dir: Path, *, generate_missing: bool, scene_ids: 
         _write_json(story_path, storyboard)
         _write_json(plan_path, plan)
     all_assets = [item for item in plan["assets"] if item.get("path") and (project / item["path"]).is_file()]
+    latest = {str(item.get("scene_id")): item for item in all_assets}
+    by_digest: dict[str, list[str]] = {}
+    for scene_id, item in latest.items():
+        by_digest.setdefault(str(item.get("sha256")), []).append(scene_id)
+    repeated = sorted(ids for ids in by_digest.values() if len(ids) > 1)
+    if repeated:
+        raise SceneAssetError("Scenes received the same image: " + "; ".join(", ".join(ids) for ids in repeated) + ". Each scene needs its own picture")
     review = _write_review(project, storyboard, all_assets)
     return {"status": "succeeded", "skill": "scene-assets", "project_dir": str(project), "generated": len(results), "assets": results, "scene_plan_sha256": plan.get("scene_plan_sha256"), "plan": str(plan_path), "review": str(review), "recompose": f"atom skill scene-compose --storyboard {story_path} --output-dir {project}"}
 

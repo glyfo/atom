@@ -49,6 +49,15 @@ def _check(identifier: str, passed: bool, **details: Any) -> dict[str, Any]:
     }
 
 
+def _image_fingerprint(project_dir: Path, image: Any) -> str:
+    """The SHA-256 of the image file. The path is not the image: two files with two names can be one picture."""
+    path = (project_dir / str(image or "")).resolve()
+    try:
+        return hashlib.sha256(path.read_bytes()).hexdigest()
+    except OSError:
+        return hashlib.sha256(str(image or "").encode("utf-8")).hexdigest()
+
+
 def _scene_effects(scene: dict[str, Any]) -> set[str]:
     return {
         effect.get("type")
@@ -153,14 +162,14 @@ def premium_quality_report(project_dir: Path, *, scope: str | None = None) -> di
         timeline_by_id = {str(scene.get("id")): scene for scene in scenes}
         bookend_findings = []
         content_fingerprints = {
-            hashlib.sha256(str(scene.get("image", "")).encode("utf-8")).hexdigest()
+            _image_fingerprint(project_dir, scene.get("image"))
             for scene in scenes if scene.get("kind") == "content" and scene.get("image")
         }
         bookend_fingerprints = []
         for scene_id in ("hook", "cta"):
             scene = timeline_by_id.get(scene_id, {})
             image = scene.get("image")
-            fingerprint = hashlib.sha256(str(image or "").encode("utf-8")).hexdigest()
+            fingerprint = _image_fingerprint(project_dir, image)
             if not image or scene.get("image_source_scene_id") != scene_id or fingerprint in content_fingerprints:
                 bookend_findings.append({"scene_id": scene_id, "image_present": bool(image), "image_source_scene_id": scene.get("image_source_scene_id"), "reuses_story_image": fingerprint in content_fingerprints if image else None})
             if image:
@@ -168,6 +177,13 @@ def premium_quality_report(project_dir: Path, *, scope: str | None = None) -> di
         if len(bookend_fingerprints) != len(set(bookend_fingerprints)):
             bookend_findings.append({"scene_id": "hook/cta", "issue": "bookends reuse the same image"})
         checks.append(_check("independent_bookend_images", not bookend_findings, findings=bookend_findings))
+
+    shown: dict[str, list[str]] = {}
+    for scene in scenes:
+        if scene.get("image"):
+            shown.setdefault(_image_fingerprint(project_dir, scene["image"]), []).append(str(scene.get("id")))
+    repeated = [{"scenes": ids} for ids in shown.values() if len(ids) > 1]
+    checks.append(_check("unique_scene_images", not repeated, findings=repeated))
 
     content_storyboard = list(storyboard_scenes.values())
     screen_text_policy = style.get("screen_text", {}) if isinstance(style, dict) else {}

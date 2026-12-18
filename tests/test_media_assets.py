@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -20,7 +21,8 @@ from atom_media import images
 
 
 def fake_image(prompt: str, path: Path, width: int, height: int, steps: int) -> dict:
-    Image.new("RGB", (width, height), (30, 60, 90)).save(path)
+    shade = hashlib.sha256(prompt.encode()).digest()  # one picture per prompt, as a model gives
+    Image.new("RGB", (width, height), (shade[0], shade[1], shade[2])).save(path)
     return {"profile": "fake-model"}
 
 
@@ -61,6 +63,35 @@ class AssetTests(unittest.TestCase):
         self.assertEqual([], contract_problems(load_definitions(DEFINITIONS, "newsletter-video", "asset-production").artifacts["asset-set"], folder))
         self.assertEqual([], json.loads((folder / "asset-plan.json").read_text())["assets"])
         self.assertIn("source_text", json.loads((folder / "storyboard.json").read_text()))
+
+    def test_the_prompt_of_the_agent_reaches_the_model_unchanged(self) -> None:
+        """A prompt that says "no screens" is a rule of the style, not a request for a screen: nothing rewrites it (a hard-coded vineyard prompt once did)."""
+        blueprint = self.with_image()
+        prompt = "one tall stack of paper notes on a wooden desk, soft window light. No text, no letters, no screens, no logos."
+        blueprint["scenes"][0]["image_prompt"] = prompt
+        seen: list[str] = []
+
+        def spy(text: str, path: Path, width: int, height: int, steps: int) -> dict:
+            seen.append(text)
+            return fake_image(text, path, width, height, steps)
+
+        self.produce(blueprint, spy)
+        self.assertEqual(1, len(seen))
+        self.assertTrue(seen[0].startswith(prompt), seen[0])
+        self.assertNotIn("vineyard", seen[0].lower())
+
+    def test_two_scenes_that_receive_the_same_picture_are_refused(self) -> None:
+        blueprint = self.with_image()
+        second = blueprint["scenes"][1]
+        second.update({"visual_mode": "generated_image", "visual_direction": "a second picture", "image_prompt": "hands over a blank work order, warm lamp light", "asset_required": True})
+
+        def same(text: str, path: Path, width: int, height: int, steps: int) -> dict:
+            Image.new("RGB", (width, height), (30, 60, 90)).save(path)
+            return {"profile": "fake-model"}
+
+        with self.assertRaises(AtomSkillError) as raised:
+            self.produce(blueprint, same)
+        self.assertIn("same image", str(raised.exception))
 
     def test_a_generated_image_is_kept_with_its_source_and_the_storyboard_points_to_it(self) -> None:
         result, work = self.produce(self.with_image(), fake_image)

@@ -79,8 +79,8 @@ class MediaReviewTest(unittest.TestCase):
         self.assertTrue((Path(result["review_dir"]) / "report.md").is_file())
         self.assertEqual(len(result["frames"]), 5)
 
-    def _write_premium_project(self, *, flat: bool = False) -> Path:
-        project = self.root / ("flat-premium" if flat else "premium")
+    def _write_premium_project(self, *, flat: bool = False, one_picture: bool = False) -> Path:
+        project = self.root / ("flat-premium" if flat else "one-picture" if one_picture else "premium")
         project.mkdir()
         scene_ids = ["hook", "scene-1", "scene-2", "scene-3", "scene-4", "cta"]
         layouts = ["hero-image", "split-editorial", "process-flow", "evidence-card", "split-editorial", "closing-frame"]
@@ -88,7 +88,7 @@ class MediaReviewTest(unittest.TestCase):
         content = []
         scenes = []
         for index, scene_id in enumerate(scene_ids):
-            image = "data:image/png;base64,AA==" if scene_id in {"scene-1", "scene-2", "scene-3"} and not flat else None
+            image = f"data:image/png;base64,AA{0 if one_picture else index}==" if scene_id in {"scene-1", "scene-2", "scene-3"} and not flat else None
             effects = [{"type": "scene-transition", "mode": "cut" if flat else transition_modes[index]}]
             if image:
                 effects += [{"type": "image-motion", "mode": "slow-push"}, {"type": "image-treatment", "style": "cinematic"}]
@@ -111,6 +111,12 @@ class MediaReviewTest(unittest.TestCase):
         result = premium_quality_report(self._write_premium_project())
         self.assertEqual(result["result"], "passed")
         self.assertTrue(all(check["passed"] for check in result["checks"]))
+
+    def test_premium_policy_rejects_one_picture_used_for_several_scenes(self):
+        result = premium_quality_report(self._write_premium_project(one_picture=True))
+        self.assertEqual(result["result"], "failed")
+        failed = [check["id"] for check in result["checks"] if not check["passed"]]
+        self.assertEqual(["unique_scene_images"], failed)
 
     def test_premium_policy_rejects_the_old_flat_project(self):
         result = premium_quality_report(self._write_premium_project(flat=True))

@@ -418,10 +418,10 @@ def validate_storyboard(value: dict[str, Any], source: str, duration_seconds: in
             if not isinstance(prompt, str):
                 raise StoryboardError(f"bookend_assets.{scene_id}.image_prompt must be text")
             prompt = prompt.strip() or (
-                f"Photorealistic documentary editorial {role} establishing photograph inspired by {required_text('title')}. "
+                f"Photorealistic documentary editorial {role} establishing photograph that carries the idea of the story without showing any words. "
                 f"Use a wide environmental portrait composition and a different camera distance and angle from this story image: "
                 f"{related['image_prompt']}. Create a distinct image for the {scene_id} bookend, with natural motivated light, "
-                "clear depth, and clean negative space for editorial typography."
+                "clear depth, and clean negative space for editorial typography. No text, lettering, words, signage, labels, numbers, logos, or screens anywhere in the image."
             )
             bookend_assets[scene_id] = {
                 "visual_mode": "generated_image",

@@ -122,7 +122,10 @@ class Workbench:
         if not self._setup_path.is_file():
             raise ProduceError(f"There is no production '{self.id}' in {self.directory.parent}")
         setup = json.loads(self._setup_path.read_text(encoding="utf-8"))
-        return self._production(Path(setup["definitions"]), setup["factory"], setup["recipe"], agent_routing.from_saved(setup.get("agents")))
+        root = Path(setup["definitions"])
+        if not root.is_dir() and setup.get("definitions_name") in DEFINITION_SETS:
+            root = DEFINITION_SETS[setup["definitions_name"]]  # the install moved (an upgrade): the set is found again by its name, and the digest still says if it changed
+        return self._production(root, setup["factory"], setup["recipe"], agent_routing.from_saved(setup.get("agents")))
 
     # -- the commands -------------------------------------------------------------------------------------------------
 
@@ -142,7 +145,7 @@ class Workbench:
             production, *_ = self._production(root, factories[0], recipe, config)
             self.directory.mkdir(parents=True, exist_ok=True)
             production.start(self.id, {name: Path(path).expanduser().resolve() for name, path in inputs.items()}, dict(choices))
-            self._setup_path.write_text(json.dumps({"definitions": str(root), "factory": factories[0], "recipe": recipe, "agents": config.to_json()}, indent=2), encoding="utf-8")
+            self._setup_path.write_text(json.dumps({"definitions": str(root), "definitions_name": definitions if definitions in DEFINITION_SETS else None, "factory": factories[0], "recipe": recipe, "agents": config.to_json()}, indent=2), encoding="utf-8")
         elif agents:
             raise ProduceError(f"The production '{self.id}' already exists: it keeps the agents it started with. Resume it without --agents")
         elif inputs or choices:
