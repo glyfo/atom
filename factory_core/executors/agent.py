@@ -152,7 +152,9 @@ class HeadlessAgentExecutor:
     def __init__(
         self, cli: AgentCli, artifacts: ArtifactStore, *, timeout_seconds: int = DEFAULT_AGENT_TIMEOUT_SECONDS,
         max_output_bytes: int = DEFAULT_MAX_OUTPUT_BYTES, environment: Mapping[str, str] | None = None,
+        on_transcript: Callable[[SkillRequest, str, str, str, int], None] | None = None,
     ) -> None:
+        self.on_transcript = on_transcript  # (request, prompt, stdout, stderr, returncode): what was asked and what came back, kept by the runtime so that a prompt can be compared with another
         self.cli, self.artifacts = cli, artifacts
         self.timeout_seconds, self.max_output_bytes, self.environment = timeout_seconds, max_output_bytes, dict(environment or {})
 
@@ -185,6 +187,8 @@ class HeadlessAgentExecutor:
                 self.cli.command(request.workspace, schema, last_message), cwd=request.workspace, stdin_text=prompt,
                 timeout_seconds=self.timeout_seconds, max_output_bytes=self.max_output_bytes, environment=self.environment,
             )
+            if self.on_transcript is not None:
+                self.on_transcript(request, prompt, process.stdout, process.stderr, process.returncode)
             if process.timed_out:
                 raise AgentFailedError(f"The agent timed out after {self.timeout_seconds} seconds")
             if process.returncode != 0:

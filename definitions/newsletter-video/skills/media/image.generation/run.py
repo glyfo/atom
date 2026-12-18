@@ -47,7 +47,7 @@ def handle(request: Mapping[str, object], workspace: Path, generate: Generator |
     assets = read_json(plan_path)["assets"]
     out = workspace / "asset-set"
     out.mkdir()
-    for name in ("asset-plan.json", "storyboard.json", "asset-review.html"):
+    for name in ("asset-plan.json", "storyboard.json", "asset-review.html", "trace-events.json"):
         if project.path(name).is_file():
             shutil.copyfile(project.path(name), out / name)
     if project.path("assets").is_dir():
@@ -56,7 +56,11 @@ def handle(request: Mapping[str, object], workspace: Path, generate: Generator |
     story = json.loads((out / "storyboard.json").read_text(encoding="utf-8"))
     needed = [str(scene["id"]) for scene in story["scenes"] if scene.get("visual_mode") == "generated_image" and scene.get("asset_required") is not False]
     have = {str(item.get("scene_id")) for item in present}
+    defective = {str(item.get("scene_id")): [found["defect"] for found in item.get("defects", [])] for item in present if item.get("defects")}  # type: ignore[union-attr]
+    unchecked = [str(item.get("scene_id")) for item in present if (item.get("quality_checks") or {}).get("ocr") == "unavailable"]  # type: ignore[union-attr]
     return {"outputs": {"asset-set": "asset-set"}, "verdicts": {
+        "images-are-clean": verdict(not defective, "no picture draws words and none repeats another" + (f" (text not checked in {', '.join(unchecked)}: no OCR)" if unchecked else "") if not defective
+                                    else "after every attempt: " + "; ".join(f"{scene}: {', '.join(found)}" for scene, found in defective.items())),
         "asset-completeness": verdict(set(needed) <= have and len(planned) > 0, f"{len(have)} images for {len(needed)} scenes that need one"),
         "provenance-recorded": verdict(all(isinstance(item.get("provenance"), dict) and item["provenance"].get("kind") for item in present), f"{len(present)} assets with a recorded source"),
     }}

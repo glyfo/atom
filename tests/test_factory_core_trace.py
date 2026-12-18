@@ -150,3 +150,29 @@ class TraceTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SkillEventsTests(unittest.TestCase):
+    def test_what_a_skill_measured_becomes_events_of_the_attempt(self) -> None:
+        import json
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from factory_core.trace import _skill_events
+
+        class Store:
+            def __init__(self, folder: Path) -> None:
+                self.folder = folder
+
+            def resolve(self, ref: object) -> Path:
+                return self.folder
+
+        with TemporaryDirectory() as directory:
+            folder = Path(directory)
+            self.assertEqual([], _skill_events(Store(folder), object(), "2026-12-18T10:00:00Z"))
+            (folder / "trace-events.json").write_text(json.dumps([{"name": "image.attempt", "attributes": {"scene": "scene-1", "attempt": 2, "seed": 41}}]), encoding="utf-8")
+            events = _skill_events(Store(folder), object(), "2026-12-18T10:00:00Z")
+            self.assertEqual(["image.attempt"], [event["name"] for event in events])
+            keys = {item["key"] for item in events[0]["attributes"]}
+            self.assertEqual({"skill.scene", "skill.attempt", "skill.seed"}, keys)
+            (folder / "trace-events.json").write_text("not json", encoding="utf-8")
+            self.assertEqual([], _skill_events(Store(folder), object(), "2026-12-18T10:00:00Z"))

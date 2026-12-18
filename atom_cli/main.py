@@ -177,6 +177,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     decide.add_argument("--reject", action="store_true", help="Reject instead of approve")
     decide.add_argument("--reason", default="")
     decide.add_argument("--stage", help="The Stage to decide, when more than one waits")
+    decide.add_argument("--finding", action="append", default=[], metavar="TARGET:DEFECT[:NOTE]", help="What was found, one per defect (for example scene-2:text-in-image), so that defects can be counted across productions")
     for command, help_text in (("progress", "Show where a production is and what it waits for"), ("cost", "Show what the Skills of a production reported as cost")):
         item = factory_sub.add_parser(command, help=help_text)
         item.add_argument("production_id")
@@ -479,7 +480,14 @@ def main(argv: Optional[list[str]] = None) -> int:
                             raise ProduceError("Starting a production needs --definitions and --recipe")
                         output = bench.produce(args.definitions or "", args.recipe or "", {name: Path(value) for name, value in parse_pairs(args.input, "input").items()}, parse_pairs(args.choose, "choice"), args.agents)
                     elif args.factory_command == "decide":
-                        output = bench.decide(not args.reject, args.role, args.reason, args.stage)
+                        findings = []
+                        for text in args.finding:
+                            target, _, rest = text.partition(":")
+                            defect, _, note = rest.partition(":")
+                            if not target.strip() or not defect.strip():
+                                raise ProduceError(f"A finding is TARGET:DEFECT[:NOTE]; '{text}' is not")
+                            findings.append({"target": target.strip(), "defect": defect.strip(), **({"note": note.strip()} if note.strip() else {})})
+                        output = bench.decide(not args.reject, args.role, args.reason, args.stage, findings)
                     elif args.factory_command == "progress":
                         output = bench.progress()
                     else:

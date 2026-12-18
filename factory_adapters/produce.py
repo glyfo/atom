@@ -15,6 +15,7 @@ import shutil
 import subprocess
 import sys
 import time
+from datetime import datetime
 from typing import Callable, Mapping, Sequence
 
 from factory_core.artifacts import FileArtifactStore
@@ -64,10 +65,10 @@ def login_identity() -> dict[str, str]:
     return {name: os.environ[name] for name in ("USER", "LOGNAME") if name in os.environ}
 
 
-def real_executors(snapshot: Snapshot, artifacts: FileArtifactStore, gate: FileHumanGate, agents: agent_routing.AgentsConfig | None = None, journal: Callable[..., None] | None = None) -> Executors:
+def real_executors(snapshot: Snapshot, artifacts: FileArtifactStore, gate: FileHumanGate, agents: agent_routing.AgentsConfig | None = None, journal: Callable[..., None] | None = None, transcript: Callable[..., None] | None = None) -> Executors:
     # A Skill is a program of its own folder. It finds `atom_skill` and `atom_media` through the one path that is set here.
     logic = CommandSkillExecutor(commands_from_definitions(snapshot), artifacts, timeout_seconds=1800, environment={"PYTHONPATH": str(REPOSITORY)})
-    agent = agent_routing.build_executor(agents or agent_routing.AgentsConfig(), artifacts, environment=login_identity(), on_execute=journal)
+    agent = agent_routing.build_executor(agents or agent_routing.AgentsConfig(), artifacts, environment=login_identity(), on_execute=journal, on_transcript=transcript)
     return Executors(logic=logic, agent=agent, human=gate)
 
 
@@ -102,9 +103,17 @@ class Workbench:
         with self._journal_path.open("a", encoding="utf-8") as journal:
             journal.write(json.dumps(entry) + "\n")
 
+    def _record_transcript(self, request, prompt: str, stdout: str, stderr: str, returncode: int) -> None:  # type: ignore[no-untyped-def]
+        """What each agent was asked and what it answered, kept beside the production (agents/<run>--<stage>--<attempt>.*), to compare one prompt with another."""
+        folder = self.directory / "agents"
+        folder.mkdir(parents=True, exist_ok=True)
+        name = f"{request.run_id}--{request.stage_id}--{request.attempt}"
+        (folder / f"{name}.prompt.txt").write_text(prompt, encoding="utf-8")
+        (folder / f"{name}.response.json").write_text(json.dumps({"returncode": returncode, "stdout": stdout, "stderr": stderr}, indent=1), encoding="utf-8")
+
     def _executors(self, snapshot: Snapshot, artifacts: FileArtifactStore, gate: FileHumanGate, config: agent_routing.AgentsConfig) -> Executors:
         accepted = inspect.signature(self.executors_for).parameters
-        extra = {"agents": config, "journal": self._record_routing} if "agents" in accepted else {}
+        extra = {name: value for name, value in (("agents", config), ("journal", self._record_routing), ("transcript", self._record_transcript)) if name in accepted}
         return self.executors_for(snapshot, artifacts, gate, **extra)
 
     def _production(self, definitions: Path, factory: str, recipe: str, config: agent_routing.AgentsConfig | None = None) -> tuple[Production, FileHumanGate, FileArtifactStore, RecordStore]:
@@ -174,12 +183,12 @@ class Workbench:
 
         result: dict[str, object] = {"production": self.id, "status": status, "lines": [line_entry(state) for state in states],
                                      "decisions_wanted": wanted, "agents": config.to_json(), "cost": self.cost()}
-        problem = self._write_trace(production, artifacts, _records, states)
+        problem = self._write_trace(production, artifacts, _records, states, _gate)
         if problem:
             result["trace_error"] = problem
         return result
 
-    def _write_trace(self, production, artifacts, records, states) -> str | None:  # type: ignore[no-untyped-def]
+    def _write_trace(self, production, artifacts, records, states, gate) -> str | None:  # type: ignore[no-untyped-def]
         """Write `trace.json` of the production (OTLP/JSON, one Run per Line) so that every run can be analysed and compared. A trace that cannot be written never stops a production."""
         try:
             journal = self._routing_journal()
@@ -189,6 +198,11 @@ class Workbench:
                     continue
                 extra = {(stage, number): {"aif.agent.cli": found["agent_cli"], "aif.agent.model": found["agent_model"]}
                          for (run, stage, number), found in journal.items() if run == state.run}
+                stages = list(production.snapshots[state.line].line.stages)
+                for stage_id in stages:
+                    for record in records.attempts(state.run, stage_id):
+                        if record["executors"] and record["executors"][0].get("executor") == "human" and record["inputs"]:
+                            extra.setdefault((stage_id, record["number"]), {}).update(self._human_attributes(records, artifacts, gate, state.run, [(item.run, list(production.snapshots[item.line].line.stages)) for item in states if item.run], stage_id, record))
                 trace = build_trace(records, artifacts, state.run, list(production.snapshots[state.line].line.stages), service_name="atom-factory", attempt_attributes=extra)
                 spans_by_run.extend(trace["resourceSpans"])  # type: ignore[arg-type]
             (self.directory / "trace.json").write_text(json.dumps({"resourceSpans": spans_by_run}, indent=1), encoding="utf-8")
@@ -196,17 +210,33 @@ class Workbench:
         except Exception as error:  # noqa: BLE001 - tracing is an observer
             return f"{type(error).__name__}: {error}"
 
-    def decide(self, approved: bool, role: str, reason: str = "", stage: str | None = None) -> dict[str, object]:
+    def decide(self, approved: bool, role: str, reason: str = "", stage: str | None = None, findings: Sequence[Mapping[str, str]] = ()) -> dict[str, object]:
         """Record the decision of a person on what is waiting, and continue the production."""
         production, gate, _artifacts, _records = self._open()
         wanted = [item for item in production.decisions_wanted(self.id) if stage is None or item[1] == stage]
         if len(wanted) != 1:
             raise ProduceError("Nothing is waiting for a decision" if not wanted else f"{len(wanted)} decisions are waiting; name the Stage: " + ", ".join(item[1] for item in wanted))
         run_id, stage_id, ref = wanted[0]
-        gate.record(run_id, stage_id, ref, approved, role, reason)
+        gate.record(run_id, stage_id, ref, approved, role, reason, findings)
         with keep_awake():
             production.advance(self.id)
         return self.progress()
+
+    @staticmethod
+    def _human_attributes(records, artifacts, gate, run, lines, stage_id, record) -> dict[str, object]:  # type: ignore[no-untyped-def]
+        """What a person decided and how long the production waited for them: from the moment that the input was ready to the moment of the decision."""
+        decision = gate.decision(run, stage_id, artifacts.get(run, record["inputs"][0]))
+        if decision is None:
+            return {}
+        found: dict[str, object] = {"aif.human.decided_at": decision.decided_at}
+        if decision.findings:
+            found["aif.human.findings"] = "; ".join(f"{item.get('target')}:{item.get('defect')}" for item in decision.findings)
+            found["aif.human.finding_count"] = len(decision.findings)
+        ready = [made.get("ended_at") for other_run, other_stages in lines for other in other_stages for made in records.attempts(other_run, other) if record["inputs"][0] in made["outputs"] and made["outcome"] == "accepted"]
+        if decision.decided_at and ready and ready[-1]:
+            moment = "%Y-%m-%dT%H:%M:%SZ"
+            found["aif.human.wait_seconds"] = int((datetime.strptime(decision.decided_at, moment) - datetime.strptime(ready[-1], moment)).total_seconds())
+        return found
 
     def _routing_journal(self) -> dict[tuple[str, str, int], dict[str, str]]:
         found: dict[tuple[str, str, int], dict[str, str]] = {}

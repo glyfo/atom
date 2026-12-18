@@ -53,7 +53,7 @@ def server_generator() -> Generator:
     except AtomClientError as error:
         raise MediaError(f"the storyboard asks for generated images and no image provider is available: {error}") from error
 
-    def generate(prompt: str, path: Path, width: int, height: int, steps: int) -> dict:
-        return with_deadline(lambda: provider.generate(prompt, path, width, height, steps), IMAGE_DEADLINE_SECONDS, IMAGE_ATTEMPTS, "the image provider")
+    def generate(prompt: str, path: Path, width: int, height: int, steps: int, seed: int | None = None) -> dict:
+        return with_deadline(lambda: provider.generate(prompt, path, width, height, steps, seed), IMAGE_DEADLINE_SECONDS, IMAGE_ATTEMPTS, "the image provider")
 
     return generate

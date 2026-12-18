@@ -166,10 +166,10 @@ def validate_against(config: AgentsConfig, snapshots: Mapping[str, Snapshot]) ->
 
 def build_executor(
     config: AgentsConfig, artifacts: ArtifactStore, *, environment: Mapping[str, str], timeout_seconds: int = 1800,
-    on_execute: Callable[[SkillRequest, str, str | None], None] | None = None,
+    on_execute: Callable[[SkillRequest, str, str | None], None] | None = None, on_transcript: Callable[..., None] | None = None,
 ) -> RoutedAgentExecutor:
     def headless(route: Route) -> HeadlessAgentExecutor:
-        return HeadlessAgentExecutor(CLIS[route.cli](model=route.model), artifacts, timeout_seconds=timeout_seconds, environment=environment)
+        return HeadlessAgentExecutor(CLIS[route.cli](model=route.model), artifacts, timeout_seconds=timeout_seconds, environment=environment, on_transcript=on_transcript)
 
     return RoutedAgentExecutor(headless(config.default), {stage: headless(route) for stage, route in config.stages.items()}, on_execute)
 

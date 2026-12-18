@@ -6,17 +6,25 @@ from __future__ import annotations
 
 import hashlib
 import html
+import inspect
 import json
 import os
 import re
+import secrets
 import tempfile
 import time
 from pathlib import Path
 from typing import Any, Callable
 
 
+from atom_media import image_checks
+
+
 class SceneAssetError(ValueError):
     pass
+
+
+MAXIMUM_IMAGE_ATTEMPTS = 3  # pictures made for one scene before its defects are left to the review
 
 
 PREMIUM_STYLE_ID = "cinematic-premium-v2"
@@ -207,6 +215,8 @@ def build_scene_assets(project_dir: Path, *, generate_missing: bool, scene_ids: 
     plan.setdefault("blueprint", "video-blueprint.json")
     if scene_plan is not None:
         plan["scene_plan_sha256"] = hashlib.sha256(scene_plan_path.read_bytes()).hexdigest()
+    trace_path = project / "trace-events.json"
+    trace_events: list[dict[str, Any]] = json.loads(trace_path.read_text(encoding="utf-8")) if trace_path.is_file() else []
     for scene in eligible:
         scene_id = str(scene["id"])
         if scene.get("image_path") and not force:
@@ -232,21 +242,38 @@ def build_scene_assets(project_dir: Path, *, generate_missing: bool, scene_ids: 
             full_prompt += "\nArt direction: " + "; ".join(style_prompt_rules)
         full_prompt += "\nPhotographic still only. No lettering, words, pseudo-text, labels, numerals, logos, signatures, UI, screens, charts, diagrams, split panels, or before/after comparisons. Keep the designated negative space clean and empty."
         target.parent.mkdir(parents=True, exist_ok=True)
-        started = time.monotonic()
-        generated = generate(full_prompt, target, width, height, steps)  # type: ignore[misc]
-        elapsed = round((time.monotonic() - started) * 1000)
-        actual_width, actual_height = _png_dimensions(target)
-        if premium:
-            try:
-                _require_premium_dimensions(actual_width, actual_height)
-            except SceneAssetError:
-                target.unlink(missing_ok=True)
-                raise
+        others = {str(item.get("scene_id")): hashed for item in plan["assets"]
+                  if item.get("scene_id") != scene_id and item.get("path") and (project / item["path"]).is_file()
+                  and (hashed := image_checks.readable_hash(project / item["path"])) is not None}
+        tries: list[dict[str, Any]] = []
+        seed: int | None = None
+        while True:
+            started = time.monotonic()
+            generated = generate(full_prompt, target, width, height, steps, seed=seed) if seed is not None else generate(full_prompt, target, width, height, steps)  # type: ignore[misc]
+            elapsed = round((time.monotonic() - started) * 1000)
+            actual_width, actual_height = _png_dimensions(target)
+            if premium:
+                try:
+                    _require_premium_dimensions(actual_width, actual_height)
+                except SceneAssetError:
+                    target.unlink(missing_ok=True)
+                    raise
+            found, measured = image_checks.defects(target, others)
+            tries.append({"attempt": len(tries) + 1, "seed": generated.get("resolved_seed", generated.get("seed", seed)), "elapsed_ms": elapsed, "sha256": _digest(target),
+                          "defects": found, "measured": measured})
+            trace_events.append({"name": "image.attempt", "attributes": {"scene": scene_id, "attempt": len(tries), "seed": tries[-1]["seed"], "elapsed_ms": elapsed,
+                                                                         "sha256": tries[-1]["sha256"], "defects": ", ".join(str(item["defect"]) for item in found) or "none",
+                                                                         "ocr": measured["ocr"]}})
+            if not found or len(tries) >= MAXIMUM_IMAGE_ATTEMPTS or "seed" not in inspect.signature(generate).parameters:  # type: ignore[arg-type]
+                break
+            target.unlink(missing_ok=True)  # another picture of the same prompt: a new seed, since the same request returns the same picture
+            seed = secrets.randbelow(2**31)
         record = {
             "scene_id": scene_id, "path": str(target.relative_to(project)), "prompt": full_prompt,
             "model": generated.get("profile"), "width": actual_width, "height": actual_height,
             "bytes": target.stat().st_size, "sha256": _digest(target), "elapsed_ms": elapsed,
-            "runtime": "connected-image-endpoint",
+            "runtime": "connected-image-endpoint", "attempts": tries, "defects": found, "quality_checks": measured,
+            "total_elapsed_ms": sum(item["elapsed_ms"] for item in tries),
             "provenance": {"kind": "model-generated", "provider": generated.get("provider") or "Atom Server"},
             "cost_usd": generated.get("cost_usd", 0.0),
             "rights": {"status": "model-terms-not-verified", "review_required": True},
@@ -273,6 +300,7 @@ def build_scene_assets(project_dir: Path, *, generate_missing: bool, scene_ids: 
         _write_json(story_path, storyboard)
         _write_json(plan_path, plan)
     all_assets = [item for item in plan["assets"] if item.get("path") and (project / item["path"]).is_file()]
+    _write_json(trace_path, trace_events)
     latest = {str(item.get("scene_id")): item for item in all_assets}
     by_digest: dict[str, list[str]] = {}
     for scene_id, item in latest.items():

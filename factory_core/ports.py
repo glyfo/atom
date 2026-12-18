@@ -85,6 +85,8 @@ class GateDecision:
     reason: str = ""
     outputs: Mapping[str, Path] = field(default_factory=dict)
     artifact_sha256: str | None = None
+    findings: tuple[Mapping[str, str], ...] = ()  # what a person found, one {target, defect[, note]} each, so that defects can be counted across productions
+    decided_at: str | None = None
 
 
 class ArtifactStore(Protocol):

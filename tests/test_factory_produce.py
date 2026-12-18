@@ -106,6 +106,20 @@ class ProduceTests(unittest.TestCase):
         self.assertTrue(attempts)
         self.assertTrue(any("aif.cost.amount" in found and "aif.tokens.input" in found for found in attempts), attempts)
 
+    def test_what_a_person_found_and_how_long_the_production_waited_are_in_the_trace(self) -> None:
+        self.start()
+        self.bench.decide(False, "editor", "the track has a click", findings=[{"target": "track", "defect": "click", "note": "at 0:12"}])
+        trace = json.loads((self.root / "productions" / "p1" / "trace.json").read_text(encoding="utf-8"))
+        attempts = [{item["key"]: next(iter(item["value"].values())) for item in span["attributes"]}
+                    for resource in trace["resourceSpans"] for scope in resource["scopeSpans"] for span in scope["spans"] if span["name"].startswith("attempt")]
+        human = [found for found in attempts if "aif.human.findings" in found]
+        self.assertEqual(1, len(human), attempts)
+        self.assertEqual("track:click", human[0]["aif.human.findings"])
+        self.assertEqual(1, int(human[0]["aif.human.finding_count"]))
+        self.assertGreaterEqual(int(human[0]["aif.human.wait_seconds"]), 0)
+        gate = next((self.root / "productions" / "p1" / "gates").rglob("*.json"))
+        self.assertEqual([{"target": "track", "defect": "click", "note": "at 0:12"}], json.loads(gate.read_text())["findings"])
+
     def test_an_existing_production_refuses_new_inputs_and_an_unknown_one_is_not_found(self) -> None:
         self.start()
         with self.assertRaises(ProduceError):

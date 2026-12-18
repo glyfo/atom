@@ -25,5 +25,26 @@ class ImageFingerprintTest(unittest.TestCase):
             self.assertNotEqual(_image_fingerprint(Path(directory), "x.png"), _image_fingerprint(Path(directory), "y.png"))
 
 
+class DefectsTest(unittest.TestCase):
+    def test_a_file_that_does_not_decode_is_a_defect_and_not_a_crash(self) -> None:
+        from atom_media.image_checks import defects
+        with TemporaryDirectory() as directory:
+            broken = Path(directory) / "broken.png"
+            broken.write_bytes(b"\x89PNG\r\n\x1a\nnot an image")
+            found, measured = defects(broken, {})
+            self.assertEqual(["unreadable-image"], [item["defect"] for item in found])
+
+    def test_a_flat_picture_that_repeats_another_is_a_near_duplicate(self) -> None:
+        from atom_media.image_checks import defects, difference_hash
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            Image.new("RGB", (64, 64), (90, 90, 90)).save(root / "a.png")
+            Image.new("RGB", (64, 64), (91, 90, 90)).save(root / "b.png")
+            found, measured = defects(root / "b.png", {"scene-1": difference_hash(root / "a.png")})
+            self.assertEqual(["near-duplicate"], [item["defect"] for item in found])
+            self.assertEqual("scene-1", found[0]["of"])
+            self.assertEqual({"scene": "scene-1", "distance": 0}, measured["nearest_picture"])
+
+
 if __name__ == "__main__":
     unittest.main()

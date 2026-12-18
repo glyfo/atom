@@ -93,6 +93,68 @@ class AssetTests(unittest.TestCase):
             self.produce(blueprint, same)
         self.assertIn("same image", str(raised.exception))
 
+    def two_images(self) -> dict:
+        blueprint = self.with_image()
+        blueprint["scenes"][1].update({"visual_mode": "generated_image", "visual_direction": "a second picture", "image_prompt": "hands over a blank work order, warm lamp light", "asset_required": True})
+        return blueprint
+
+    def noise(self, path: Path, width: int, height: int, seed: int) -> None:
+        """A picture that is not flat grey and that no OCR reads: a falling gradient (all 64 bits of its hash are set), a little different for each seed."""
+        top = 200 + seed % 55
+        row = bytes(max(0, top - round(top * column / (width - 1))) for column in range(width))
+        Image.frombytes("L", (width, height), row * height).convert("RGB").save(path)
+
+    def test_a_picture_that_almost_repeats_another_is_made_again_with_a_new_seed(self) -> None:
+        seeds: list[object] = []
+
+        def generator(prompt: str, path: Path, width: int, height: int, steps: int, seed: int | None = None) -> dict:
+            seeds.append(seed)
+            if seed is None:
+                Image.new("RGB", (width, height), (90, 90, 90)).save(path)  # every first picture is the same flat grey
+            else:
+                self.noise(path, width, height, seed)
+            return {"profile": "fake-model", "seed": seed if seed is not None else 7}
+
+        result, work = self.produce(self.two_images(), generator)
+        records = json.loads((work / result["outputs"]["asset-set"] / "asset-plan.json").read_text())["assets"]
+        by_scene = {item["scene_id"]: item for item in records}
+        self.assertEqual(1, len(by_scene["scene-1"]["attempts"]))  # the first picture of a Line is never a repeat
+        second = by_scene["scene-2"]
+        self.assertEqual("near-duplicate", second["attempts"][0]["defects"][0]["defect"])
+        self.assertIsNotNone(second["attempts"][1]["seed"])
+        self.assertEqual([], second["defects"])
+        self.assertTrue(result["verdicts"]["images-are-clean"]["passed"], result["verdicts"])
+        self.assertEqual(3, len(json.loads((work / result["outputs"]["asset-set"] / "trace-events.json").read_text())))
+
+    def test_a_scene_that_keeps_repeating_after_every_attempt_fails_the_criterion_and_says_why(self) -> None:
+        calls: list[int] = []
+
+        def generator(prompt: str, path: Path, width: int, height: int, steps: int, seed: int | None = None) -> dict:
+            calls.append(1)
+            Image.new("RGB", (width, height), (90, 90, 80 + len(calls))).save(path)  # flat grey, never the same bytes, always the same picture to the eye
+            return {"profile": "fake-model"}
+
+        result, work = self.produce(self.two_images(), generator)
+        self.assertFalse(result["verdicts"]["images-are-clean"]["passed"])
+        self.assertIn("scene-2", result["verdicts"]["images-are-clean"]["reason"])
+
+    @unittest.skipUnless(__import__("atom_media.image_checks", fromlist=["x"]).ocr_available(), "tesseract is not installed")
+    def test_a_picture_with_words_drawn_in_it_is_made_again(self) -> None:
+        from PIL import ImageDraw, ImageFont
+
+        def generator(prompt: str, path: Path, width: int, height: int, steps: int, seed: int | None = None) -> dict:
+            image = Image.new("RGB", (width, height), (240, 240, 240))
+            if seed is None:
+                ImageDraw.Draw(image).text((60, 200), "REMEMBER THE FACTORY", fill=(0, 0, 0), font=ImageFont.load_default(size=110))
+            image.save(path)
+            return {"profile": "fake-model", "seed": seed}
+
+        result, work = self.produce(self.with_image(), generator)
+        record = json.loads((work / result["outputs"]["asset-set"] / "asset-plan.json").read_text())["assets"][0]
+        self.assertEqual("text-in-image", record["attempts"][0]["defects"][0]["defect"])
+        self.assertEqual([], record["defects"])
+        self.assertEqual(2, len(record["attempts"]))
+
     def test_a_generated_image_is_kept_with_its_source_and_the_storyboard_points_to_it(self) -> None:
         result, work = self.produce(self.with_image(), fake_image)
         self.assertTrue(all(item["passed"] for item in result["verdicts"].values()), result)

@@ -31,8 +31,8 @@ class ProviderError(AtomClientError):
 class ImageProvider(Protocol):
     name: str
 
-    def generate(self, prompt: str, output: Path, width: int, height: int, steps: int) -> dict[str, Any]:
-        """Write a PNG to `output` and return {provider, profile, cost_usd, ...}."""
+    def generate(self, prompt: str, output: Path, width: int, height: int, steps: int, seed: Optional[int] = None) -> dict[str, Any]:
+        """Write a PNG to `output` and return {provider, profile, cost_usd, ...}. A `seed` asks for another picture of the same prompt."""
 
 
 def _to_png(data: bytes, width: int, height: int) -> bytes:
@@ -58,13 +58,13 @@ class AtomServerImages:
     def __init__(self, client: AtomClient, sleep: Callable[[float], None] = time.sleep, wait_seconds: float = JOB_WAIT_SECONDS):
         self.client, self.sleep, self.wait_seconds = client, sleep, wait_seconds
 
-    def generate(self, prompt: str, output: Path, width: int, height: int, steps: int) -> dict[str, Any]:
+    def generate(self, prompt: str, output: Path, width: int, height: int, steps: int, seed: Optional[int] = None) -> dict[str, Any]:
         if not prompt.strip():
             raise ProviderError("An image prompt is required")
-        key = hashlib.sha256(json.dumps([prompt, width, height, steps], sort_keys=True).encode()).hexdigest()[:48]
-        status, body = self.client.request("POST", "/jobs", {"kind": "image", "input": {"prompt": prompt, "width": width, "height": height, "steps": steps}, "idempotency_key": key})
+        key = hashlib.sha256(json.dumps([prompt, width, height, steps] + ([seed] if seed is not None else []), sort_keys=True).encode()).hexdigest()[:48]
+        status, body = self.client.request("POST", "/jobs", {"kind": "image", "input": {"prompt": prompt, "width": width, "height": height, "steps": steps, **({"seed": seed} if seed is not None else {})}, "idempotency_key": key})
         if status in (404, 405):  # a server without the jobs API
-            return {**generate_image(self.client, prompt, output, width, height, steps), "provider": self.name, "cost_usd": 0.0, "api": "synchronous"}
+            return {**generate_image(self.client, prompt, output, width, height, steps, seed), "provider": self.name, "cost_usd": 0.0, "api": "synchronous"}
         if status not in (200, 202):
             raise ProviderError(str(body.get("error", {}).get("message", f"HTTP {status}")))
         job_id = str(body["id"])
@@ -90,7 +90,7 @@ class AtomServerImages:
             raise ProviderError("the Atom Server did not return a PNG")
         output.parent.mkdir(parents=True, exist_ok=True)
         output.write_bytes(data)
-        return {"result": "saved", "provider": self.name, "profile": state.get("profile") or (state.get("result") or {}).get("profile"), "file": str(output), "bytes": len(data), "cost_usd": 0.0, "job": job_id, "api": "jobs"}
+        return {"result": "saved", "provider": self.name, "profile": state.get("profile") or (state.get("result") or {}).get("profile"), "file": str(output), "bytes": len(data), "cost_usd": 0.0, "job": job_id, "api": "jobs", **({"seed": (state.get("result") or {}).get("seed", seed)} if (state.get("result") or {}).get("seed", seed) is not None else {})}
 
     def download(self, job_id: str) -> bytes:
         """Fetch the result in parts, resuming from the bytes that arrived, and check the digest the server announced."""
@@ -130,11 +130,11 @@ class Fallback:
         self.providers = providers
         self.name = "+".join(p.name for p in providers)
 
-    def generate(self, prompt: str, output: Path, width: int, height: int, steps: int) -> dict[str, Any]:
+    def generate(self, prompt: str, output: Path, width: int, height: int, steps: int, seed: Optional[int] = None) -> dict[str, Any]:
         failures = []
         for provider in self.providers:
             try:
-                return provider.generate(prompt, output, width, height, steps)
+                return provider.generate(prompt, output, width, height, steps, seed)
             except AtomClientError as error:
                 failures.append(f"{provider.name}: {error}")
         raise ProviderError("no image provider could make the image: " + "; ".join(failures))

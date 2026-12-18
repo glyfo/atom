@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 import hashlib
+import json
+from pathlib import Path
 
 from .ports import ArtifactStore
 from .records import AttemptRecord, RecordStore
@@ -52,6 +54,16 @@ def _status(outcome: str) -> dict[str, str]:
     return {"code": "STATUS_CODE_OK" if outcome in ("done", "accepted") else "STATUS_CODE_ERROR" if outcome in ("failed", "rejected") else "STATUS_CODE_UNSET"}
 
 
+def _skill_events(artifacts: ArtifactStore, ref: object, at: str) -> list[dict[str, object]]:
+    """Events that a Skill left in its output, in a `trace-events.json` of [{name, attributes}]: what it measured while it worked (each try of a picture, for example)."""
+    try:
+        location = Path(artifacts.resolve(ref))  # type: ignore[arg-type]
+        found = json.loads((location / "trace-events.json").read_text(encoding="utf-8")) if location.is_dir() and (location / "trace-events.json").is_file() else []
+    except (OSError, ValueError):
+        return []
+    return [_event(str(item["name"]), at, **{f"skill.{key}": value for key, value in dict(item.get("attributes", {})).items()}) for item in found if isinstance(item, dict) and "name" in item]
+
+
 def _attempt_span(run_id: str, stage_span: str, record: AttemptRecord, artifacts: ArtifactStore, producers: dict[str, str], extra: dict[str, object] | None = None) -> dict[str, object]:
     events: list[dict[str, object]] = []
     for entry in record["executors"]:
@@ -68,6 +80,7 @@ def _attempt_span(run_id: str, stage_span: str, record: AttemptRecord, artifacts
     for instance_id in record["outputs"]:
         ref = artifacts.get(run_id, instance_id)
         events.append(_event("artifact.produced", ended, **{"aif.artifact.id": ref.artifact_id, "aif.artifact.type": ref.type, "aif.artifact.digest": ref.sha256}))
+        events.extend(_skill_events(artifacts, ref, ended))
     links = [
         {"traceId": trace_id(run_id), "spanId": producers.get(item, span_id(run_id, "run")), "attributes": _attributes({"aif.artifact.id": item})}
         for item in record["inputs"]

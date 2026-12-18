@@ -1,5 +1,5 @@
 id: assets.produce
-version: 1.0.0
+version: 1.1.0
 name: Produce assets
 objective: Produce the images that the approved storyboard needs.
 
@@ -21,3 +21,4 @@ skills:
 acceptance:
   asset-completeness: Every scene has the assets that its plan lists.
   provenance-recorded: Every asset records where it came from.
+  images-are-clean: No picture draws words and no picture repeats another, after up to three attempts for each scene.

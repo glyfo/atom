@@ -6,6 +6,8 @@ A decision about a draft does not carry over to a changed draft: the next decisi
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping, Sequence
+from datetime import datetime, timezone
 from pathlib import Path
 
 from .ports import ArtifactRef, GateDecision
@@ -29,12 +31,14 @@ class FileHumanGate:
         validate_identifier(sha256, "digest")
         return self.root / run_id / "gates" / gate_id / f"{sha256}.json"
 
-    def record(self, run_id: str, gate_id: str, artifact: ArtifactRef, approved: bool, role: str, reason: str = "") -> Path:
+    def record(self, run_id: str, gate_id: str, artifact: ArtifactRef, approved: bool, role: str, reason: str = "", findings: Sequence[Mapping[str, str]] = (), decided_at: str | None = None) -> Path:
         """Record the decision of a person, in a named role, about this content. It is written once."""
         if not role.strip():
             raise InvalidRecordError("gate decision", ["a decision needs the role that made it"])
         path = self._path(run_id, gate_id, artifact.sha256)
-        body = {"approved": approved, "role": role, "reason": reason, "artifact": artifact.artifact_id, "artifact_sha256": artifact.sha256}
+        moment = decided_at or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        body = {"approved": approved, "role": role, "reason": reason, "artifact": artifact.artifact_id, "artifact_sha256": artifact.sha256,
+                "findings": [dict(item) for item in findings], "decided_at": moment}
         try:
             create_text_exclusive(path, json.dumps(body, indent=2, sort_keys=True) + "\n")
         except FileExistsError as error:
@@ -49,4 +53,5 @@ class FileHumanGate:
             return None
         if value.get("artifact_sha256") != artifact.sha256 or not isinstance(value.get("approved"), bool) or not isinstance(value.get("role"), str):
             raise CorruptRecordError(f"Gate decision at {path} does not describe this content")
-        return GateDecision(bool(value["approved"]), str(value["role"]), str(value.get("reason", "")), artifact_sha256=artifact.sha256)
+        return GateDecision(bool(value["approved"]), str(value["role"]), str(value.get("reason", "")), artifact_sha256=artifact.sha256,
+                            findings=tuple(dict(item) for item in value.get("findings", []) if isinstance(item, dict)), decided_at=value.get("decided_at"))
