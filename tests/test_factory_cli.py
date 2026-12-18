@@ -36,7 +36,7 @@ class FactoryCliTests(unittest.TestCase):
     def test_media_profiles_are_independent_catalog_inputs(self) -> None:
         self.assertIn("editorial", atom_media.profiles.available_compositions())
         self.assertIn("linkedin-vertical", atom_media.profiles.available_formats())
-        self.assertEqual(["premium", "standard"], atom_media.profiles.available_quality_profiles())
+        self.assertEqual(["premium"], atom_media.profiles.available_quality_profiles())
 
     def test_list_names_the_factories_the_lines_and_the_recipes_of_every_set_of_definitions(self) -> None:
         code, out, _err = self.run_cli("list")

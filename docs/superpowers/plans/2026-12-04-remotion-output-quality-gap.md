@@ -11,7 +11,6 @@
 ## Global constraints
 
 - Generated video, images, and traces stay under `/tmp`, outside the Atom repository.
-- Never label a `standard` Quality Profile as premium.
 - Preserve source facts and approved image records; do not invent chart values.
 - Keep the render artifact and hashes for traceability, but show only the final video in the delivery folder.
 
@@ -56,7 +55,7 @@
 - Copy the prior approved project to a new unique directory under `/tmp`.
 - Correct the project-scoped storyboard/layout assignments and render one final MP4 with audio.
 - Record stage commands, timestamps, durations, artifacts, hashes, and validation outcomes.
-- Inspect the contact sheet and label the result as standard or premium according to the selected Quality Profile and its actual checks.
+- Inspect the contact sheet and label the result as premium only if it passes the checks of the Quality Profile and its actual checks.
 
 ## Verification
 

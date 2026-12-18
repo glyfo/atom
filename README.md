@@ -101,7 +101,7 @@ What the inputs choose: a `deliverable-request` adds the written deliverables, a
 
 A brand profile enters the production as one JSON file, so a brand whose typefaces are font files cannot be used yet: name an installed font family instead, and the production refuses a profile with font files and says so.
 
-Everything runs on this machine: the agent Stages call `claude -p`, voice and transcription use the local models (`atom voice install`), and the render uses HyperFrames (`cd hyperframes && npm ci && npx hyperframes browser ensure`). Generated still images are the only work that needs an Atom Server; the `standard` quality profile asks for none. `atom factory profiles` lists the composition, format and quality profiles, and each input accepts a profile JSON of your own.
+Everything runs on this machine: the agent Stages call `claude -p`, voice and transcription use the local models (`atom voice install`), and the render uses HyperFrames (`cd hyperframes && npm ci && npx hyperframes browser ensure`). Generated still images and the GPU render need an Atom Server; the `premium` quality profile, the only one, asks for at least three image scenes. `atom factory profiles` lists the composition, format and quality profiles, and each input accepts a profile JSON of your own.
 
 Every Factory has its own folder of definitions: `definitions/brand/` (`atom factory run brand identity-to-profile`), `definitions/newsletter-video/` and `definitions/short-video/` (see its README). Each Stage declares its Artifact inputs and outputs, its Skills and its acceptance criteria, and every Artifact has a contract that the runtime checks.
 

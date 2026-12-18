@@ -174,7 +174,7 @@ Font files must come from supplied assets or the bundled licensed font catalog. 
 - [ ] Implement `resolve_media_profile(brand_profile, composition_profile, format_profile, quality_profile) -> dict[str, object]`.
 - [ ] Validate all input schemas and cross-profile constraints before writing the resolved Artifact.
 - [ ] Store source versions and SHA-256 values in the resolved Artifact.
-- [ ] Test the resolver with every current composition profile, the LinkedIn format, and both standard and premium quality policies.
+- [ ] Test the resolver with every current composition profile, the LinkedIn format, and the premium quality policies.
 
 ### Task 4: Make the Media Line consume resolved profile data
 

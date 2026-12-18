@@ -22,14 +22,28 @@ def request(workspace: Path, inputs: dict[str, Path], produced: dict[str, Path] 
     return {"workspace": str(workspace), "inputs": [{"type": name, "path": str(path)} for name, path in inputs.items()], "outputs": list(outputs), "produced": {k: str(v) for k, v in (produced or {}).items()}}
 
 
-def profile_inputs(directory: Path, composition: str = "editorial", quality: str = "standard") -> dict[str, Path]:
+# A policy that exists only for the tests of the engine: a storyboard with no image scene. Atom ships one Quality Profile, premium; this one is never in
+# `media_profiles/` and no production can choose it.
+FIXTURE_POLICY = {
+    "id": "fixture-policy", "version": "1.0.0", "description": "Test-only policy that asks for no generated image.",
+    "policy": {"minimum_approved_image_scenes": 0, "maximum_typography_scenes": 8, "minimum_distinct_layouts": 2, "maximum_layout_repetitions": 6, "maximum_quote_cards": 3,
+               "required_hook_layout": "hero-image", "required_closing_layout": "closing-frame"},
+}
+
+
+def profile_inputs(directory: Path, composition: str = "editorial", quality: str = "fixture-policy") -> dict[str, Path]:
     directory.mkdir(parents=True, exist_ok=True)
     (directory / "brand.json").write_text(json.dumps(BRAND), encoding="utf-8")
+    if quality == FIXTURE_POLICY["id"]:
+        quality_path = directory / "quality.json"
+        quality_path.write_text(json.dumps(FIXTURE_POLICY), encoding="utf-8")
+    else:
+        quality_path = ROOT / "media_profiles/quality" / f"{quality}.json"
     return {
         "brand-profile": directory / "brand.json",
         "composition-profile": ROOT / "media_profiles/compositions" / f"{composition}.json",
         "format-profile": ROOT / "media_profiles/formats/linkedin-vertical.json",
-        "quality-profile": ROOT / "media_profiles/quality" / f"{quality}.json",
+        "quality-profile": quality_path,
     }
 
 
