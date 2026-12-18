@@ -96,6 +96,16 @@ class ProduceTests(unittest.TestCase):
         again = Workbench(self.root / "productions", "p1", executors)
         self.assertEqual("track.review", again.progress()["decisions_wanted"][0]["stage"])
 
+    def test_a_production_writes_its_trace_with_cost_and_tokens_of_each_attempt(self) -> None:
+        """The trace is what lets a production be analysed and compared: it is written on every start and decision, with what an attempt cost."""
+        state = self.start()
+        self.assertNotIn("trace_error", state)
+        trace = json.loads((self.root / "productions" / "p1" / "trace.json").read_text(encoding="utf-8"))
+        spans = [span for resource in trace["resourceSpans"] for scope in resource["scopeSpans"] for span in scope["spans"]]
+        attempts = [{item["key"]: next(iter(item["value"].values())) for item in span["attributes"]} for span in spans if span["name"].startswith("attempt")]
+        self.assertTrue(attempts)
+        self.assertTrue(any("aif.cost.amount" in found and "aif.tokens.input" in found for found in attempts), attempts)
+
     def test_an_existing_production_refuses_new_inputs_and_an_unknown_one_is_not_found(self) -> None:
         self.start()
         with self.assertRaises(ProduceError):

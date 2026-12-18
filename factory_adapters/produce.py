@@ -20,6 +20,7 @@ from typing import Callable, Mapping, Sequence
 from factory_core.artifacts import FileArtifactStore
 from factory_core.coordinator import Executors
 from factory_core.definitions import Snapshot, load_definitions, validate_identifier
+from factory_core.trace import build_trace
 from factory_core.executors.command import CommandSkillExecutor, commands_from_definitions
 from factory_core.gates import FileHumanGate
 from factory_core.production import Production
@@ -171,8 +172,29 @@ class Workbench:
                 entry["agent"] = {"cli": route.cli, "model": route.model or "default"}
             return entry
 
-        return {"production": self.id, "status": status, "lines": [line_entry(state) for state in states],
-                "decisions_wanted": wanted, "agents": config.to_json(), "cost": self.cost()}
+        result: dict[str, object] = {"production": self.id, "status": status, "lines": [line_entry(state) for state in states],
+                                     "decisions_wanted": wanted, "agents": config.to_json(), "cost": self.cost()}
+        problem = self._write_trace(production, artifacts, _records, states)
+        if problem:
+            result["trace_error"] = problem
+        return result
+
+    def _write_trace(self, production, artifacts, records, states) -> str | None:  # type: ignore[no-untyped-def]
+        """Write `trace.json` of the production (OTLP/JSON, one Run per Line) so that every run can be analysed and compared. A trace that cannot be written never stops a production."""
+        try:
+            journal = self._routing_journal()
+            spans_by_run = []
+            for state in states:
+                if not state.run:
+                    continue
+                extra = {(stage, number): {"aif.agent.cli": found["agent_cli"], "aif.agent.model": found["agent_model"]}
+                         for (run, stage, number), found in journal.items() if run == state.run}
+                trace = build_trace(records, artifacts, state.run, list(production.snapshots[state.line].line.stages), service_name="atom-factory", attempt_attributes=extra)
+                spans_by_run.extend(trace["resourceSpans"])  # type: ignore[arg-type]
+            (self.directory / "trace.json").write_text(json.dumps({"resourceSpans": spans_by_run}, indent=1), encoding="utf-8")
+            return None
+        except Exception as error:  # noqa: BLE001 - tracing is an observer
+            return f"{type(error).__name__}: {error}"
 
     def decide(self, approved: bool, role: str, reason: str = "", stage: str | None = None) -> dict[str, object]:
         """Record the decision of a person on what is waiting, and continue the production."""

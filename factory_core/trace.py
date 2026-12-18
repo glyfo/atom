@@ -52,7 +52,7 @@ def _status(outcome: str) -> dict[str, str]:
     return {"code": "STATUS_CODE_OK" if outcome in ("done", "accepted") else "STATUS_CODE_ERROR" if outcome in ("failed", "rejected") else "STATUS_CODE_UNSET"}
 
 
-def _attempt_span(run_id: str, stage_span: str, record: AttemptRecord, artifacts: ArtifactStore, producers: dict[str, str]) -> dict[str, object]:
+def _attempt_span(run_id: str, stage_span: str, record: AttemptRecord, artifacts: ArtifactStore, producers: dict[str, str], extra: dict[str, object] | None = None) -> dict[str, object]:
     events: list[dict[str, object]] = []
     for entry in record["executors"]:
         events.append(_event("executor.entry", record["started_at"], **{
@@ -76,13 +76,20 @@ def _attempt_span(run_id: str, stage_span: str, record: AttemptRecord, artifacts
     return {
         "traceId": trace_id(run_id), "spanId": span_id(run_id, record["stage"], number), "parentSpanId": stage_span, "name": f"attempt {number}",
         "kind": "SPAN_KIND_INTERNAL", "startTimeUnixNano": _nano(record["started_at"]), "endTimeUnixNano": _nano(ended),
-        "attributes": _attributes({"aif.attempt": number, "aif.stage.id": record["stage"], "aif.attempt.outcome": record["outcome"]}),
+        "attributes": _attributes({
+            "aif.attempt": number, "aif.stage.id": record["stage"], "aif.attempt.outcome": record["outcome"],
+            "aif.cost.amount": (record.get("cost") or {}).get("amount"), "aif.cost.currency": (record.get("cost") or {}).get("currency"),
+            "aif.tokens.input": (record.get("tokens") or {}).get("input"), "aif.tokens.output": (record.get("tokens") or {}).get("output"),
+            **(extra or {}),
+        }),
         "events": events, "links": links, "status": _status(record["outcome"]),
     }
 
 
-def build_trace(records: RecordStore, artifacts: ArtifactStore, run_id: str, stage_order: list[str], service_name: str = "factory-core") -> dict[str, object]:
-    """Return the OTLP/JSON trace of one Run. `stage_order` is the order of the Line, so that the view reads like the Line."""
+def build_trace(records: RecordStore, artifacts: ArtifactStore, run_id: str, stage_order: list[str], service_name: str = "factory-core", attempt_attributes: dict[tuple[str, int], dict[str, object]] | None = None) -> dict[str, object]:
+    """Return the OTLP/JSON trace of one Run. `stage_order` is the order of the Line, so that the view reads like the Line.
+
+    `attempt_attributes` adds what an implementation knows about an Attempt and the records do not hold (for example the agent that ran it), by (Stage, number)."""
     history = records.run_history(run_id)
     run = history[-1]
     root = span_id(run_id, "run")
@@ -107,7 +114,7 @@ def build_trace(records: RecordStore, artifacts: ArtifactStore, run_id: str, sta
             "startTimeUnixNano": _nano(first), "endTimeUnixNano": _nano(last), "status": _status(latest["status"]),
             "attributes": _attributes({"aif.stage.id": stage_id, "aif.stage.version": latest["stage_version"], "aif.stage.status": latest["status"], "aif.stage.attempts": len(attempts)}),
         })
-        spans.extend(_attempt_span(run_id, stage_span, record, artifacts, producers) for record in attempts)
+        spans.extend(_attempt_span(run_id, stage_span, record, artifacts, producers, (attempt_attributes or {}).get((stage_id, record["number"]))) for record in attempts)
     spans.insert(0, {
         "traceId": trace_id(run_id), "spanId": root, "name": f"run {run['line']}", "kind": "SPAN_KIND_INTERNAL",
         "startTimeUnixNano": _nano(run["started_at"]), "endTimeUnixNano": _nano(run.get("ended_at", run["started_at"])), "status": _status(run["status"]),
