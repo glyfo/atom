@@ -409,7 +409,6 @@ def validate_storyboard(value: dict[str, Any], source: str, duration_seconds: in
             supplied = supplied_bookends.get(scene_id, {}) if isinstance(supplied_bookends, dict) else {}
             if not isinstance(supplied, dict):
                 raise StoryboardError(f"bookend_assets.{scene_id} must be an object")
-            related = normalized_scenes[source_index]
             direction = str(supplied.get("visual_direction") or (
                 f"Distinct {role} establishing image for {required_text('title')}; use a wide environmental composition, "
                 f"clearly different framing from the story stills, and reserve uncluttered space for the title."
@@ -417,11 +416,12 @@ def validate_storyboard(value: dict[str, Any], source: str, duration_seconds: in
             prompt = supplied.get("image_prompt", "")
             if not isinstance(prompt, str):
                 raise StoryboardError(f"bookend_assets.{scene_id}.image_prompt must be text")
+            # The prompt never mentions another picture: "different from this story image: ..." made the model draw both, one over the other, in three
+            # productions in a row. The agent writes the bookend prompts (bookend_assets of the blueprint); this one is the fallback.
             prompt = prompt.strip() or (
-                f"Photorealistic documentary editorial {role} establishing photograph that carries the idea of the story without showing any words. "
-                f"Use a wide environmental portrait composition and a different camera distance and angle from this story image: "
-                f"{related['image_prompt']}. Create a distinct image for the {scene_id} bookend, with natural motivated light, "
-                "clear depth, and clean negative space for editorial typography. No text, lettering, words, signage, labels, numbers, logos, or screens anywhere in the image."
+                f"Photorealistic documentary editorial {role} establishing photograph, one continuous picture that fills the whole frame: "
+                "a wide view of the place where this story happens, natural motivated light, clear depth, and clean negative space for editorial typography. "
+                "No text, lettering, words, signage, labels, numbers, logos, or screens anywhere in the image."
             )
             bookend_assets[scene_id] = {
                 "visual_mode": "generated_image",

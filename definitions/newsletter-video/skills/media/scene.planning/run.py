@@ -49,6 +49,8 @@ def handle(request: Mapping[str, object], workspace: Path) -> dict[str, object]:
         "closing_cta": narrative.get("closing") or treatment.get("conclusion"), "scenes": scenes,
         "narration": " ".join(str(scene.get("narration", "")).strip() for scene in scenes if isinstance(scene, dict)),
     }
+    if isinstance(blueprint.get("bookend_assets"), dict):
+        raw["bookend_assets"] = blueprint["bookend_assets"]  # the director's own pictures for the hook and the closing, if it wrote them
     try:
         storyboard = validate_storyboard(raw, str(brief["source_text"]), duration, None, _style_id(profile), (profile.get("screen_text") or None))  # type: ignore[arg-type]
     except StoryboardError as error:

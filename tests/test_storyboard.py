@@ -107,6 +107,27 @@ class StoryboardImagePathTest(unittest.TestCase):
         self.assertIn("never put a layout value in \"visual_mode\"", prompt)
         self.assertIn("mark at least three scenes", prompt)
 
+    def test_the_fallback_prompt_of_a_bookend_never_mentions_another_picture(self):
+        """"different from this story image: <prompt>" made the image model draw both pictures one over the other, in three productions in a row."""
+        source, storyboard = self.make_storyboard()
+        for scene in storyboard["scenes"]:
+            scene.update({"layout": "split-editorial", "asset_required": True, "visual_mode": "generated_image", "image_prompt": "A tall stack of paper notes on a wooden desk."})
+        normalized = validate_storyboard(storyboard, source, 30, style_id="cinematic-premium-v2")
+        for key in ("hook", "cta"):
+            prompt = normalized["bookend_assets"][key]["image_prompt"]
+            self.assertNotIn("stack of paper notes", prompt)
+            self.assertNotIn("different", prompt.lower())
+            self.assertIn("one continuous picture", prompt)
+
+    def test_the_bookend_pictures_that_the_director_wrote_are_used(self):
+        source, storyboard = self.make_storyboard()
+        for scene in storyboard["scenes"]:
+            scene.update({"layout": "split-editorial", "asset_required": True, "visual_mode": "generated_image", "image_prompt": "A tall stack of paper notes on a wooden desk."})
+        storyboard["bookend_assets"] = {"hook": {"visual_direction": "wide", "image_prompt": "A wide empty workshop at dawn."}, "cta": {"visual_direction": "close", "image_prompt": "One tool on a clean bench."}}
+        normalized = validate_storyboard(storyboard, source, 30, style_id="cinematic-premium-v2")
+        self.assertEqual("A wide empty workshop at dawn.", normalized["bookend_assets"]["hook"]["image_prompt"])
+        self.assertEqual("One tool on a clean bench.", normalized["bookend_assets"]["cta"]["image_prompt"])
+
     def test_scene_visual_modes_are_explicit_and_image_prompt_is_required(self):
         source, storyboard = self.make_storyboard()
         storyboard["scenes"][0].update({"visual_mode": "generated_image", "image_prompt": "Photorealistic still, one subject, natural light, no text."})

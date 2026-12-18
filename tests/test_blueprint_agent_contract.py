@@ -17,6 +17,10 @@ class BlueprintAgentContractTest(unittest.TestCase):
         for word in ("`metric`", "`value`", "`source_quote`", "written in digits", "word for word"):
             self.assertIn(word, self.text)
 
+    def test_the_agent_is_asked_for_the_bookend_pictures_and_told_not_to_compare_them(self) -> None:
+        for word in ("bookend_assets", "ONE photograph", "never mentions another picture", "one over the other"):
+            self.assertIn(word, self.text)
+
     def test_count_in_words_is_not_a_data_graphic(self) -> None:
         self.assertIn("A count written in words", self.text)
 
