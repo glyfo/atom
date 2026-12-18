@@ -50,8 +50,14 @@ def _check(identifier: str, passed: bool, **details: Any) -> dict[str, Any]:
 
 
 def _image_fingerprint(project_dir: Path, image: Any) -> str:
-    """The SHA-256 of the image file. The path is not the image: two files with two names can be one picture."""
-    path = (project_dir / str(image or "")).resolve()
+    """The SHA-256 of the image file. The path is not the image: two files with two names can be one picture.
+
+    A timeline scene may carry the picture itself as a data URI of megabytes: that string is the content, and it is never turned into a path (resolving
+    a path of thousands of components took more than 45 minutes in a real production)."""
+    text = str(image or "")
+    if text.startswith("data:") or len(text) > 4096:
+        return hashlib.sha256(text.encode("utf-8")).hexdigest()
+    path = (project_dir / text).resolve()
     try:
         return hashlib.sha256(path.read_bytes()).hexdigest()
     except OSError:

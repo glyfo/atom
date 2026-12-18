@@ -19,6 +19,18 @@ class ImageFingerprintTest(unittest.TestCase):
             self.assertEqual(_image_fingerprint(root, "a.png"), _image_fingerprint(root, "b.png"))
             self.assertNotEqual(_image_fingerprint(root, "a.png"), _image_fingerprint(root, "c.png"))
 
+    def test_a_picture_carried_as_a_data_uri_of_megabytes_is_fingerprinted_at_once(self) -> None:
+        import base64
+        import os
+        import time
+        with TemporaryDirectory() as directory:
+            uri = "data:image/png;base64," + base64.b64encode(os.urandom(2 * 1024 * 1024)).decode()
+            started = time.monotonic()
+            first = _image_fingerprint(Path(directory), uri)
+            self.assertLess(time.monotonic() - started, 1.0)
+            self.assertEqual(first, _image_fingerprint(Path(directory), uri))
+            self.assertNotEqual(first, _image_fingerprint(Path(directory), uri[:-4] + "AAAA"))
+
     def test_a_missing_file_still_gives_a_fingerprint_of_its_name(self) -> None:
         with TemporaryDirectory() as directory:
             self.assertEqual(_image_fingerprint(Path(directory), "x.png"), _image_fingerprint(Path(directory), "x.png"))
