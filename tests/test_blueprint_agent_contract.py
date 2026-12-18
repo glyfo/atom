@@ -1,0 +1,25 @@
+"""The agent that writes the video blueprint is told every rule that the deterministic storyboard check enforces on it.
+
+A rule that only the check knows stops a production after the agent was paid and a person approved the treatment (see the failed
+production of 2026-12-17: a `data_graphic` scene without a `metric`)."""
+
+import unittest
+from pathlib import Path
+
+SKILL = Path(__file__).resolve().parents[1] / "definitions" / "newsletter-video" / "skills" / "media" / "visual.storytelling" / "SKILL.md"
+
+
+class BlueprintAgentContractTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.text = SKILL.read_text(encoding="utf-8")
+
+    def test_data_graphic_scene_is_told_to_carry_a_metric(self) -> None:
+        for word in ("`metric`", "`value`", "`source_quote`", "written in digits", "word for word"):
+            self.assertIn(word, self.text)
+
+    def test_count_in_words_is_not_a_data_graphic(self) -> None:
+        self.assertIn("A count written in words", self.text)
+
+
+if __name__ == "__main__":
+    unittest.main()
