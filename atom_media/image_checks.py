@@ -10,26 +10,28 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from PIL import Image, UnidentifiedImageError
+import tempfile
+
+from PIL import Image, ImageChops, ImageStat, UnidentifiedImageError
 
 MINIMUM_WORD_CONFIDENCE = 60
 MINIMUM_WORD_LETTERS = 3
-MAXIMUM_DRAWN_WORDS = 1  # a real photograph may carry one stray mark; two readable words are lettering
-NEAR_DUPLICATE_DISTANCE = 16  # of 64 bits: hook and scene-1 of a real run were at 15, every other pair at 20 or more
+MAXIMUM_DRAWN_WORDS = 0  # no readable word: eight pictures without words gave none in either reading, and "ICAECTA" alone was the lettering of a real defect
+NEAR_DUPLICATE_DISTANCE = 16  # of 64 bits: the hash of the structure of the picture
+NEAR_DUPLICATE_COLOUR = 32  # mean colour difference of two 12 x 12 thumbnails: the hook and scene-1 of two real runs were at 24.7 and 28.3, the next closest pair at 34.8
+WHITE_LEVEL = 235  # the model draws its words in white
+MINIMUM_CONTENT = 10  # standard deviation of the luminance: a flat picture has two alike halves and no photograph is flat
+STACKED_FRAMES = 26  # mean colour difference between the two sides of the best cut: the two stacked pictures of real runs were at 13.4 and 22.4, the other eight pictures at 31.3 or more (two positives only: a weak calibration)
 
 
 def ocr_available() -> bool:
     return shutil.which("tesseract") is not None
 
 
-def drawn_words(path: Path) -> list[str] | None:
-    """The readable words that the picture shows, or None when there is no OCR to ask (the check is then reported as not made, never as passed)."""
-    if not ocr_available():
-        return None
+def _read(path: Path) -> list[str]:
     out = subprocess.run(["tesseract", str(path), "stdout", "--psm", "11", "tsv"], capture_output=True, text=True, timeout=120, check=False).stdout
-    rows = csv.DictReader(io.StringIO(out), delimiter="\t", quoting=csv.QUOTE_NONE)
     found = []
-    for row in rows:
+    for row in csv.DictReader(io.StringIO(out), delimiter="\t", quoting=csv.QUOTE_NONE):
         text = (row.get("text") or "").strip()
         try:
             confidence = float(row.get("conf") or -1)
@@ -37,6 +39,24 @@ def drawn_words(path: Path) -> list[str] | None:
             continue
         if confidence >= MINIMUM_WORD_CONFIDENCE and sum(char.isalpha() for char in text) >= MINIMUM_WORD_LETTERS:
             found.append(text)
+    return found
+
+
+def drawn_words(path: Path) -> list[str] | None:
+    """The readable words that the picture shows, or None when there is no OCR to ask (the check is then reported as not made, never as passed).
+
+    Two readings: the picture as it is, and only its almost-white pixels on a white page. The model draws its words in white over a busy photograph,
+    and the first reading alone did not see "ICAECTA" over grass; the second read it at 92 and found nothing in eight pictures without words."""
+    if not ocr_available():
+        return None
+    found = _read(path)
+    with Image.open(path) as image:
+        red, green, blue = image.convert("RGB").split()
+        lightest = ImageChops.darker(ImageChops.darker(red, green), blue)
+        page = lightest.point(lambda level: 0 if level > WHITE_LEVEL else 255)
+    with tempfile.TemporaryDirectory() as scratch:
+        page.save(Path(scratch) / "white.png")
+        found += [word for word in _read(Path(scratch) / "white.png") if word not in found]
     return found
 
 
@@ -51,10 +71,19 @@ def difference_hash(path: Path, size: int = 8) -> int:
         return bits
 
 
-def readable_hash(path: Path) -> int | None:
-    """The hash of a picture, or None when the file does not decode."""
+def thumbnail(path: Path, size: int = 12) -> list[int]:
+    with Image.open(path) as image:
+        return list(image.convert("RGB").resize((size, size), Image.BILINEAR).tobytes())
+
+
+def colour_distance(first: list[int], second: list[int]) -> float:
+    return sum(abs(a - b) for a, b in zip(first, second)) / len(first)
+
+
+def fingerprint(path: Path) -> tuple[int, list[int]] | None:
+    """What is kept of a picture to compare it with the others: the hash of its structure and a thumbnail of its colours. None when the file does not decode."""
     try:
-        return difference_hash(path)
+        return difference_hash(path), thumbnail(path)
     except (OSError, UnidentifiedImageError):
         return None
 
@@ -63,18 +92,39 @@ def distance(first: int, second: int) -> int:
     return bin(first ^ second).count("1")
 
 
-def defects(path: Path, others: dict[str, int]) -> tuple[list[dict[str, object]], dict[str, object]]:
-    """The defects of one picture and what was measured. `others` maps the scene of every picture already kept to its hash."""
+def stacked_frames(path: Path) -> float:
+    """How alike are the two sides of the best horizontal cut (between 25% and 75% of the height). The model sometimes answers with two photographs one over the other, and then both sides show the same scene."""
+    with Image.open(path) as image:
+        picture = image.convert("RGB")
+        if ImageStat.Stat(picture.convert("L")).stddev[0] < MINIMUM_CONTENT:
+            return 255.0
+        width, height = picture.size
+        best = 255.0
+        for cut in range(int(height * 0.25), int(height * 0.75), max(1, int(height * 0.02))):
+            above = list(picture.crop((0, 0, width, cut)).resize((12, 12), Image.BILINEAR).tobytes())
+            below = list(picture.crop((0, cut, width, height)).resize((12, 12), Image.BILINEAR).tobytes())
+            best = min(best, sum(abs(a - b) for a, b in zip(above, below)) / len(above))
+        return best
+
+
+def defects(path: Path, others: dict[str, tuple[int, list[int]]]) -> tuple[list[dict[str, object]], dict[str, object]]:
+    """The defects of one picture and what was measured. `others` maps the scene of every picture already kept to its fingerprint."""
     found: list[dict[str, object]] = []
-    own = readable_hash(path)
+    own = fingerprint(path)
     if own is None:
         return [{"defect": "unreadable-image"}], {"ocr": "not-made", "drawn_words": [], "nearest_picture": None}
     words = drawn_words(path)
-    measured: dict[str, object] = {"ocr": "unavailable" if words is None else "made", "drawn_words": words or []}
+    stacked = stacked_frames(path)
+    measured: dict[str, object] = {"ocr": "unavailable" if words is None else "made", "drawn_words": words or [], "stacked_frames_distance": round(stacked, 1)}
+    if stacked <= STACKED_FRAMES:
+        found.append({"defect": "stacked-frames", "distance": round(stacked, 1)})
     if words is not None and len(words) > MAXIMUM_DRAWN_WORDS:
         found.append({"defect": "text-in-image", "words": words[:8]})
-    nearest = min(((distance(own, hashed), scene) for scene, hashed in others.items()), default=None)
-    measured["nearest_picture"] = {"scene": nearest[1], "distance": nearest[0]} if nearest else None
+    nearest = min(((distance(own[0], other[0]), scene) for scene, other in others.items()), default=None)
+    closest = min(((colour_distance(own[1], other[1]), scene) for scene, other in others.items()), default=None)
+    measured["nearest_picture"] = {"scene": nearest[1], "distance": nearest[0], "colour_distance": round(closest[0], 1) if closest else None} if nearest else None
     if nearest is not None and nearest[0] <= NEAR_DUPLICATE_DISTANCE:
         found.append({"defect": "near-duplicate", "of": nearest[1], "distance": nearest[0]})
+    elif closest is not None and closest[0] <= NEAR_DUPLICATE_COLOUR:
+        found.append({"defect": "near-duplicate", "of": closest[1], "colour_distance": round(closest[0], 1)})
     return found, measured

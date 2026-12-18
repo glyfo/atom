@@ -101,8 +101,8 @@ class AssetTests(unittest.TestCase):
     def noise(self, path: Path, width: int, height: int, seed: int) -> None:
         """A picture that is not flat grey and that no OCR reads: a falling gradient (all 64 bits of its hash are set), a little different for each seed."""
         top = 200 + seed % 55
-        row = bytes(max(0, top - round(top * column / (width - 1))) for column in range(width))
-        Image.frombytes("L", (width, height), row * height).convert("RGB").save(path)
+        rows = b"".join(bytes(max(0, top - round(top * (column + 2 * line) / (width + 2 * height))) for column in range(width)) for line in range(height))
+        Image.frombytes("L", (width, height), rows).convert("RGB").save(path)
 
     def test_a_picture_that_almost_repeats_another_is_made_again_with_a_new_seed(self) -> None:
         seeds: list[object] = []
@@ -143,10 +143,11 @@ class AssetTests(unittest.TestCase):
         from PIL import ImageDraw, ImageFont
 
         def generator(prompt: str, path: Path, width: int, height: int, steps: int, seed: int | None = None) -> dict:
-            image = Image.new("RGB", (width, height), (240, 240, 240))
+            self.noise(path, width, height, seed or 0)  # a background with relief, as a photograph has
             if seed is None:
-                ImageDraw.Draw(image).text((60, 200), "REMEMBER THE FACTORY", fill=(0, 0, 0), font=ImageFont.load_default(size=110))
-            image.save(path)
+                image = Image.open(path).convert("RGB")
+                ImageDraw.Draw(image).text((60, 200), "REMEMBER THE FACTORY", fill=(255, 255, 255), font=ImageFont.load_default(size=110))
+                image.save(path)
             return {"profile": "fake-model", "seed": seed}
 
         result, work = self.produce(self.with_image(), generator)

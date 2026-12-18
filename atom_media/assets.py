@@ -244,7 +244,7 @@ def build_scene_assets(project_dir: Path, *, generate_missing: bool, scene_ids: 
         target.parent.mkdir(parents=True, exist_ok=True)
         others = {str(item.get("scene_id")): hashed for item in plan["assets"]
                   if item.get("scene_id") != scene_id and item.get("path") and (project / item["path"]).is_file()
-                  and (hashed := image_checks.readable_hash(project / item["path"])) is not None}
+                  and (hashed := image_checks.fingerprint(project / item["path"])) is not None}
         tries: list[dict[str, Any]] = []
         seed: int | None = None
         while True:

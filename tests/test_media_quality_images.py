@@ -35,15 +35,47 @@ class DefectsTest(unittest.TestCase):
             self.assertEqual(["unreadable-image"], [item["defect"] for item in found])
 
     def test_a_flat_picture_that_repeats_another_is_a_near_duplicate(self) -> None:
-        from atom_media.image_checks import defects, difference_hash
+        from atom_media.image_checks import defects, fingerprint
         with TemporaryDirectory() as directory:
             root = Path(directory)
             Image.new("RGB", (64, 64), (90, 90, 90)).save(root / "a.png")
             Image.new("RGB", (64, 64), (91, 90, 90)).save(root / "b.png")
-            found, measured = defects(root / "b.png", {"scene-1": difference_hash(root / "a.png")})
+            found, measured = defects(root / "b.png", {"scene-1": fingerprint(root / "a.png")})
             self.assertEqual(["near-duplicate"], [item["defect"] for item in found])
             self.assertEqual("scene-1", found[0]["of"])
-            self.assertEqual({"scene": "scene-1", "distance": 0}, measured["nearest_picture"])
+            self.assertEqual({"scene": "scene-1", "distance": 0, "colour_distance": 0.3}, measured["nearest_picture"])
+
+
+PICTURES = Path(__file__).resolve().parent / "fixtures" / "pictures"
+
+
+@unittest.skipUnless(__import__("atom_media.image_checks", fromlist=["x"]).ocr_available(), "tesseract is not installed")
+class RealDefectsTest(unittest.TestCase):
+    """Pictures of the image model that the review rejected, and that the first version of the checks let pass. They are the cases that the checks must keep seeing."""
+
+    def test_words_drawn_over_a_photograph_are_seen(self) -> None:
+        from atom_media.image_checks import defects
+        for name in ("words-and-two-panels", "words-over-conveyor"):  # "ICAECTA" in white over grass, and five invented words over a conveyor
+            found, _ = defects(PICTURES / f"{name}.jpg", {})
+            self.assertIn("text-in-image", [item["defect"] for item in found], name)
+
+    def test_two_photographs_one_over_the_other_are_seen(self) -> None:
+        from atom_media.image_checks import defects
+        for name in ("words-and-two-panels", "two-panels-hands"):
+            found, _ = defects(PICTURES / f"{name}.jpg", {})
+            self.assertIn("stacked-frames", [item["defect"] for item in found], name)
+
+    def test_pictures_without_words_are_not_flagged(self) -> None:
+        from atom_media.image_checks import defects
+        for name in ("clean-workbench", "paper-stack-scene", "paper-stack-hook"):
+            self.assertEqual([], defects(PICTURES / f"{name}.jpg", {})[0], name)
+
+    def test_the_hook_that_is_the_same_paper_stack_as_the_scene_is_a_near_duplicate_and_a_different_scene_is_not(self) -> None:
+        from atom_media.image_checks import defects, fingerprint
+        scene = {"scene-1": fingerprint(PICTURES / "paper-stack-scene.jpg")}
+        found, _ = defects(PICTURES / "paper-stack-hook.jpg", scene)
+        self.assertEqual(["near-duplicate"], [item["defect"] for item in found])
+        self.assertEqual([], defects(PICTURES / "clean-workbench.jpg", scene)[0])
 
 
 if __name__ == "__main__":
