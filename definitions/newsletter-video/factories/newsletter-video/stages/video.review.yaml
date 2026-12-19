@@ -4,7 +4,7 @@ name: Review video
 objective: Review the final video against the quality policy.
 
 input_artifacts:
-  - video
+  - captioned-video
   - approved-timeline
   - resolved-media-profile
 

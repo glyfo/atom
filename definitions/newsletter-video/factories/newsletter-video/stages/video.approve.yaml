@@ -4,7 +4,7 @@ name: Approve video
 objective: Record a person's decision on the final video.
 
 input_artifacts:
-  - video
+  - captioned-video
 
 output_artifacts:
   - approved-video

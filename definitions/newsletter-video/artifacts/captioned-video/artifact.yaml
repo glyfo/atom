@@ -1,0 +1,7 @@
+id: captioned-video
+version: 1.0.0
+name: Captioned video
+description: The video of a video production with the words of the narration burned into the picture.
+format: video/mp4
+contract:
+  kind: video/mp4

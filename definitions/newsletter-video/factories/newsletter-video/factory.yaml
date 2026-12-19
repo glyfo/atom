@@ -29,6 +29,7 @@ outputs:
   - thumbnail
   - validation-report
   - review-report
+  - captioned-video
   - approved-video
 lines:
   - newsletter-intake

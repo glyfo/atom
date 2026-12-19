@@ -4,7 +4,7 @@ name: Generate thumbnail
 objective: Take a still of the video for its thumbnail.
 
 input_artifacts:
-  - video
+  - captioned-video
   - resolved-media-profile
 
 output_artifacts:
