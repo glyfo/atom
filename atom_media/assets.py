@@ -261,13 +261,25 @@ def build_scene_assets(project_dir: Path, *, generate_missing: bool, scene_ids: 
                     target.unlink(missing_ok=True)
                     raise
             found, measured = image_checks.defects(target, others)
+            repeat_cost, repeat_tokens = 0.0, {"input": 0, "output": 0}
+            if image_review.available():
+                # The cheap measures only propose a repeat. A dark hall and a dark conveyor are close for them and different for a person, so the model decides.
+                for candidate in [item for item in found if item["defect"] == "near-duplicate"]:
+                    other = next((project / item["path"] for item in plan["assets"] if item.get("scene_id") == candidate["of"] and item.get("path")), None)
+                    verdict = image_review.repeated(target, other) if other is not None else {"unavailable": "the other picture is not there"}
+                    repeat_cost += float(verdict.get("cost_usd") or 0.0)
+                    repeat_tokens = {name: repeat_tokens[name] + int((verdict.get("tokens") or {}).get(name, 0)) for name in repeat_tokens}
+                    measured.setdefault("repeat_review", []).append({"of": candidate["of"], **{key: verdict[key] for key in ("repeated", "why", "unavailable") if key in verdict}})  # type: ignore[union-attr]
+                    if verdict.get("repeated") is False:
+                        found = [item for item in found if item is not candidate]
             judgment: dict[str, Any] | None = None
             if not found:  # the review costs money: it looks only at a picture that the cheap checks passed
                 judgment = image_review.review(target)
                 measured["vision"] = "unavailable" if "unavailable" in judgment else "made"
                 found = image_review.defects_of(judgment)
             tries.append({"attempt": len(tries) + 1, "seed": seed if seed is not None else generated.get("resolved_seed", generated.get("seed")), "elapsed_ms": elapsed, "sha256": _digest(target),
-                          "defects": found, "measured": measured, "vision_cost_usd": (judgment or {}).get("cost_usd", 0.0), "vision_tokens": (judgment or {}).get("tokens"),
+                          "defects": found, "measured": measured, "vision_cost_usd": round((judgment or {}).get("cost_usd", 0.0) + repeat_cost, 6),
+                          "vision_tokens": {name: int(((judgment or {}).get("tokens") or {}).get(name, 0)) + repeat_tokens[name] for name in repeat_tokens},
                           "vision_notes": (judgment or {}).get("notes", []), "vision_unavailable": (judgment or {}).get("unavailable")})
             trace_events.append({"name": "image.attempt", "attributes": {"scene": scene_id, "attempt": len(tries), "seed": tries[-1]["seed"], "elapsed_ms": elapsed,
                                                                          "sha256": tries[-1]["sha256"], "defects": ", ".join(str(item["defect"]) for item in found) or "none",

@@ -165,6 +165,43 @@ class AssetTests(unittest.TestCase):
         self.assertEqual({"amount": 0.14, "currency": "USD"}, result["cost"])
         self.assertEqual({"input": 2000, "output": 200}, result["tokens"])
 
+    def _near_duplicate_pair(self, repeated_answer: bool | None) -> tuple[dict, list[int]]:
+        from unittest import mock
+        calls: list[int] = []
+
+        def generator(prompt: str, path: Path, width: int, height: int, steps: int, seed: int | None = None) -> dict:
+            calls.append(1)
+            Image.new("RGB", (width, height), (90, 90, 80 + len(calls))).save(path)  # every picture is the same flat grey to the cheap measures
+            return {"profile": "fake-model"}
+
+        clean = {"single_photograph": True, "words_in_image": False, "flat_opaque_block": False, "notes": [], "cost_usd": 0.07, "tokens": {"input": 10, "output": 1}}
+        answer = {"unavailable": "off"} if repeated_answer is None else {"repeated": repeated_answer, "why": "test", "cost_usd": 0.065, "tokens": {"input": 20, "output": 2}}
+        with mock.patch("atom_media.image_review.available", return_value=repeated_answer is not None), mock.patch("atom_media.image_review.review", return_value=clean), \
+                mock.patch("atom_media.image_review.repeated", return_value=answer):
+            result, work = self.produce(self.two_images(), generator)
+        return json.loads((work / result["outputs"]["asset-set"] / "asset-plan.json").read_text())["assets"], calls
+
+    def test_two_pictures_that_look_alike_to_the_measures_but_differ_to_the_model_are_both_kept(self) -> None:
+        """A dark hall and a dark conveyor of a real production were refused as a repeat three times: the cheap measures only propose, the model decides."""
+        assets, calls = self._near_duplicate_pair(False)
+        by_scene = {item["scene_id"]: item for item in assets}
+        self.assertEqual(2, len(calls))
+        self.assertEqual(1, len(by_scene["scene-2"]["attempts"]))
+        self.assertEqual([], by_scene["scene-2"]["defects"])
+        self.assertEqual("scene-1", by_scene["scene-2"]["attempts"][0]["measured"]["repeat_review"][0]["of"])
+        self.assertAlmostEqual(0.07 + 0.065, by_scene["scene-2"]["cost_usd"], places=6)
+
+    def test_two_pictures_that_the_model_calls_a_repeat_are_made_again(self) -> None:
+        assets, calls = self._near_duplicate_pair(True)
+        second = {item["scene_id"]: item for item in assets}["scene-2"]
+        self.assertEqual(3, len(second["attempts"]))  # the three attempts of a scene
+        self.assertEqual(["near-duplicate"], [item["defect"] for item in second["defects"]])
+
+    def test_without_the_review_the_cheap_measure_decides_alone(self) -> None:
+        assets, calls = self._near_duplicate_pair(None)
+        second = {item["scene_id"]: item for item in assets}["scene-2"]
+        self.assertEqual(["near-duplicate"], [item["defect"] for item in second["attempts"][0]["defects"]])
+
     def test_a_scene_that_keeps_repeating_after_every_attempt_fails_the_criterion_and_says_why(self) -> None:
         calls: list[int] = []
 

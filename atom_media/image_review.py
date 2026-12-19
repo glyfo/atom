@@ -51,6 +51,32 @@ def review(path: Path) -> dict[str, Any]:
         return {"unavailable": f"{type(error).__name__}: {error}"}
 
 
+REPEAT_PROMPT = """Read the two image files at the paths I give you. They are two frames of the same short video. Answer ONLY with a JSON object:
+{"repeated": true|false, "why": "..."}
+repeated is true when a viewer would feel that the same picture is shown twice: the same subject in a similar composition (for example two stacks of paper on a desk, or the same hall from a slightly different angle).
+It is false when the subjects differ, even if both are dark, low-key or built around one object in the middle of the frame."""
+
+
+def repeated(first: Path, second: Path) -> dict[str, Any]:
+    """Whether two pictures of one video repeat each other. The cheap measures only propose the pair: a dark hall and a dark conveyor are close for them and different for a person."""
+    if not available():
+        return {"unavailable": "the review is off or the claude CLI is not available"}
+    command = ["claude", "-p", REPEAT_PROMPT + f"\n\nFirst: {first.resolve()}\nSecond: {second.resolve()}", "--allowedTools", "Read", "--output-format", "json"]
+    if os.environ.get("ATOM_IMAGE_REVIEW_MODEL"):
+        command += ["--model", os.environ["ATOM_IMAGE_REVIEW_MODEL"]]
+    started = time.monotonic()
+    try:
+        process = subprocess.run(command, capture_output=True, text=True, timeout=TIMEOUT_SECONDS, cwd=first.parent, check=False)
+        document = json.loads(process.stdout)
+        verdict = json.loads(re.search(r"\{.*\}", str(document["result"]), re.DOTALL).group(0))  # type: ignore[union-attr]
+        usage = document.get("usage") or {}
+        return {"repeated": bool(verdict["repeated"]), "why": str(verdict.get("why", ""))[:300], "cost_usd": float(document.get("total_cost_usd") or 0.0),
+                "tokens": {"input": int(usage.get("input_tokens", 0)) + int(usage.get("cache_creation_input_tokens", 0)) + int(usage.get("cache_read_input_tokens", 0)), "output": int(usage.get("output_tokens", 0))},
+                "seconds": round(time.monotonic() - started, 1)}
+    except (subprocess.TimeoutExpired, OSError, ValueError, KeyError, AttributeError, TypeError) as error:
+        return {"unavailable": f"{type(error).__name__}: {error}"}
+
+
 def defects_of(judgment: dict[str, Any]) -> list[dict[str, object]]:
     found: list[dict[str, object]] = []
     notes = judgment.get("notes", [])
