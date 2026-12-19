@@ -54,6 +54,17 @@ class BriefVerificationTests(unittest.TestCase):
         self.assertEqual(["M1"], [item["id"] for item in brief["metrics"]])
         self.assertEqual(3, len(brief["extraction"]["discarded_incomplete_metrics"]))
 
+    def test_a_process_whose_steps_quote_the_newsletter_is_kept_and_the_others_are_dropped_and_reported(self) -> None:
+        source = "Stage | Done by\nRead the request | AI\nCheck stock | Code\nSend | Code\n" + SOURCE
+        good = {"name": "Quote", "steps": ["Read the request", "Check stock", "Send"]}
+        processes = [good, {"name": "Made up", "steps": ["Read the request", "Invent a price"]}, {"name": "One", "steps": ["Send"]}, {"name": "", "steps": ["Send", "Check stock"]}]
+        _result, work = self.verify({**DRAFT, "processes": processes}, source)
+        brief = json.loads((work / "content-brief.json").read_text())
+        self.assertEqual([good], brief["processes"])
+        self.assertEqual(3, len(brief["extraction"]["discarded_processes"]))
+        _result, work = self.verify(DRAFT)
+        self.assertEqual([], json.loads((work / "content-brief.json").read_text())["processes"])
+
     def test_a_draft_without_a_topic_or_claims_or_a_source_is_refused(self) -> None:
         for draft in ({**DRAFT, "topic": " "}, {**DRAFT, "claims": []}, {"topic": "x"}):
             with self.subTest(draft), self.assertRaises(AtomSkillError):

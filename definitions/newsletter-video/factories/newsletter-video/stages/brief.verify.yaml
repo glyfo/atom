@@ -18,4 +18,4 @@ skills:
   - brief.verification
 
 acceptance:
-  brief-is-grounded: Every claim and number quotes the newsletter exactly.
+  brief-is-grounded: Every claim, number and process step quotes the newsletter exactly.

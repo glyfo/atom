@@ -30,6 +30,15 @@ class BlueprintAgentContractTest(unittest.TestCase):
         for word in ("The arc of the video", "**must** be the `process-flow` scene", "same arc", "never reuse its words"):
             self.assertIn(word, self.text)
 
+    def test_the_director_writes_a_draft_and_knows_the_preflight_that_will_check_it(self) -> None:
+        for word in ("`video-blueprint-draft`", "checked by a program right after you write", "`processes`", "10 to 15 words each", "standalone `image_prompt`"):
+            self.assertIn(word, self.text)
+
+    def test_each_picture_stands_for_the_idea_of_its_scene(self) -> None:
+        for word in ("Each picture must stand for the idea of ITS scene", "what should a viewer understand or feel at this sentence?", "an open blank notebook with an erased page",
+                     "a line of identical stations with one lit", "a signed document under a lamp", "Never choose an object that has no relation to the sentence"):
+            self.assertIn(word, self.text)
+
     def test_count_in_words_is_not_a_data_graphic(self) -> None:
         self.assertIn("A count written in words", self.text)
 

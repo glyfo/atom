@@ -1,0 +1,141 @@
+"""The preflight of the blueprint: the director's mistakes are found before a person approves the treatment."""
+
+from __future__ import annotations
+
+import copy
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+
+from atom_skill import AtomSkillError
+from factory_core.artifacts import contract_problems
+from factory_core.definitions import load_definitions
+
+from tests.media_support import DEFINITIONS, request, resolved_profile, sample_brief, sample_treatment
+from tests.skills import skill
+
+SOURCE = (
+    "A bakery in Lima threw away a fifth of its flour. The weekly report said 20% of the weekly flour order ends up in the bin. "
+    "The owner changed the routine. The bakery counts at closing, orders at night and bakes the next morning from what is left. "
+    "Stage | Done by\nCount at closing | Baker\nOrder at night | Owner\nBake from what is left | Team\n"
+    "Now the owner can plan each morning from the real stock instead of from a guess."
+)
+Q = ["A bakery in Lima threw away a fifth of its flour.", "The weekly report said 20% of the weekly flour order ends up in the bin.",
+     "The bakery counts at closing, orders at night and bakes the next morning from what is left.", "Now the owner can plan each morning from the real stock instead of from a guess."]
+STEPS = ["Count at closing", "Order at night", "Bake from what is left"]
+PICTURE = "A wide photograph of an empty bakery counter at dawn, one tray of bread in sharp focus, soft window light, clean negative space above."
+
+
+def scene(number: int, quote: str, **extra: object) -> dict:
+    base = {"id": f"scene-{number}", "narration": "The owner saw that the flour was bought three days too early every single week.", "on_screen_text": "Flour bought too early",
+            "visual_mode": "generated_image", "visual_direction": "a flour sack", "image_prompt": PICTURE.replace("bakery counter", f"flour sack {number}"), "diagram_steps": [], "source_quotes": [quote],
+            "layout": "split-editorial", "asset_required": True}
+    return {**base, **extra}
+
+
+def blueprint() -> dict:
+    scenes = [
+        scene(1, Q[0]),
+        scene(2, Q[1], visual_mode="data_graphic", layout="evidence-card", image_prompt="", asset_required=False, metric={"value": "20%", "label": "of the flour is wasted", "source_quote": Q[1]}),
+        scene(3, Q[2], visual_mode="diagram", layout="process-flow", image_prompt="", asset_required=False, diagram_steps=STEPS),
+        scene(4, Q[3], layout="evidence-card", visual_mode="generated_image"),
+    ]
+    return {"title": "A bakery stops wasting flour", "narrative": {"language": "en", "opening": "A fifth of the flour was wasted", "beats": [s["narration"] for s in scenes], "closing": "Plan from the real stock"}, "scenes": scenes,
+            "bookend_assets": {"hook": {"visual_direction": "wide", "image_prompt": "A wide photograph of a quiet bakery street at dawn, the shop front lit and sharp, clean negative space in the sky."},
+                               "cta": {"visual_direction": "close", "image_prompt": "A single loaf resting on a clean wooden board by a window, close framing, warm morning light, negative space on the left."}}}
+
+
+def brief() -> dict:
+    base = sample_brief()
+    return {**base, "source_text": SOURCE, "metrics": [{"id": "M1", "value": "20%", "label": "of the flour is wasted", "evidence_excerpt": Q[1]}], "processes": [{"name": "The new routine", "steps": STEPS}]}
+
+
+class BlueprintVerificationTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self._directory = TemporaryDirectory()
+        self.addCleanup(self._directory.cleanup)
+        self.root = Path(self._directory.name)
+        self.profile = resolved_profile(self.root)
+        self.work = self.root / "work"
+        self.work.mkdir()
+        self.skill = skill("blueprint.verification")
+
+    def problems(self, draft: dict, content: dict | None = None) -> list[str]:
+        return self.skill.blueprint_problems(draft, content or brief(), json.loads(self.profile.read_text()), sample_treatment())
+
+    def run_stage(self, draft: dict) -> dict:
+        files = {"content-brief": brief(), "video-blueprint-draft": draft, "directorial-treatment": sample_treatment()}
+        inputs = {"resolved-media-profile": self.profile}
+        for name, value in files.items():
+            inputs[name] = self.root / f"{name}.json"
+            inputs[name].write_text(json.dumps(value), encoding="utf-8")
+        return self.skill.handle(request(self.work, inputs), self.work)
+
+    def test_a_blueprint_that_follows_the_arc_passes_and_becomes_the_video_blueprint(self) -> None:
+        self.assertEqual([], self.problems(blueprint()))
+        result = self.run_stage(blueprint())
+        self.assertTrue(result["verdicts"]["blueprint-holds"]["passed"])
+        snapshot = load_definitions(DEFINITIONS, "newsletter-video", "editorial-development")
+        self.assertEqual([], contract_problems(snapshot.artifacts["video-blueprint"], self.work / "video-blueprint.json"))
+        self.assertEqual(blueprint(), json.loads((self.work / "video-blueprint.json").read_text()))
+
+    def test_a_process_of_the_brief_that_no_scene_draws_is_refused_with_its_steps(self) -> None:
+        draft = blueprint()
+        draft["scenes"][2] = scene(3, Q[2])
+        found = self.problems(draft)
+        self.assertEqual(1, len(found), found)
+        self.assertIn("process-flow", found[0])
+        self.assertIn("Count at closing | Order at night | Bake from what is left", found[0])
+        with self.assertRaises(AtomSkillError) as caught:
+            self.run_stage(draft)
+        self.assertIn("Write it again", str(caught.exception))
+
+    def test_diagram_steps_that_are_not_steps_of_a_process_are_refused(self) -> None:
+        draft = blueprint()
+        draft["scenes"][2]["diagram_steps"] = ["Count at closing", "Order at night", "Sell the bread"]
+        self.assertTrue(any("scene-3" in item and "diagram_steps" in item for item in self.problems(draft)))
+        draft["scenes"][2]["diagram_steps"] = ["Order at night", "Bake from what is left"]  # a verbatim subset of one process is fine
+        self.assertEqual([], self.problems(draft))
+
+    def test_a_brief_without_a_process_does_not_ask_for_one(self) -> None:
+        draft = blueprint()
+        draft["scenes"][2] = scene(3, Q[2])
+        self.assertEqual([], self.problems(draft, {**brief(), "processes": []}))
+
+    def test_the_figures_of_the_brief_need_a_data_graphic_with_one_of_them(self) -> None:
+        draft = blueprint()
+        draft["scenes"][1] = scene(2, Q[1], layout="evidence-card")
+        found = self.problems(draft)
+        self.assertEqual(1, len(found), found)
+        self.assertIn("data_graphic", found[0])
+        self.assertIn("20%", found[0])
+
+    def test_the_number_and_length_of_the_scenes_are_checked(self) -> None:
+        draft = blueprint()
+        draft["scenes"][0]["narration"] = "Too short to say anything."
+        draft["scenes"][3]["narration"] = " ".join(["word"] * 20)
+        found = self.problems(draft)
+        self.assertTrue(any("scene-1" in item and "5 words" in item for item in found), found)
+        self.assertTrue(any("scene-4" in item and "20 words" in item and "split" in item for item in found), found)
+        draft["scenes"] = draft["scenes"][:3]
+        self.assertTrue(any("3 scenes" in item for item in self.problems(draft)))
+
+    def test_evidence_and_bookends_are_checked(self) -> None:
+        draft = blueprint()
+        draft["scenes"][0]["source_quotes"] = ["The bakery lost half of its flour."]
+        del draft["bookend_assets"]["cta"]
+        draft["bookend_assets"]["hook"]["image_prompt"] = "A wide street at dawn, different from the picture of scene-1, with a long shop front in sharp focus."
+        found = "\n".join(self.problems(draft))
+        for word in ("scene-1", "bookend_assets.cta", "bookend_assets.hook", "stand alone"):
+            self.assertIn(word, found)
+
+    def test_the_storyboard_check_runs_on_the_draft_and_its_error_is_surfaced(self) -> None:
+        draft = blueprint()
+        draft["scenes"][0]["on_screen_text"] = "A headline that is far too long for the portrait frame of the video"
+        found = "\n".join(self.problems(draft))
+        self.assertIn("storyboard check refuses", found)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,7 +1,7 @@
 id: content-brief
 version: 1.0.0
 name: Content brief
-description: The topic, claims, numbers and entities of a newsletter, each one quoting the newsletter exactly, with the text of the newsletter.
+description: The topic, claims, numbers, entities and processes of a newsletter, each one quoting the newsletter exactly, with the text of the newsletter.
 format: json
 contract:
   required_fields:

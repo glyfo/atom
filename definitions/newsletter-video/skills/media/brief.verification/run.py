@@ -40,6 +40,23 @@ def _metric_problem(item: object, source: str) -> str:
     return ""
 
 
+def _process_problem(item: object, source: str) -> str:
+    """Why a process cannot be kept, or an empty string. A process whose steps do not all quote the newsletter is dropped and reported, not fatal."""
+    if not isinstance(item, dict):
+        return "process is not an object"
+    if not isinstance(item.get("name"), str) or not item["name"].strip():
+        return "process name is empty"
+    steps = item.get("steps")
+    if not isinstance(steps, list) or not 2 <= len(steps) <= 5:
+        return "a process has 2 to 5 steps"
+    for step in steps:
+        if not isinstance(step, str) or not step.strip():
+            return "a step is empty"
+        if step.strip() not in source:
+            return f"step '{step.strip()[:60]}' does not exactly match the newsletter"
+    return ""
+
+
 def handle(request: Mapping[str, object], workspace: Path) -> dict[str, object]:
     newsletter = input_path(request, "newsletter")
     source = newsletter.read_text(encoding="utf-8")
@@ -62,6 +79,14 @@ def handle(request: Mapping[str, object], workspace: Path) -> dict[str, object]:
             dropped.append({"index": str(index), "reason": problem})
         else:
             kept.append(item)  # type: ignore[arg-type]
+    processes: list[dict[str, object]] = []
+    dropped_processes: list[dict[str, str]] = []
+    for index, item in enumerate(draft.get("processes") or [], 1):  # a draft without processes is a draft of a newsletter that names none
+        problem = _process_problem(item, source)
+        if problem:
+            dropped_processes.append({"index": str(index), "reason": problem})
+        else:
+            processes.append({"name": str(item["name"]).strip(), "steps": [str(step).strip() for step in item["steps"]]})  # type: ignore[index,union-attr]
     identifiers = [str(item.get("id")) for group in (claims, kept) for item in group if isinstance(item, dict)]  # type: ignore[union-attr]
     if any(name in {"", "None"} for name in identifiers) or len(identifiers) != len(set(identifiers)):
         raise AtomSkillError("claim and metric ids must be present and unique")
@@ -71,11 +96,11 @@ def handle(request: Mapping[str, object], workspace: Path) -> dict[str, object]:
     digest = hashlib.sha256(source.encode("utf-8")).hexdigest()
     brief = {
         "schema": "atom.content-brief/v1", "topic": topic, "key_points": [str(item["text"]).strip() for item in claims],  # type: ignore[index,union-attr]
-        "claims": claims, "metrics": kept, "entities": entities, "source_sha256": digest, "sources": [{"path": newsletter.name, "sha256": digest}],
-        "source_text": source, "extraction": {"discarded_incomplete_metrics": dropped},
+        "claims": claims, "metrics": kept, "entities": entities, "processes": processes, "source_sha256": digest, "sources": [{"path": newsletter.name, "sha256": digest}],
+        "source_text": source, "extraction": {"discarded_incomplete_metrics": dropped, "discarded_processes": dropped_processes},
     }
     (workspace / "content-brief.json").write_text(json.dumps(brief, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    return {"outputs": {"content-brief": "content-brief.json"}, "verdicts": {"brief-is-grounded": verdict(True, f"{len(claims)} claims and {len(kept)} metrics quote the newsletter, {len(dropped)} metrics dropped")}}  # type: ignore[arg-type]
+    return {"outputs": {"content-brief": "content-brief.json"}, "verdicts": {"brief-is-grounded": verdict(True, f"{len(claims)} claims and {len(kept)} metrics quote the newsletter, {len(dropped)} metrics dropped, {len(processes)} processes kept and {len(dropped_processes)} dropped")}}  # type: ignore[arg-type]
 
 
 if __name__ == "__main__":

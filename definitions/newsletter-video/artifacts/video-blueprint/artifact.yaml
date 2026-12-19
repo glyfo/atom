@@ -1,7 +1,7 @@
 id: video-blueprint
 version: 1.0.0
 name: Video blueprint
-description: The title, the narrative and the scenes of a video, each scene with the excerpts of the newsletter that support it.
+description: The checked blueprint: the title, the narrative and the scenes of a video, each scene with the excerpts of the newsletter that support it.
 format: json
 contract:
   required_fields:

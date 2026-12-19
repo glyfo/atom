@@ -1,0 +1,23 @@
+id: blueprint.verify
+version: 1.0.0
+name: Verify blueprint
+objective: Check the draft of the blueprint against the content brief and the storyboard rules, before a person approves the treatment.
+
+input_artifacts:
+  - content-brief
+  - resolved-media-profile
+  - video-blueprint-draft
+  - directorial-treatment
+
+output_artifacts:
+  - video-blueprint
+
+execution:
+  mode: deterministic
+  executor: logic
+
+skills:
+  - blueprint.verification
+
+acceptance:
+  blueprint-holds: The scenes follow the arc, draw the process and the figures of the brief, quote the newsletter and pass the storyboard check.
