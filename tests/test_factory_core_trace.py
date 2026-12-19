@@ -179,3 +179,26 @@ class SkillEventsTests(unittest.TestCase):
             self.assertEqual([], _skill_events(Store(folder), object(), "2026-12-18T10:00:00Z", seen))  # a later Stage that inherits the folder does not repeat them
             (folder / "trace-events.json").write_text("not json", encoding="utf-8")
             self.assertEqual([], _skill_events(Store(folder), object(), "2026-12-18T10:00:00Z"))
+
+
+class KeepSkillEventsTests(unittest.TestCase):
+    def test_the_events_of_an_attempt_outlive_its_workspace(self) -> None:
+        """The workspace of an accepted attempt is removed; what the Skill measured must stay with the records of the Run."""
+        import json
+        import shutil
+        from tempfile import TemporaryDirectory
+        from types import SimpleNamespace
+        from factory_core.coordinator import Coordinator
+
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            workspace = root / "work" / "run-1" / "video.render" / "001"
+            workspace.mkdir(parents=True)
+            (workspace / "trace-events.json").write_text(json.dumps([{"name": "render.provider", "attributes": {"provider": "remote.gpu"}}]), encoding="utf-8")
+            fake = SimpleNamespace(workspace_root=root / "work", records=SimpleNamespace(root=root / "records"))
+            Coordinator._keep_skill_events(fake, "run-1", "video.render", 1)  # type: ignore[arg-type]
+            shutil.rmtree(workspace)
+            kept = root / "records" / "run-1" / "events" / "video.render" / "001.json"
+            self.assertEqual("remote.gpu", json.loads(kept.read_text(encoding="utf-8"))[0]["attributes"]["provider"])
+            Coordinator._keep_skill_events(fake, "run-1", "audio.mix", 1)  # type: ignore[arg-type]  # no file, nothing kept, no error
+            self.assertFalse((root / "records" / "run-1" / "events" / "audio.mix").exists())

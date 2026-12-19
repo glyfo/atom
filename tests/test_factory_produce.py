@@ -142,9 +142,25 @@ class ProduceTests(unittest.TestCase):
         root = lambda resource: {item["key"]: next(iter(item["value"].values())) for item in resource["scopeSpans"][0]["spans"][0]["attributes"]}
         self.assertEqual(new, root(runs[old])["aif.run.superseded_by"])
         self.assertEqual(old, root(runs[new])["aif.run.revises"])
+        # the cost of the Run that was replaced is still part of the cost of the production
+        before = {item["run"] for item in self.bench.cost()["stages"]}
+        self.assertIn(body["previous_run"], before)
         # a Line that has not failed, and a Run that is done, are never revised
         with self.assertRaises(ProduceError):
             self.bench.revise()
+
+    def test_the_events_that_a_skill_left_with_the_records_are_events_of_its_attempt_in_the_trace(self) -> None:
+        self.start()
+        attempt = next((self.root / "productions" / "p1" / "records").glob("p1--*/records/attempt/*/000001.json"))
+        run, stage = attempt.parts[-5], attempt.parts[-2]
+        events = self.root / "productions" / "p1" / "records" / run / "events" / stage / "001.json"
+        events.parent.mkdir(parents=True)
+        events.write_text(json.dumps([{"name": "render.provider", "attributes": {"provider": "remote.gpu", "video_bytes": 123}}]), encoding="utf-8")
+        self.bench.progress()
+        trace = json.loads((self.root / "productions" / "p1" / "trace.json").read_text(encoding="utf-8"))
+        found = [{item["key"]: next(iter(item["value"].values())) for item in event["attributes"]}
+                 for resource in trace["resourceSpans"] for scope in resource["scopeSpans"] for span in scope["spans"] for event in span.get("events", []) if event["name"] == "render.provider"]
+        self.assertEqual([{"skill.provider": "remote.gpu", "skill.video_bytes": "123"}], found)
 
     def test_an_existing_production_refuses_new_inputs_and_an_unknown_one_is_not_found(self) -> None:
         self.start()

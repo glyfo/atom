@@ -264,7 +264,7 @@ class Workbench:
         found: dict[tuple[str, int], list[dict[str, object]]] = {}
         for stage_id in stages:
             for record in records.attempts(run, stage_id):
-                path = self.directory / "workspaces" / run / stage_id / f"{record['number']:03d}" / "trace-events.json"
+                path = self.directory / "records" / run / "events" / stage_id / f"{record['number']:03d}.json"
                 try:
                     events = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else []
                 except (OSError, ValueError):
@@ -307,12 +307,14 @@ class Workbench:
         stages: list[dict[str, object]] = []
         total, tokens, unknown = 0.0, {"input": 0, "output": 0}, 0
         currencies: set[str] = set()
-        for state in production.advance_free(self.id):
+        # Everything that was spent counts, also in a Run that a revision replaced: a revision makes the work again, it does not make the first cost disappear.
+        replaced = [LineStateOf(str(item["previous_run"]), str(item["line"])) for item in production.revisions(self.id)]
+        for state in [*production.advance_free(self.id), *replaced]:
             if state.run is None:
                 continue
             for stage_id in production.snapshots[state.line].line.stages:
                 for attempt in records.attempts(state.run, stage_id):
-                    item: dict[str, object] = {"line": state.line, "stage": stage_id, "attempt": attempt["number"], "outcome": attempt["outcome"], "seconds": _seconds(attempt)}
+                    item: dict[str, object] = {"line": state.line, "run": state.run, "stage": stage_id, "attempt": attempt["number"], "outcome": attempt["outcome"], "seconds": _seconds(attempt)}
                     item.update(routing.get((state.run, stage_id, attempt["number"]), {}))
                     cost = attempt.get("cost")
                     if cost is not None:
