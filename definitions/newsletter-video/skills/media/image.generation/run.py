@@ -25,6 +25,9 @@ def handle(request: Mapping[str, object], workspace: Path, generate: Generator |
     storyboard, plan = read_json(input_path(request, "approved-storyboard")), read_json(input_path(request, "scene-plan"))
     profile = read_json(input_path(request, "resolved-media-profile"))
     project = Scratch(workspace)
+    mirror = workspace / "trace-events.json"  # what the Skill measures is where the host looks for it, even if the Skill is stopped before it ends
+    if not mirror.exists():
+        mirror.symlink_to(project.path("trace-events.json"))
     project.write_json("storyboard.json", storyboard)
     project.write_json("scene-plan.json", plan)
     put_profile(project, profile)

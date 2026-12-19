@@ -257,6 +257,29 @@ class ProduceTests(unittest.TestCase):
             Workbench(self.root / "productions", "p3", executors).produce("no-such-set", "short-video", self.inputs, {})
 
 
+class SkillTimeoutTests(unittest.TestCase):
+    def test_a_set_gives_a_slow_skill_more_time_and_the_others_keep_the_default(self) -> None:
+        from factory_adapters.produce import _TimedLogic, skill_timeouts
+        declared = skill_timeouts(DEFINITION_SETS["newsletter-video"])
+        self.assertGreater(declared["image.generation"], 1800)
+        self.assertEqual({}, skill_timeouts(DEFINITION_SETS["short-video"]))
+
+        class Inner:
+            timeout_seconds = 1800
+
+            def execute(self, request: object) -> int:
+                return self.timeout_seconds
+
+        class Request:
+            def __init__(self, skill_id: str) -> None:
+                self.skill_id = skill_id
+
+        timed = _TimedLogic(Inner(), {"slow": 7200})  # type: ignore[arg-type]
+        self.assertEqual(7200, timed.execute(Request("slow")))
+        self.assertEqual(1800, timed.execute(Request("quick")))
+        self.assertEqual(1800, timed.inner.timeout_seconds)
+
+
 class KeepAwakeTests(unittest.TestCase):
     def test_the_machine_is_kept_awake_while_a_production_advances_and_released_after(self) -> None:
         from unittest import mock

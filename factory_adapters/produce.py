@@ -17,7 +17,7 @@ import sys
 import time
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Callable, Mapping, Sequence
+from typing import Any, Callable, Mapping, Sequence
 
 from factory_core.artifacts import FileArtifactStore
 from factory_core.coordinator import Executors
@@ -79,6 +79,36 @@ def skill_environment(definitions: Path) -> dict[str, str]:
     return {name: os.environ.get(name, str(value)) for name, value in declared.items() if value is not None or name in os.environ}
 
 
+def skill_timeouts(definitions: Path) -> dict[str, int]:
+    """The seconds that a Skill may run when its set says it needs more than the default (`timeouts.json`, Skill id to seconds): a Skill that does many slow things in one attempt
+    must not be killed by the limit of a quick one."""
+    try:
+        declared = json.loads((definitions / "timeouts.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return {str(skill): int(seconds) for skill, seconds in declared.items() if isinstance(seconds, int) and seconds > 0}
+
+
+class _TimedLogic:
+    """Runs each Skill with its own time limit, through the executor of Core."""
+
+    def __init__(self, inner: CommandSkillExecutor, limits: Mapping[str, int]) -> None:
+        self.inner, self.limits = inner, dict(limits)
+
+    def execute(self, request: Any, *arguments: Any, **keywords: Any) -> Any:
+        limit = self.limits.get(request.skill_id)
+        if limit is None:
+            return self.inner.execute(request, *arguments, **keywords)
+        previous, self.inner.timeout_seconds = self.inner.timeout_seconds, limit
+        try:
+            return self.inner.execute(request, *arguments, **keywords)
+        finally:
+            self.inner.timeout_seconds = previous
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self.inner, name)
+
+
 def self_repair_allowance(definitions: Path) -> dict[str, int]:
     """How many times each Line of a set of definitions is made again by itself when a rule fails it (`self-repair.json`; the set decides, the adapter knows no Line)."""
     try:
@@ -88,9 +118,11 @@ def self_repair_allowance(definitions: Path) -> dict[str, int]:
     return {str(line): int(times) for line, times in declared.items() if isinstance(times, int) and times > 0}
 
 
-def real_executors(snapshot: Snapshot, artifacts: FileArtifactStore, gate: FileHumanGate, agents: agent_routing.AgentsConfig | None = None, journal: Callable[..., None] | None = None, transcript: Callable[..., None] | None = None, records_root: Path | None = None, environment: Mapping[str, str] | None = None, notes_for: Callable[..., str] | None = None) -> Executors:
+def real_executors(snapshot: Snapshot, artifacts: FileArtifactStore, gate: FileHumanGate, agents: agent_routing.AgentsConfig | None = None, journal: Callable[..., None] | None = None, transcript: Callable[..., None] | None = None, records_root: Path | None = None, environment: Mapping[str, str] | None = None, notes_for: Callable[..., str] | None = None, timeouts: Mapping[str, int] | None = None) -> Executors:
     # A Skill is a program of its own folder. It finds the code of the set of definitions through the one path that is set here.
     logic = CommandSkillExecutor(commands_from_definitions(snapshot), artifacts, timeout_seconds=1800, environment={"PYTHONPATH": str(REPOSITORY), **login_identity(), **(environment or {})})
+    if timeouts:
+        logic = _TimedLogic(logic, timeouts)  # type: ignore[assignment]
     agent = agent_routing.build_executor(agents or agent_routing.AgentsConfig(), artifacts, environment=login_identity(), on_execute=journal, on_transcript=transcript, notes_for=notes_for)
     return Executors(logic=EventKeepingExecutor(logic, records_root) if records_root is not None else logic, agent=agent, human=gate)
 
@@ -204,7 +236,7 @@ class Workbench:
 
     def _executors(self, snapshot: Snapshot, artifacts: FileArtifactStore, gate: FileHumanGate, config: agent_routing.AgentsConfig) -> Executors:
         accepted = inspect.signature(self.executors_for).parameters
-        extra = {name: value for name, value in (("agents", config), ("journal", self._record_routing), ("transcript", self._record_transcript), ("records_root", self.directory / "records"), ("environment", self._skill_environment), ("notes_for", self._revision_notes)) if name in accepted}
+        extra = {name: value for name, value in (("agents", config), ("journal", self._record_routing), ("transcript", self._record_transcript), ("records_root", self.directory / "records"), ("environment", self._skill_environment), ("timeouts", self._skill_timeouts), ("notes_for", self._revision_notes)) if name in accepted}
         return self.executors_for(snapshot, artifacts, gate, **extra)
 
     def _production(self, definitions: Path, factory: str, recipe: str, config: agent_routing.AgentsConfig | None = None) -> tuple[Production, AtomHumanGate, FileArtifactStore, RecordStore]:
@@ -217,6 +249,7 @@ class Workbench:
             raise ProduceError(str(error)) from error
         records, artifacts, gate = RecordStore(self.directory / "records"), FileArtifactStore(self.directory / "store"), AtomHumanGate(self.directory / "gates")
         self._skill_environment = skill_environment(definitions)
+        self._skill_timeouts = skill_timeouts(definitions)
         if self.self_repair is None:
             self.self_repair = self_repair_allowance(definitions)
         production = RevisingProduction(load_recipe(folder / "recipes" / f"{recipe}.yaml"), snapshots, records, artifacts, lambda snapshot: self._executors(snapshot, artifacts, gate, config), Clock(), self.directory / "workspaces", keep_workspaces=False)

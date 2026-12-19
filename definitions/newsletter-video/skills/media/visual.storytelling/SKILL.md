@@ -21,6 +21,8 @@ Example of the form (about another subject; never reuse its words):
  "source_quotes": ["The bakery counts at closing, orders at night and bakes the next morning from what is left."], "layout": "process-flow", "asset_required": false}
 ```
 
+**Voice budget (count it while you write, before the program does).** The voice says one word in 0.36 s, and a figure costs far more: every number ("2027", "40%") takes about 1.6 s and a percent adds 0.5 s. A scene may last 6.5 s at most. So: a scene without figures has at most 15 words; a scene with one figure has at most 11 words; a scene with two figures has at most 6 words, so say a figure once in the whole video and put the second number in the headline or the card, not in the narration. Add it up for each scene (words × 0.36 + figures × 1.6 + 0.5 per percent) and shorten before you answer.
+
 `scenes` has 4 to 6 scenes. Each scene's `narration` is 10 to 15 words, about five to six seconds of speech: a scene that lasts longer than the quality policy allows (7 seconds in the premium policy) is refused, and a picture that stays nine seconds on the screen stops being looked at. When an idea needs more words, make it two scenes. Each scene is an object:
 
 ```json
