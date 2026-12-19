@@ -19,7 +19,7 @@ PROMPT = """Read the image file at the path I give you and judge it as a frame o
 {"single_photograph": true|false, "words_in_image": true|false, "flat_opaque_block": true|false, "defects": ["..."]}
 single_photograph is false when the frame is two or more photographs one over the other (or a collage, poster or split panel).
 words_in_image is true when any letters or words are drawn in the picture. flat_opaque_block is true when a large rectangle of one flat colour (black, white or grey) covers part of the frame as if it were pasted on.
-A soft shadow, a dark wall or a plain background that belongs to the photograph is NOT a flat opaque block. Marks that belong to an object (a scale on a tool, a grain) are not words."""
+A soft shadow, a dark wall, an empty sky or haze (even a very smooth gradient) or a plain background that belongs to the photograph is NOT a flat opaque block: it has no hard straight edge. Marks that belong to an object (a scale on a tool, a grain) are not words."""
 TIMEOUT_SECONDS = 180
 
 

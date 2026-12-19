@@ -96,6 +96,14 @@ class RealDefectsTest(unittest.TestCase):
             found, _ = defects(PICTURES / f"{name}.jpg", {})
             self.assertIn("stacked-frames", [item["defect"] for item in found], name)
 
+    def test_the_noise_of_a_texture_is_not_a_word(self) -> None:
+        """OCR read "ome", "Gag" and "lll" in pictures with no words, in three real productions: a word has four letters and at least three different ones."""
+        from unittest import mock
+        from atom_media import image_checks
+        rows = "level\tconf\ttext\n5\t88\tome\n5\t75\tGag\n5\t92\tlll\n5\t95\tBUTE\n5\t92\tICAECTA\n5\t40\tfaint\n"
+        with mock.patch.object(image_checks.subprocess, "run", return_value=mock.Mock(stdout=rows)):
+            self.assertEqual(["BUTE", "ICAECTA"], image_checks._read(PICTURES / "clean-workbench.jpg"))
+
     def test_pictures_without_words_are_not_flagged(self) -> None:
         from atom_media.image_checks import defects
         for name in ("clean-workbench", "paper-stack-scene", "paper-stack-hook"):

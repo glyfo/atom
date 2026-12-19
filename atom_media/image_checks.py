@@ -15,7 +15,8 @@ import tempfile
 from PIL import Image, ImageChops, ImageStat, UnidentifiedImageError
 
 MINIMUM_WORD_CONFIDENCE = 60
-MINIMUM_WORD_LETTERS = 3
+MINIMUM_WORD_LETTERS = 4  # the invented words of real pictures had 4 to 7 letters (BUTE, DAITM, JEHILX, ICAECTA); the noise of a texture read as "ome", "Gag" and "lll"
+MINIMUM_DISTINCT_LETTERS = 3  # "lll" is not a word
 MAXIMUM_DRAWN_WORDS = 0  # no readable word: eight pictures without words gave none in either reading, and "ICAECTA" alone was the lettering of a real defect
 NEAR_DUPLICATE_DISTANCE = 16  # of 64 bits: the hash of the structure of the picture
 NEAR_DUPLICATE_COLOUR = 32  # mean colour difference of two 12 x 12 thumbnails: the hook and scene-1 of two real runs were at 24.7 and 28.3, the next closest pair at 34.8
@@ -37,7 +38,8 @@ def _read(path: Path) -> list[str]:
             confidence = float(row.get("conf") or -1)
         except ValueError:
             continue
-        if confidence >= MINIMUM_WORD_CONFIDENCE and sum(char.isalpha() for char in text) >= MINIMUM_WORD_LETTERS:
+        letters = [char.lower() for char in text if char.isalpha()]
+        if confidence >= MINIMUM_WORD_CONFIDENCE and len(letters) >= MINIMUM_WORD_LETTERS and len(set(letters)) >= MINIMUM_DISTINCT_LETTERS:
             found.append(text)
     return found
 
