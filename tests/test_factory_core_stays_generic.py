@@ -36,3 +36,15 @@ class CoreStaysGenericTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DefinitionsAreVersionedTest(unittest.TestCase):
+    def test_a_file_of_a_set_of_definitions_is_never_ignored_by_git(self) -> None:
+        """A pattern of .gitignore meant for the output folder hid environment.json of the media definitions, and it did not reach the install."""
+        import shutil
+        import subprocess
+        if not shutil.which("git") or not (ROOT / ".git").exists():
+            self.skipTest("not a git checkout")
+        for path in sorted((ROOT / "definitions").rglob("*.json")) + sorted((ROOT / "definitions").rglob("*.yaml")):
+            ignored = subprocess.run(["git", "check-ignore", "-q", str(path.relative_to(ROOT))], cwd=ROOT).returncode == 0
+            self.assertFalse(ignored, f"{path.relative_to(ROOT)} is ignored by git")
