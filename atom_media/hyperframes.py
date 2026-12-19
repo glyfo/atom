@@ -116,6 +116,16 @@ def _theme(project: dict[str, Any]) -> dict[str, str]:
     return result
 
 
+def _display_qualifiers_removed(value: Any) -> str:
+    """Text for the screen: parenthetical qualifiers such as "(about)" stay in the stored data and are not drawn."""
+    return re.sub(r"\s{2,}", " ", re.sub(r"\s*\([^)]*\)", "", str(value or ""))).strip()
+
+
+def _repeats_figure(headline: str, value: str) -> bool:
+    match = re.search(r"\d[\d.,]*", value)
+    return bool(match and match.group(0).rstrip(".,") in headline)
+
+
 def build_hyperframes_project(bundle_dir: Path, *, quality_scope: str | None = None) -> Path:
     """Create a self-contained, root-relative HyperFrames project in the bundle."""
     bundle = bundle_dir.expanduser().resolve()
@@ -267,8 +277,13 @@ def build_hyperframes_project(bundle_dir: Path, *, quality_scope: str | None = N
         eyebrow = html.escape(str(scene.get("section_label") or ""))
         metric = scene.get("metric") if isinstance(scene.get("metric"), dict) else {}
         metric_html = ""
+        headline_class = "headline"
         if metric:
-            metric_html = f"<div class=\"metric\"><strong>{html.escape(str(metric.get('value') or ''))}</strong><span>{html.escape(str(metric.get('label') or ''))}</span></div>"
+            metric_value = _display_qualifiers_removed(metric.get("value"))
+            metric_label = _display_qualifiers_removed(metric.get("label"))
+            metric_html = f"<div class=\"metric\"><strong>{html.escape(metric_value)}</strong><span>{html.escape(metric_label)}</span></div>"
+            if metric_label and _repeats_figure(str(scene.get("headline") or ""), metric_value):
+                headline_class = "headline is-repeat"  # the card already says it: the headline stays in the markup for accessibility but is not drawn twice
         steps = scene.get("diagram_steps") if isinstance(scene.get("diagram_steps"), list) else []
         diagram_html = ""
         if steps:
@@ -285,12 +300,12 @@ def build_hyperframes_project(bundle_dir: Path, *, quality_scope: str | None = N
         elif graphic_id == "process-line-3d":
             steps_count = len(scene.get("diagram_steps") or [])
             graphic_html = f'<div class="three-panel" data-atom-graphic="process-line-3d" data-steps="{steps_count}" data-start="{start:.4f}" data-duration="{seconds:.4f}"><canvas aria-label="Three-dimensional process line with {steps_count} stations"></canvas></div>'
-        classes = "scene " + layout
+        classes = "scene " + layout + ("" if metric else " no-metric")
         image_style = " has-image" if image else ""
         scene_html.append(
             f'<section id="scene-{index}" class="{classes}{image_style} {block_classes}" data-track-index="{index}">'
             f'<div class="image-layer">{background}</div><div class="shade"></div>'
-            f'{graphic_html}<div class="content"><p class="eyebrow">{eyebrow}</p><h1 class="headline">{headline}</h1>'
+            f'{graphic_html}<div class="content"><p class="eyebrow">{eyebrow}</p><h1 class="{headline_class}">{headline}</h1>'
             f'{body_html}{metric_html}{diagram_html}{quote_html}</div>'
             f'<div class="progress"><i></i></div></section>'
         )
@@ -374,22 +389,27 @@ def build_hyperframes_project(bundle_dir: Path, *, quality_scope: str | None = N
 .image-layer,.shade{{position:absolute;inset:0}}.scene-image{{width:100%;height:100%;object-fit:cover;transform-origin:center}}
 .shade{{background:linear-gradient(180deg,rgba(7,22,17,.12) 0%,rgba(7,22,17,.24) 32%,rgba(7,22,17,.88) 100%)}}
 .content{{position:absolute;inset:0;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;padding:var(--safe-top) var(--safe-right) calc(var(--safe-bottom) + 100px) var(--safe-left);gap:36px}}
-.hero-image .content,.closing-frame .content{{justify-content:flex-end}}.split-editorial .content{{right:38%;padding-right:30px;background:linear-gradient(90deg,var(--background) 70%,transparent)}}
+.hero-image .content,.closing-frame .content{{justify-content:flex-end}}.hero-image .content,.closing-frame .content{{padding-bottom:calc(var(--safe-bottom) + 40px)}}.evidence-card.no-metric .content{{justify-content:flex-end;padding-bottom:calc(var(--safe-bottom) + 40px)}}
 .metric-highlight .content,.process-flow .content{{justify-content:center}}.eyebrow{{font-family:var(--font-label);font-size:var(--type-label);line-height:var(--source-line-height);font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--accent);margin:0 0 18px;min-height:0}}
-.headline{{font-family:var(--font-headline);font-size:var(--type-title);line-height:var(--headline-line-height);letter-spacing:-.045em;font-weight:var(--headline-weight);max-width:min(900px,var(--headline-width));margin:0;text-wrap:balance;overflow-wrap:anywhere}}
+.headline{{font-family:var(--font-headline);font-size:var(--type-title);line-height:var(--headline-line-height);letter-spacing:-.045em;font-weight:var(--headline-weight);max-width:min(904px,var(--headline-width));margin:0;text-wrap:balance;overflow-wrap:anywhere}}.headline.is-repeat{{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}}
 .hero-image .headline,.closing-frame .headline{{font-size:var(--type-hook)}}
 .body{{font-size:var(--type-body);line-height:var(--body-line-height);font-weight:var(--body-weight);color:var(--muted);max-width:850px;margin:0}}
-.metric{{display:flex;flex-direction:column;gap:36px;width:100%;padding:120px 72px;border:1px solid color-mix(in srgb,var(--accent),transparent 36%);border-radius:36px;background:color-mix(in srgb,var(--panel),transparent 6%)}}
-.metric strong{{font-family:var(--font-metric);font-size:max(var(--type-metric),300px);line-height:1;font-variant-numeric:tabular-nums;color:var(--accent)}}.metric span{{font-size:max(var(--type-support),54px);line-height:1.2;font-weight:650}}
-.steps{{list-style:none;padding:0;margin:0;width:100%;display:grid;gap:22px}}.steps li{{display:flex;align-items:center;gap:24px;padding:28px 30px;border:1px solid color-mix(in srgb,var(--accent),transparent 50%);border-radius:24px;background:linear-gradient(135deg,color-mix(in srgb,var(--panel),transparent 2%),color-mix(in srgb,var(--background),transparent 4%));font-size:var(--type-label);line-height:1.18;font-weight:650;box-shadow:0 16px 48px rgba(0,0,0,.18)}}.steps b{{flex:0 0 auto;color:var(--accent);font-size:var(--type-label);font-variant-numeric:tabular-nums}}
-.process-flow.block-root-zone-cutaway-3d .headline,.process-flow.block-root-zone-cutaway-3d .eyebrow,.process-flow.block-root-zone-cutaway-3d .steps,.process-flow.block-process-line-3d .headline,.process-flow.block-process-line-3d .eyebrow,.process-flow.block-process-line-3d .steps{{width:47%;max-width:480px}}
-.process-flow.block-root-zone-cutaway-3d .headline,.process-flow.block-process-line-3d .headline{{font-size:var(--type-title);line-height:1.04;max-width:460px}}
+.metric{{display:flex;flex-direction:column;gap:36px;width:100%;padding:80px 64px;border:1px solid color-mix(in srgb,var(--accent),transparent 36%);border-radius:36px;background:color-mix(in srgb,var(--panel),transparent 6%)}}
+.metric strong{{font-family:var(--font-metric);font-size:max(var(--type-metric),300px);line-height:1;font-variant-numeric:tabular-nums;color:var(--accent)}}.metric span{{font-size:max(var(--type-support),56px);line-height:1.2;font-weight:650}}
+.steps{{list-style:none;padding:0;margin:0;width:100%;display:grid;gap:20px}}.steps li{{display:flex;align-items:center;gap:22px;padding:24px 28px;border:1px solid color-mix(in srgb,var(--accent),transparent 50%);border-radius:24px;background:linear-gradient(135deg,color-mix(in srgb,var(--panel),transparent 2%),color-mix(in srgb,var(--background),transparent 4%));font-size:max(var(--type-label),46px);line-height:1.16;font-weight:650;box-shadow:0 16px 48px rgba(0,0,0,.18)}}.steps b{{flex:0 0 auto;color:var(--accent);font-size:max(var(--type-label),38px);font-variant-numeric:tabular-nums}}
+.process-flow.block-root-zone-cutaway-3d .content,.process-flow.block-process-line-3d .content{{justify-content:flex-start;padding-top:calc(var(--safe-top) + 24px)}}
+.process-flow.block-root-zone-cutaway-3d .steps,.process-flow.block-process-line-3d .steps{{width:460px;margin-top:20px;position:absolute;left:var(--safe-left);top:640px;height:1060px;grid-auto-rows:minmax(0,1fr);gap:16px}}.process-flow.block-root-zone-cutaway-3d .steps li,.process-flow.block-process-line-3d .steps li{{padding:20px 24px;gap:18px}}
 .process-flow.block-root-zone-cutaway-3d .body,.process-flow.block-process-line-3d .body{{display:none}}
-.three-panel{{position:absolute;z-index:2;right:42px;top:440px;width:510px;height:1000px;overflow:hidden;border:1px solid color-mix(in srgb,var(--accent),transparent 65%);border-radius:36px;background:radial-gradient(ellipse at 42% 38%,rgba(72,117,78,.2),transparent 64%),linear-gradient(150deg,rgba(20,49,37,.18),rgba(6,22,17,.75));mask-image:linear-gradient(180deg,transparent 0%,black 8%,black 90%,transparent 100%)}}
-.three-panel canvas{{width:100%;height:100%;display:block}}.three-label{{position:absolute;left:32px;bottom:76px;color:var(--accent);font-size:23px;font-weight:750;letter-spacing:.16em;text-transform:uppercase}}
+.three-panel{{position:absolute;z-index:2;right:36px;top:640px;width:500px;height:1060px;overflow:hidden;border:1px solid color-mix(in srgb,var(--accent),transparent 65%);border-radius:36px;background:radial-gradient(ellipse at 42% 38%,rgba(72,117,78,.2),transparent 64%),linear-gradient(150deg,rgba(20,49,37,.18),rgba(6,22,17,.75));mask-image:linear-gradient(180deg,transparent 0%,black 6%,black 94%,transparent 100%)}}
+.three-panel canvas{{width:100%;height:100%;display:block}}.three-label{{position:absolute;left:32px;bottom:76px;color:var(--accent);font-size:30px;font-weight:750;letter-spacing:.16em;text-transform:uppercase}}
 blockquote{{border-left:10px solid var(--accent);padding:12px 0 12px 42px;margin:28px 0 0;font-size:42px;line-height:1.25;font-weight:600;max-width:880px}}
 .progress{{position:absolute;left:88px;right:88px;bottom:78px;height:5px;background:rgba(255,255,255,.22);transform-origin:left}}.progress i{{display:block;width:100%;height:100%;background:var(--accent);transform:scaleX(0);transform-origin:left}}
 .has-image:not(.hero-image):not(.closing-frame) .shade{{background:linear-gradient(90deg,rgba(7,22,17,.94),rgba(7,22,17,.72) 48%,rgba(7,22,17,.28))}}
+.scene.evidence-card.no-metric.has-image .shade{{background:linear-gradient(180deg,rgba(7,22,17,.10) 0%,rgba(7,22,17,.20) 40%,rgba(7,22,17,.90) 100%)}}
+/* split-editorial: the photograph keeps the upper 56% of the frame untouched; the text sits on a solid panel below it. */
+.split-editorial .image-layer{{bottom:auto;height:1076px;overflow:hidden}}.scene.split-editorial.has-image .shade{{bottom:auto;height:1076px;background:linear-gradient(180deg,rgba(7,22,17,.06),rgba(7,22,17,0) 55%)}}
+.split-editorial .content{{top:1076px;justify-content:center;padding-top:40px;padding-bottom:calc(var(--safe-bottom) - 40px);background:var(--background);border-top:6px solid var(--accent)}}
+.split-editorial .body{{font-size:var(--type-body)}}
 """
     three_script = "".join(f'<script type="module" src="assets/{name}"></script>' for name in ("three-root-zone.js" if "root-zone-cutaway-3d" in graphics_used else "", "three-process-line.js" if "process-line-3d" in graphics_used else "") if name)
     (root / "index.html").write_text(

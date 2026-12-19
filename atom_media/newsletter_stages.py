@@ -264,6 +264,9 @@ def build_scene_plan(project: Path, *, target_duration_seconds: int) -> dict[str
         else:
             headline_width = min(safe_width, int(canvas_width * 0.88))
         title_size = style["type_scale"].get("hook", 104) if scene_id in {"hook", "cta"} else style["type_scale"].get("title", 76)
+        size_role = type_roles.get("closing_action" if scene_id in {"hook", "cta"} else "headline", {}) if isinstance(type_roles, dict) else {}
+        if isinstance(size_role, dict) and isinstance(size_role.get("min_size"), int) and isinstance(size_role.get("max_size"), int):  # the renderer clamps the size to the role range: estimate with what is drawn
+            title_size = max(size_role["min_size"], min(size_role["max_size"], int(title_size)))
         estimated_chars_per_line = max(8, int(headline_width / (int(title_size) * 0.54)))
         estimated_headline_lines = max(1, (len(headline) + estimated_chars_per_line - 1) // estimated_chars_per_line)
         if estimated_headline_lines > max_lines:
