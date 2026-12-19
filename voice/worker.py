@@ -40,8 +40,10 @@ def transcribe(models: Path, source: Path, language: str | None) -> dict[str, ob
 
     model_path = models / "transcription"
     model = WhisperModel(str(model_path), device="cpu", compute_type="int8", cpu_threads=4)
-    segments, info = model.transcribe(str(source), language=language, vad_filter=True, beam_size=5)
-    values = [{"start": float(segment.start), "end": float(segment.end), "text": segment.text.strip()} for segment in segments if segment.text.strip()]
+    segments, info = model.transcribe(str(source), language=language, vad_filter=True, beam_size=5, word_timestamps=True)
+    values = [{"start": float(segment.start), "end": float(segment.end), "text": segment.text.strip(),
+               "words": [{"word": word.word.strip(), "start": float(word.start), "end": float(word.end)} for word in (segment.words or []) if word.word.strip()]}
+              for segment in segments if segment.text.strip()]
     if not values:
         raise ValueError("No speech was detected in the audio")
     return {"status": "succeeded", "skill": "audio-transcribe", "language": info.language, "language_probability": float(info.language_probability), "segments": values}

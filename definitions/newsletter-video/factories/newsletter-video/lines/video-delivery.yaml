@@ -5,6 +5,7 @@ description: Check the master video, have it approved and package it with its su
 
 input_artifacts:
   - video
+  - narrative
   - approved-timeline
   - motion-report
   - audio-report

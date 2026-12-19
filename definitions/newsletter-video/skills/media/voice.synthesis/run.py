@@ -6,7 +6,9 @@ from pathlib import Path
 from typing import Mapping
 
 from atom_media.errors import MediaError
-from atom_media.speech import speak
+import json
+from atom_media.pronunciation import heal
+from atom_media.speech import narration_text, speak, transcribe
 from atom_media.tools import duration_of
 from atom_media.tools import json_object
 from atom_skill import AtomSkillError
@@ -25,7 +27,7 @@ def handle(request: Mapping[str, object], workspace: Path) -> dict[str, object]:
     voice = json_object(input_path(request, "resolved-media-profile")).get("voice")
     pace = int(voice.get("pace_wpm", 145)) if isinstance(voice, dict) else 145
     document = json_object(narrative)
-    text = " ".join(str(part) for part in (document.get("opening", ""), *document.get("beats", []), document.get("closing", "")) if str(part).strip())  # type: ignore[union-attr]
+    text = narration_text(document)  # type: ignore[arg-type]
     words, rate = len(text.split()), pace
     for attempt in range(2):
         try:
@@ -37,6 +39,20 @@ def handle(request: Mapping[str, object], workspace: Path) -> dict[str, object]:
             rate = max(80, min(300, round(rate * pace / spoken)))
         else:
             break
+    # The voice is heard again: an acronym that it garbled is written another way for the voice, and kept only if the recognizer hears it better.
+    heard = workspace / "heard.srt"
+
+    def say(spoken: str) -> None:
+        speak(spoken, workspace / "voice.wav", language=language, rate=rate)
+
+    def listen() -> list[dict]:  # type: ignore[type-arg]
+        return transcribe(workspace / "voice.wav", heard)["segments"]  # type: ignore[return-value]
+
+    try:
+        _, pronunciation = heal(text, say, listen)
+    except MediaError as error:
+        pronunciation = {"checked": False, "reason": str(error)}
+    (workspace / "trace-events.json").write_text(json.dumps([{"name": "narration.pronunciation", "attributes": {key: (", ".join(value) if isinstance(value, list) else value) for key, value in pronunciation.items() if value is not None}}]), encoding="utf-8")
     seconds, target = duration_of(workspace / "voice.wav"), target_seconds(request)
     return {"outputs": {"voice-audio": "voice.wav"}, "verdicts": {"narration-matches-narrative": verdict(0 < seconds <= target + limits(request)["plan_tolerance_seconds"], f"{seconds:.1f} s for a target of {target:.0f} s")}}
 

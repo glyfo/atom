@@ -30,6 +30,11 @@ MAXIMUM_IMAGE_ATTEMPTS = 3  # pictures made for one scene before its defects are
 PREMIUM_STYLE_ID = "cinematic-premium-v2"
 PREMIUM_MINIMUM_WIDTH = 1024
 PREMIUM_MINIMUM_HEIGHT = 1536
+# The node draws premium pictures larger and with more sampling than the minimum: at 1280 x 1920 and 16 steps the engraving of a tool and the grain of steel read, and at
+# 1024 x 1536 and 8 steps they do not (compared on one seed; the picture takes about 90 s instead of 30). The video is 1080 x 1920, so the picture is scaled down, never up.
+PREMIUM_WIDTH = 1280
+PREMIUM_HEIGHT = 1920
+PREMIUM_STEPS = 16
 
 
 def _digest(path: Path) -> str:
@@ -171,7 +176,7 @@ def build_scene_assets(project_dir: Path, *, generate_missing: bool, scene_ids: 
                         story[target_key] = value
     premium = style_id == PREMIUM_STYLE_ID or _uses_premium_quality_profile(project)
     if premium:
-        width, height = PREMIUM_MINIMUM_WIDTH, PREMIUM_MINIMUM_HEIGHT
+        width, height, steps = PREMIUM_WIDTH, PREMIUM_HEIGHT, max(steps, PREMIUM_STEPS)
     selected = set(scene_ids or [])
     asset_scenes = _asset_scenes(storyboard)
     scenes_by_id = {str(scene.get("id")): scene for scene in asset_scenes}

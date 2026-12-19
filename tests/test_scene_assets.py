@@ -70,9 +70,9 @@ class SceneAssetsTest(unittest.TestCase):
             result = build_scene_assets(project, generate_missing=True, scene_ids=None, force=False,
                                         generate=fake_image, style_id="cinematic-premium-v2")
             self.assertEqual(result["generated"], 1)
-            self.assertEqual(calls[0][1:3], (1024, 1536))
+            self.assertEqual(calls[0][1:], (1280, 1920, 16))  # premium: larger and with more sampling than the minimum
             asset = result["assets"][0]
-            self.assertEqual((asset["width"], asset["height"]), (1024, 1536))
+            self.assertEqual((asset["width"], asset["height"]), (1280, 1920))
 
     def test_brand_style_with_premium_quality_uses_premium_asset_dimensions(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -92,7 +92,7 @@ class SceneAssetsTest(unittest.TestCase):
             result = build_scene_assets(project, generate_missing=True, scene_ids=None, force=False,
                                         generate=fake_image, style_id="fieldnote-editorial-linkedin-premium")
             self.assertEqual(result["generated"], 1)
-            self.assertEqual(calls, [(1024, 1536)])
+            self.assertEqual(calls, [(1280, 1920)])
 
     def test_regeneration_keeps_previous_image_and_sends_the_prompt_of_the_agent_as_it_is(self):
         with tempfile.TemporaryDirectory() as temporary:

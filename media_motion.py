@@ -316,7 +316,7 @@ def evaluate_render(project_dir: Path, video_path: Path, output_dir: Path | None
         raise MotionDesignError("Motion evaluation requires ffmpeg and ffprobe")
     has_3d = any(
         isinstance(scene, dict) and any(
-            isinstance(block, dict) and block.get("layer") == "graphics" and block.get("id") == "root-zone-cutaway-3d"
+            isinstance(block, dict) and block.get("layer") == "graphics" and block.get("id") in {"root-zone-cutaway-3d", "process-line-3d"}
             for block in scene.get("design_blocks", [])
         )
         for scene in project.get("scenes", [])

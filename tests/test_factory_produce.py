@@ -162,6 +162,27 @@ class ProduceTests(unittest.TestCase):
                  for resource in trace["resourceSpans"] for scope in resource["scopeSpans"] for span in scope["spans"] for event in span.get("events", []) if event["name"] == "render.provider"]
         self.assertEqual([{"skill.provider": "remote.gpu", "skill.video_bytes": "123"}], found)
 
+    def test_the_skills_of_a_production_render_on_the_gpu_and_review_the_pictures_unless_told_otherwise(self) -> None:
+        import os
+        from unittest import mock
+        from factory_adapters.produce import real_executors
+        from factory_core.definitions import load_definitions
+        from pathlib import Path as _Path
+
+        class Store:
+            def resolve(self, *args):  # type: ignore[no-untyped-def]
+                return _Path(".")
+
+        snapshot = load_definitions(DEFINITION_SETS["short-video"], "short-video", "faceless-intake")
+        with mock.patch.dict(os.environ, {}, clear=False):
+            for name in ("ATOM_RENDER_PROVIDER", "ATOM_IMAGE_REVIEW"):
+                os.environ.pop(name, None)
+            environment = real_executors(snapshot, Store(), None).logic.environment  # type: ignore[arg-type]
+            self.assertEqual("remote.gpu", environment["ATOM_RENDER_PROVIDER"])
+            self.assertEqual("on", environment["ATOM_IMAGE_REVIEW"])
+            os.environ["ATOM_RENDER_PROVIDER"] = "local.cpu"
+            self.assertEqual("local.cpu", real_executors(snapshot, Store(), None).logic.environment["ATOM_RENDER_PROVIDER"])  # type: ignore[arg-type]
+
     def test_an_existing_production_refuses_new_inputs_and_an_unknown_one_is_not_found(self) -> None:
         self.start()
         with self.assertRaises(ProduceError):

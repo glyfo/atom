@@ -7,6 +7,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
+from atom_skill import AtomSkillError
+
 from factory_core.artifacts import contract_problems
 from factory_core.definitions import load_definitions
 
@@ -72,18 +74,45 @@ class PremiumWithImagesTests(unittest.TestCase):
             skill("profile.resolution").handle(request(work, profile_inputs(profile_dir, quality="premium")), work)
             pipeline.files["resolved-media-profile"] = work / "resolved-media-profile.json"
             blueprint = copy.deepcopy(sample_blueprint())
-            subjects = ("a soil sensor in a vine row", "a drip line between two vine rows", "a weathered gate at the end of a vine row")
-            for scene, layout, subject in zip(blueprint["scenes"], ("split-editorial", "evidence-card", "split-editorial"), subjects):
+            # The premium policy allows a scene 7 s at most: the 27 s between the hook and the closing are four scenes, not three.
+            fourth = copy.deepcopy(blueprint["scenes"][2])
+            fourth["id"] = "scene-4"
+            blueprint["scenes"].append(fourth)
+            blueprint["narrative"]["beats"].append(fourth["narration"])
+            subjects = ("a soil sensor in a vine row", "a drip line between two vine rows", "a weathered gate at the end of a vine row", "a stone wall at the edge of a vineyard")
+            for scene, layout, subject in zip(blueprint["scenes"], ("split-editorial", "evidence-card", "split-editorial", "evidence-card"), subjects):
                 scene.update({"visual_mode": "generated_image", "visual_direction": subject, "image_prompt": f"{subject}, morning light, open space at the top", "asset_required": True, "layout": layout})
             pipeline.store("content-brief", sample_brief())
             pipeline.store("video-blueprint", blueprint)
-            pipeline.store("approved-treatment", sample_treatment())
+            treatment = sample_treatment()
+            treatment["narrative_progression"].insert(-1, {"beat_id": "scene-4", "role": "implication"})
+            pipeline.store("approved-treatment", treatment)
             pipeline.run(skill("scene.planning").handle, "plan", {name: pipeline.files[name] for name in ("content-brief", "resolved-media-profile", "video-blueprint", "approved-treatment")})
             pipeline.files["approved-storyboard"] = pipeline.files["storyboard"]
             pipeline.run(skill("image.generation").handle, "assets", {name: pipeline.files[name] for name in ("approved-storyboard", "scene-plan", "resolved-media-profile")}, generate=fake_image)
             pipeline.files["approved-asset-set"] = pipeline.files["asset-set"]
             result = pipeline.run(skill("scene.composition").handle, "components", {name: pipeline.files[name] for name in ("approved-asset-set", "scene-plan", "video-blueprint", "resolved-media-profile")})
             self.assertTrue(all(item["passed"] for item in result["verdicts"].values()), result)
+
+
+class SceneLengthTests(unittest.TestCase):
+    def test_a_scene_longer_than_the_premium_policy_allows_is_refused_before_any_picture_is_drawn(self) -> None:
+        """A real video held one picture for 9.4 s. The premium policy allows 7 s a scene, and says to split the narration."""
+        from tests.media_support import profile_inputs, sample_blueprint, sample_brief, sample_treatment
+
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            pipeline = Pipeline(root)
+            work = root / "profile-work"
+            work.mkdir()
+            skill("profile.resolution").handle(request(work, profile_inputs(root / "premium-profile", quality="premium")), work)
+            pipeline.files["resolved-media-profile"] = work / "resolved-media-profile.json"
+            pipeline.store("content-brief", sample_brief())
+            pipeline.store("video-blueprint", sample_blueprint())  # three scenes of 8.3 s
+            pipeline.store("approved-treatment", sample_treatment())
+            with self.assertRaises(AtomSkillError) as raised:
+                pipeline.run(skill("scene.planning").handle, "plan", {name: pipeline.files[name] for name in ("content-brief", "resolved-media-profile", "video-blueprint", "approved-treatment")})
+            self.assertIn("split its narration into two scenes", str(raised.exception))
 
 
 class RenderRoutingTests(unittest.TestCase):

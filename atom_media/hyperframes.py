@@ -16,6 +16,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable
 
+from atom_media.blocks import GPU_GRAPHICS
 from atom_media.quality import require_premium_quality
 
 REPOSITORY = Path(__file__).resolve().parents[1]
@@ -180,22 +181,21 @@ def build_hyperframes_project(bundle_dir: Path, *, quality_scope: str | None = N
     if not gsap_source.is_file():
         raise HyperFramesRenderError("HyperFrames and GSAP are missing. Run `cd hyperframes && npm ci`.")
     shutil.copy2(gsap_source, assets_dir / "gsap.min.js")
-    has_3d = any(
-        isinstance(scene, dict) and any(
-            isinstance(block, dict) and block.get("layer") == "graphics" and block.get("id") == "root-zone-cutaway-3d"
-            for block in scene.get("design_blocks", [])
-        ) for scene in scenes
-    )
+    graphics_used = {str(block.get("id")) for scene in scenes if isinstance(scene, dict) for block in scene.get("design_blocks", [])
+                     if isinstance(block, dict) and block.get("layer") == "graphics" and block.get("id") in GPU_GRAPHICS}
+    has_3d = bool(graphics_used)
     if has_3d:
         three_module = HYPERFRAMES_DIR / "node_modules/three/build/three.module.min.js"
         three_core_module = HYPERFRAMES_DIR / "node_modules/three/build/three.core.min.js"
         three_license = HYPERFRAMES_DIR / "node_modules/three/LICENSE"
-        three_scene = REPOSITORY / "media-blocks" / "three-root-zone.js"
-        if not all(path.is_file() for path in (three_module, three_core_module, three_license, three_scene)):
-            raise HyperFramesRenderError("The bundled Three.js root-zone block is incomplete")
+        scripts = {"root-zone-cutaway-3d": "three-root-zone.js", "process-line-3d": "three-process-line.js"}
+        sources = [REPOSITORY / "media-blocks" / scripts[name] for name in sorted(graphics_used)]
+        if not all(path.is_file() for path in (three_module, three_core_module, three_license, *sources)):
+            raise HyperFramesRenderError("The bundled Three.js block is incomplete")
         shutil.copy2(three_module, assets_dir / "three.module.min.js")
         shutil.copy2(three_core_module, assets_dir / "three.core.min.js")
-        shutil.copy2(three_scene, assets_dir / "three-root-zone.js")
+        for source in sources:
+            shutil.copy2(source, assets_dir / source.name)
         shutil.copy2(three_license, assets_dir / "THREE-LICENSE.txt")
 
     approved = {str(item.get("scene_id")) for item in asset_plan.get("approved_assets", []) if isinstance(item, dict) and item.get("scene_id")}
@@ -278,8 +278,13 @@ def build_hyperframes_project(bundle_dir: Path, *, quality_scope: str | None = N
         quote_html = ""
         design_blocks = [item for item in scene.get("design_blocks", []) if isinstance(item, dict)]
         block_classes = " ".join("block-" + re.sub(r"[^a-z0-9-]", "", str(item.get("id", ""))) for item in design_blocks if item.get("id"))
-        has_root_3d = any(item.get("layer") == "graphics" and item.get("id") == "root-zone-cutaway-3d" for item in design_blocks)
-        graphic_html = f'<div class="three-panel" data-atom-graphic="root-zone-cutaway-3d" data-start="{start:.4f}" data-duration="{seconds:.4f}"><canvas aria-label="Three-dimensional root-zone and soil moisture cutaway"></canvas><span class="three-label">ROOT-ZONE MOISTURE</span></div>' if has_root_3d else ""
+        graphic_id = next((str(item.get("id")) for item in design_blocks if item.get("layer") == "graphics" and item.get("id") in GPU_GRAPHICS), None)
+        graphic_html = ""
+        if graphic_id == "root-zone-cutaway-3d":
+            graphic_html = f'<div class="three-panel" data-atom-graphic="root-zone-cutaway-3d" data-start="{start:.4f}" data-duration="{seconds:.4f}"><canvas aria-label="Three-dimensional root-zone and soil moisture cutaway"></canvas><span class="three-label">ROOT-ZONE MOISTURE</span></div>'
+        elif graphic_id == "process-line-3d":
+            steps_count = len(scene.get("diagram_steps") or [])
+            graphic_html = f'<div class="three-panel" data-atom-graphic="process-line-3d" data-steps="{steps_count}" data-start="{start:.4f}" data-duration="{seconds:.4f}"><canvas aria-label="Three-dimensional process line with {steps_count} stations"></canvas></div>'
         classes = "scene " + layout
         image_style = " has-image" if image else ""
         scene_html.append(
@@ -292,7 +297,8 @@ def build_hyperframes_project(bundle_dir: Path, *, quality_scope: str | None = N
         transition = _scene_transition(scene)
         easing = "power3.out"
         timeline_js.append(f"tl.set('#scene-{index}',{{opacity:1,zIndex:{index+1}}},{start:.4f});")
-        timeline_js.append(f"tl.fromTo('#scene-{index} .content',{{y:36,autoAlpha:0}},{{y:0,autoAlpha:1,duration:.72,ease:'{easing}'}},{start:.4f});")
+        # The content comes in while the scene comes in (it starts half visible: a cut to a plain background would show an empty frame), and a scene is never faded out before the next one covers it: the two cross, and no frame is left empty.
+        timeline_js.append(f"tl.fromTo('#scene-{index} .content',{{y:28,autoAlpha:.5}},{{y:0,autoAlpha:1,duration:.5,ease:'{easing}'}},{start:.4f});")
         if image:
             motion = scene.get("motion", {})
             camera = motion.get("camera", {}) if isinstance(motion, dict) else {}
@@ -303,7 +309,8 @@ def build_hyperframes_project(bundle_dir: Path, *, quality_scope: str | None = N
             timeline_js.append(f"tl.fromTo('#scene-{index}',{{clipPath:'inset(0 0 100% 0)'}},{{clipPath:'inset(0 0 0% 0)',duration:.62,ease:'power2.inOut'}},{start:.4f});")
         elif index and transition in {"dissolve", "fade", "opening-reveal", "resolve"}:
             timeline_js.append(f"tl.fromTo('#scene-{index}',{{opacity:0}},{{opacity:1,duration:.42,ease:'power1.out'}},{start:.4f});")
-        timeline_js.append(f"tl.to('#scene-{index}',{{opacity:0,duration:.28,ease:'power1.in'}},{max(start, end-.28):.4f});")
+        if index == len(scenes) - 1:
+            timeline_js.append(f"tl.to('#scene-{index}',{{opacity:0,duration:.28,ease:'power1.in'}},{max(start, end-.28):.4f});")
 
     display_font = font_families.get("display", "Inter")
     body_font = font_families.get("body", display_font)
@@ -372,19 +379,19 @@ def build_hyperframes_project(bundle_dir: Path, *, quality_scope: str | None = N
 .headline{{font-family:var(--font-headline);font-size:var(--type-title);line-height:var(--headline-line-height);letter-spacing:-.045em;font-weight:var(--headline-weight);max-width:min(900px,var(--headline-width));margin:0;text-wrap:balance;overflow-wrap:anywhere}}
 .hero-image .headline,.closing-frame .headline{{font-size:var(--type-hook)}}
 .body{{font-size:var(--type-body);line-height:var(--body-line-height);font-weight:var(--body-weight);color:var(--muted);max-width:850px;margin:0}}
-.metric{{display:flex;flex-direction:column;gap:24px;width:100%;padding:80px 64px;border:1px solid color-mix(in srgb,var(--accent),transparent 36%);border-radius:36px;background:color-mix(in srgb,var(--panel),transparent 6%)}}
-.metric strong{{font-family:var(--font-metric);font-size:var(--type-metric);line-height:1;font-variant-numeric:tabular-nums;color:var(--accent)}}.metric span{{font-size:var(--type-support);line-height:var(--support-line-height);font-weight:650}}
+.metric{{display:flex;flex-direction:column;gap:36px;width:100%;padding:120px 72px;border:1px solid color-mix(in srgb,var(--accent),transparent 36%);border-radius:36px;background:color-mix(in srgb,var(--panel),transparent 6%)}}
+.metric strong{{font-family:var(--font-metric);font-size:max(var(--type-metric),300px);line-height:1;font-variant-numeric:tabular-nums;color:var(--accent)}}.metric span{{font-size:max(var(--type-support),54px);line-height:1.2;font-weight:650}}
 .steps{{list-style:none;padding:0;margin:0;width:100%;display:grid;gap:22px}}.steps li{{display:flex;align-items:center;gap:24px;padding:28px 30px;border:1px solid color-mix(in srgb,var(--accent),transparent 50%);border-radius:24px;background:linear-gradient(135deg,color-mix(in srgb,var(--panel),transparent 2%),color-mix(in srgb,var(--background),transparent 4%));font-size:var(--type-label);line-height:1.18;font-weight:650;box-shadow:0 16px 48px rgba(0,0,0,.18)}}.steps b{{flex:0 0 auto;color:var(--accent);font-size:var(--type-label);font-variant-numeric:tabular-nums}}
-.process-flow.block-root-zone-cutaway-3d .headline,.process-flow.block-root-zone-cutaway-3d .eyebrow,.process-flow.block-root-zone-cutaway-3d .steps{{width:47%;max-width:480px}}
-.process-flow.block-root-zone-cutaway-3d .headline{{font-size:var(--type-title);line-height:1.04;max-width:460px}}
-.process-flow.block-root-zone-cutaway-3d .body{{display:none}}
+.process-flow.block-root-zone-cutaway-3d .headline,.process-flow.block-root-zone-cutaway-3d .eyebrow,.process-flow.block-root-zone-cutaway-3d .steps,.process-flow.block-process-line-3d .headline,.process-flow.block-process-line-3d .eyebrow,.process-flow.block-process-line-3d .steps{{width:47%;max-width:480px}}
+.process-flow.block-root-zone-cutaway-3d .headline,.process-flow.block-process-line-3d .headline{{font-size:var(--type-title);line-height:1.04;max-width:460px}}
+.process-flow.block-root-zone-cutaway-3d .body,.process-flow.block-process-line-3d .body{{display:none}}
 .three-panel{{position:absolute;z-index:2;right:42px;top:440px;width:510px;height:1000px;overflow:hidden;border:1px solid color-mix(in srgb,var(--accent),transparent 65%);border-radius:36px;background:radial-gradient(ellipse at 42% 38%,rgba(72,117,78,.2),transparent 64%),linear-gradient(150deg,rgba(20,49,37,.18),rgba(6,22,17,.75));mask-image:linear-gradient(180deg,transparent 0%,black 8%,black 90%,transparent 100%)}}
 .three-panel canvas{{width:100%;height:100%;display:block}}.three-label{{position:absolute;left:32px;bottom:76px;color:var(--accent);font-size:23px;font-weight:750;letter-spacing:.16em;text-transform:uppercase}}
 blockquote{{border-left:10px solid var(--accent);padding:12px 0 12px 42px;margin:28px 0 0;font-size:42px;line-height:1.25;font-weight:600;max-width:880px}}
 .progress{{position:absolute;left:88px;right:88px;bottom:78px;height:5px;background:rgba(255,255,255,.22);transform-origin:left}}.progress i{{display:block;width:100%;height:100%;background:var(--accent);transform:scaleX(0);transform-origin:left}}
 .has-image:not(.hero-image):not(.closing-frame) .shade{{background:linear-gradient(90deg,rgba(7,22,17,.94),rgba(7,22,17,.72) 48%,rgba(7,22,17,.28))}}
 """
-    three_script = '<script type="module" src="assets/three-root-zone.js"></script>' if has_3d else ""
+    three_script = "".join(f'<script type="module" src="assets/{name}"></script>' for name in ("three-root-zone.js" if "root-zone-cutaway-3d" in graphics_used else "", "three-process-line.js" if "process-line-3d" in graphics_used else "") if name)
     (root / "index.html").write_text(
         "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=1080,height=1920\"><title>Atom media composition</title>"
         f"<style>{''.join(font_faces)}{css}</style><script src=\"assets/gsap.min.js\"></script></head><body>"

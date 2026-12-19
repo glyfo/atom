@@ -16,9 +16,10 @@ from pathlib import Path
 from typing import Any
 
 PROMPT = """Read the image file at the path I give you and judge it as a frame of a premium vertical video. Answer ONLY with a JSON object:
-{"single_photograph": true|false, "words_in_image": true|false, "flat_opaque_block": true|false, "defects": ["..."]}
+{"single_photograph": true|false, "words_in_image": true|false, "flat_opaque_block": true|false, "subject_visible": true|false, "defects": ["..."]}
 single_photograph is false when the frame is two or more photographs one over the other (or a collage, poster or split panel).
 words_in_image is true when any letters or words are drawn in the picture. flat_opaque_block is true when a large rectangle of one flat colour (black, white or grey) covers part of the frame as if it were pasted on.
+subject_visible is false when the main subject is hard to see: the frame is almost all black or flat and the subject is lost in it, or it is tiny, blurred or cut so that it cannot be recognised. Empty space around a clear subject is wanted and does not make it false.
 A soft shadow, a dark wall, an empty sky or haze (even a very smooth gradient) or a plain background that belongs to the photograph is NOT a flat opaque block: it has no hard straight edge. Marks that belong to an object (a scale on a tool, a grain) are not words."""
 TIMEOUT_SECONDS = 180
 
@@ -42,7 +43,7 @@ def review(path: Path) -> dict[str, Any]:
         verdict = json.loads(re.search(r"\{.*\}", str(document["result"]), re.DOTALL).group(0))  # type: ignore[union-attr]
         usage = document.get("usage") or {}
         return {
-            "single_photograph": bool(verdict["single_photograph"]), "words_in_image": bool(verdict["words_in_image"]), "flat_opaque_block": bool(verdict["flat_opaque_block"]),
+            "single_photograph": bool(verdict["single_photograph"]), "words_in_image": bool(verdict["words_in_image"]), "flat_opaque_block": bool(verdict["flat_opaque_block"]), "subject_visible": bool(verdict.get("subject_visible", True)),
             "notes": [str(item) for item in verdict.get("defects", [])][:5], "cost_usd": float(document.get("total_cost_usd") or 0.0),
             "tokens": {"input": int(usage.get("input_tokens", 0)) + int(usage.get("cache_creation_input_tokens", 0)) + int(usage.get("cache_read_input_tokens", 0)), "output": int(usage.get("output_tokens", 0))},
             "seconds": round(time.monotonic() - started, 1),
@@ -84,6 +85,8 @@ def defects_of(judgment: dict[str, Any]) -> list[dict[str, object]]:
         found.append({"defect": "stacked-frames", "source": "vision", "notes": notes})
     if judgment.get("words_in_image") is True:
         found.append({"defect": "text-in-image", "source": "vision", "notes": notes})
+    if judgment.get("subject_visible") is False:
+        found.append({"defect": "weak-subject", "source": "vision", "notes": notes})
     if judgment.get("flat_opaque_block") is True:
         found.append({"defect": "flat-block", "source": "vision", "notes": notes})
     return found

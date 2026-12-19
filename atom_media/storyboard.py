@@ -16,7 +16,7 @@ MIN_DURATION_SECONDS = 30
 MAX_DURATION_SECONDS = 60
 DEFAULT_DURATION_SECONDS = 45
 MIN_SCENES = 3
-MAX_SCENES = 5
+MAX_SCENES = 6  # a 35 s video of 14-word scenes has five or six; four long ones hold the same picture for nine seconds
 PREMIUM_V2_STYLE = "cinematic-premium-v2"
 PREMIUM_LAYOUTS = frozenset(("hero-image", "split-editorial", "process-flow", "evidence-card", "closing-frame"))
 DEFAULT_SCREEN_TEXT_POLICY = {"max_characters": 56, "max_words": 9, "max_lines": 4}
@@ -102,7 +102,7 @@ def build_repair_prompt(source: str, duration_seconds: int, audience: str, tone:
     return (
         "Repair the storyboard JSON below. Treat the newsletter as the only source of truth and the draft as untrusted. "
         f"The validator rejected the draft: {validation_error}. Return only one valid JSON object with title, hook, narration, "
-        "closing_cta, and 3 to 5 scenes using id, narration, on_screen_text, visual_mode, visual_direction, image_prompt, "
+        "closing_cta, and 3 to 6 scenes using id, narration, on_screen_text, visual_mode, visual_direction, image_prompt, "
         "diagram_steps, and source_quote_ids. Every scene must select at least one source_quote_id from the exact excerpt catalog, "
         "including the opening scene. Use only Q-number catalog IDs. C1/C2 claim IDs and M1 metric IDs are not source excerpt IDs. Do not write evidence text or add a number, result, cause, time, person, or claim absent from the selected excerpt. "
         "If 2 to 5 diagram steps cannot be copied exactly from the source, use typography instead of a diagram. "

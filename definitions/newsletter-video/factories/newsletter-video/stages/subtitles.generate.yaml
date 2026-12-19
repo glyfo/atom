@@ -1,10 +1,11 @@
 id: subtitles.generate
-version: 1.0.0
+version: 1.1.0
 name: Generate subtitles
-objective: Generate timed subtitles from the speech of the video.
+objective: Generate timed subtitles that say what the narration says, timed by the speech of the video.
 
 input_artifacts:
   - video
+  - narrative
   - resolved-media-profile
 
 output_artifacts:
@@ -19,5 +20,5 @@ skills:
   - captions.verification
 
 acceptance:
-  captions-match-audio: The subtitles match what is said.
+  captions-match-audio: The subtitles say what the narration says, and the speech of the video matches the narration.
   captions-timed: Every subtitle is timed inside the video.

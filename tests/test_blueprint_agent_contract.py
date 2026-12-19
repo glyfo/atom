@@ -21,6 +21,11 @@ class BlueprintAgentContractTest(unittest.TestCase):
         for word in ("bookend_assets", "ONE photograph", "never mentions another picture", "one over the other"):
             self.assertIn(word, self.text)
 
+    def test_the_director_is_told_how_long_a_scene_may_be_and_when_to_use_the_3d_process_scene(self) -> None:
+        for word in ("4 to 6 scenes", "10 to 15 words", "7 seconds", "3D line of stations", "clearly visible, in focus and well lit"):
+            self.assertIn(word, self.text)
+        self.assertNotIn("15 minutes", self.text)
+
     def test_count_in_words_is_not_a_data_graphic(self) -> None:
         self.assertIn("A count written in words", self.text)
 

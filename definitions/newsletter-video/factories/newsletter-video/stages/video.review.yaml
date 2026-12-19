@@ -1,5 +1,5 @@
 id: video.review
-version: 1.0.0
+version: 1.1.0
 name: Review video
 objective: Review the final video against the quality policy.
 
@@ -21,3 +21,4 @@ skills:
 acceptance:
   quality-policy-evaluated: Every rule of the quality policy is evaluated.
   source-backed-visuals: Every visual that states a fact is backed by the source.
+  no-empty-frames: No frame of the video is empty: a cut never shows a flat screen.

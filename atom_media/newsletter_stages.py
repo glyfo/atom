@@ -10,7 +10,8 @@ import re
 from pathlib import Path
 from typing import Any
 
-from atom_media.blocks import resolve_scene_blocks
+from atom_media.blocks import GPU_GRAPHICS, resolve_scene_blocks
+
 
 
 def _read(path: Path) -> dict[str, Any]:
@@ -158,6 +159,7 @@ def build_scene_plan(project: Path, *, target_duration_seconds: int) -> dict[str
     minimum_layouts = int(quality_policy.get("minimum_distinct_layouts", 0))
     maximum_layout_repetitions = int(quality_policy.get("maximum_layout_repetitions", len(timeline_scenes)))
     maximum_typography_scenes = int(quality_policy.get("maximum_typography_scenes", len(timeline_scenes)))
+    maximum_scene_seconds = float(quality_policy.get("maximum_scene_seconds") or 0)
     opening_layout = str(quality_policy.get("required_hook_layout", "hero-image"))
     closing_layout = str(quality_policy.get("required_closing_layout", "closing-frame"))
     required_images = 0
@@ -177,6 +179,8 @@ def build_scene_plan(project: Path, *, target_duration_seconds: int) -> dict[str
         duration = item.get("duration_seconds")
         if not scene_id or not isinstance(duration, (int, float)) or duration <= 0:
             raise ValueError("Every scene needs an ID and positive duration")
+        if scene_id not in {"hook", "cta"} and maximum_scene_seconds and duration > maximum_scene_seconds:  # a picture that stays longer stops being looked at (a real video held one for 9.4 s)
+            raise ValueError(f"Scene '{scene_id}' lasts {duration:.1f} s over one picture, and the quality policy allows {maximum_scene_seconds:g} s at most: split its narration into two scenes")
         story = story_by_id.get(scene_id, bookend_by_id.get(scene_id, {}))
         if not isinstance(story, dict):
             story = {}
@@ -245,7 +249,7 @@ def build_scene_plan(project: Path, *, target_duration_seconds: int) -> dict[str
                         "evidence-card": "source-backed metric with direct editorial labels",
                         "split-editorial": "asymmetric image and copy composition",
                     }.get(layout, block.get("role", "editorial scene layout"))
-        is_3d_layout = any(isinstance(block, dict) and block.get("id") == "root-zone-cutaway-3d" for block in blocks)
+        is_3d_layout = any(isinstance(block, dict) and block.get("id") in GPU_GRAPHICS for block in blocks)
         canvas = timeline.get("canvas", {}) if isinstance(timeline.get("canvas"), dict) else {}
         canvas_width = int(canvas.get("width", 1080))
         safe_area = style.get("safe_area", {}) if isinstance(style.get("safe_area"), dict) else {}
@@ -266,7 +270,7 @@ def build_scene_plan(project: Path, *, target_duration_seconds: int) -> dict[str
             raise ValueError(f"Scene '{scene_id}' headline is too long for its {layout} layout ({estimated_headline_lines} estimated lines; maximum {max_lines})")
         required_gpu = any(
             isinstance(block, dict) and block.get("layer") == "graphics"
-            and block.get("id") in {"root-zone-cutaway-3d"}
+            and block.get("id") in GPU_GRAPHICS
             for block in blocks
         )
         output_scenes.append({

@@ -74,6 +74,7 @@ class ImageReviewTest(unittest.TestCase):
         from atom_media.image_review import defects_of
         seen = {"single_photograph": False, "words_in_image": True, "flat_opaque_block": True, "notes": ["two photographs"]}
         self.assertEqual(["stacked-frames", "text-in-image", "flat-block"], [item["defect"] for item in defects_of(seen)])
+        self.assertEqual(["weak-subject"], [item["defect"] for item in defects_of({**seen, "single_photograph": True, "words_in_image": False, "flat_opaque_block": False, "subject_visible": False})])
         self.assertEqual([], defects_of({"single_photograph": True, "words_in_image": False, "flat_opaque_block": False, "notes": []}))
 
 

@@ -100,7 +100,7 @@ class DeliverySkillsTests(unittest.TestCase):
 
     def review(self) -> Path:
         result = skill("video.evaluation").handle(request(self.workspace, {"video": self.video, "approved-timeline": self.timeline, "resolved-media-profile": self.profile}), self.workspace)
-        self.assertEqual({"quality-policy-evaluated", "source-backed-visuals"}, set(result["verdicts"]))
+        self.assertEqual({"quality-policy-evaluated", "source-backed-visuals", "no-empty-frames"}, set(result["verdicts"]))
         return self.workspace / result["outputs"]["review-report"]
 
     def test_the_review_binds_to_the_video_and_leaves_the_timeline_untouched(self) -> None:

@@ -27,6 +27,9 @@ def _block(catalog: dict[str, Any], layer: str, identifier: str) -> dict[str, An
     return {"layer": layer, "id": identifier, **block}
 
 
+GPU_GRAPHICS = frozenset({"root-zone-cutaway-3d", "process-line-3d"})  # WebGL: only the GPU of the node draws them
+
+
 def resolve_scene_blocks(scene: dict[str, Any], kind: str, *, has_image: bool = False) -> list[dict[str, Any]]:
     """Choose a ready-made stack from the catalog; authoring agents needn't search."""
     catalog = load_catalog()
@@ -44,7 +47,7 @@ def resolve_scene_blocks(scene: dict[str, Any], kind: str, *, has_image: bool = 
     root_zone_terms = ("soil", "root", "moisture", "sensor", "irrigat")
     graphic = (
         "root-zone-cutaway-3d" if layout == "process-flow" and scene.get("diagram_steps") and any(term in subject_text for term in root_zone_terms)
-        else "process-flow-diagram" if layout == "process-flow" and scene.get("diagram_steps")
+        else "process-line-3d" if layout == "process-flow" and scene.get("diagram_steps")
         else "source-backed-metric" if scene.get("metric") else "none"
     )
     motion = "slow-push" if has_image else "staggered-reveal"

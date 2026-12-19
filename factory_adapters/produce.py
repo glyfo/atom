@@ -68,7 +68,9 @@ def login_identity() -> dict[str, str]:
 
 def real_executors(snapshot: Snapshot, artifacts: FileArtifactStore, gate: FileHumanGate, agents: agent_routing.AgentsConfig | None = None, journal: Callable[..., None] | None = None, transcript: Callable[..., None] | None = None) -> Executors:
     # A Skill is a program of its own folder. It finds `atom_skill` and `atom_media` through the one path that is set here.
-    logic = CommandSkillExecutor(commands_from_definitions(snapshot), artifacts, timeout_seconds=1800, environment={"PYTHONPATH": str(REPOSITORY), **login_identity(), "ATOM_IMAGE_REVIEW": os.environ.get("ATOM_IMAGE_REVIEW", "on"), **{name: os.environ[name] for name in ("ATOM_RENDER_PROVIDER", "ATOM_IMAGE_REVIEW_MODEL") if name in os.environ}})
+    logic = CommandSkillExecutor(commands_from_definitions(snapshot), artifacts, timeout_seconds=1800, environment={"PYTHONPATH": str(REPOSITORY), **login_identity(), "ATOM_IMAGE_REVIEW": os.environ.get("ATOM_IMAGE_REVIEW", "on"),
+                                                                                                    # Premium is drawn by the GPU of the node (hardware Chromium and NVENC), previews included; ATOM_RENDER_PROVIDER=local.cpu says otherwise.
+                                                                                                    "ATOM_RENDER_PROVIDER": os.environ.get("ATOM_RENDER_PROVIDER", "remote.gpu"), **{name: os.environ[name] for name in ("ATOM_IMAGE_REVIEW_MODEL",) if name in os.environ}})
     agent = agent_routing.build_executor(agents or agent_routing.AgentsConfig(), artifacts, environment=login_identity(), on_execute=journal, on_transcript=transcript)
     return Executors(logic=logic, agent=agent, human=gate)
 

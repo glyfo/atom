@@ -17,6 +17,11 @@ def client_home() -> Path:
     return Path(os.environ.get("ATOM_CLIENT_HOME", Path.home() / "Library" / "Application Support" / "Atom"))
 
 
+def narration_text(document: dict) -> str:  # type: ignore[type-arg]
+    """What the voice says: the opening, the beats and the closing of the narrative. The subtitles are made from the same text."""
+    return " ".join(str(part) for part in (document.get("opening", ""), *document.get("beats", []), document.get("closing", "")) if str(part).strip())
+
+
 def speak(text: str, output: Path, *, language: str = "en", rate: int = 180) -> dict[str, object]:
     """Write the speech of `text` to a WAV at `output` and return what the voice model reports."""
     home = client_home()
