@@ -54,6 +54,20 @@ class VoiceTimingTest(unittest.TestCase):
         self.assertAlmostEqual(3.5 + 2.5 - 0.2, starts[2], places=3)
         self.assertAlmostEqual(12.0, starts[-1], places=3)  # the sum is the target
 
+    def test_the_seconds_of_each_narration_come_from_the_voice(self) -> None:
+        seconds = voice_timing.spoken_seconds(NARRATIVE["beats"], self.directory, speak=mock.Mock(), transcribe=self._transcribe_beats(), length=lambda path: 6.0)
+        self.assertEqual([2.0, 1.45], seconds)  # the second beat starts at the fifth word (2.0 s) and the voice ends at 3.45 s
+
+    def _transcribe_beats(self):
+        def run(source: Path, output: Path) -> dict:
+            words = [{"word": word, "start": index * 0.5, "end": index * 0.5 + 0.45} for index, word in enumerate(narration_text({"beats": NARRATIVE["beats"]}).split())]
+            return {"segments": [{"start": 0.0, "end": 3.5, "text": "", "words": words}]}
+        return run
+
+    def test_without_the_voice_there_are_no_seconds_to_give(self) -> None:
+        with mock.patch.dict(os.environ, {voice_timing.DISABLE_VARIABLE: "off"}):
+            self.assertIsNone(voice_timing.spoken_seconds(["One two."], self.directory))
+
     def test_the_last_scene_takes_the_silence_at_the_tail(self) -> None:
         timeline = scenes()
         self.retime(timeline, {}, target=20.0)

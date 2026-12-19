@@ -13,6 +13,7 @@ from typing import Mapping
 
 from atom_media.project import read_json
 from atom_media.spoken_length import estimate
+from atom_media.voice_timing import spoken_seconds
 from atom_media.storyboard import StoryboardError
 from atom_media.storyboard import validate_storyboard
 from atom_skill import AtomSkillError
@@ -23,6 +24,7 @@ from atom_skill import verdict
 MIN_SCENES, MAX_SCENES = 4, 6
 MIN_WORDS, MAX_WORDS = 10, 15
 MAXIMUM_SPOKEN_SECONDS = 6.5  # the premium policy allows 7 s a scene; the estimate is a little conservative
+MAXIMUM_HEARD_SECONDS = 6.7  # the same limit measured with the voice itself: its pauses count, and the scene begins 0.2 s before its sentence
 # A bookend prompt that talks about another picture makes the image model draw both, one over the other.
 OTHER_PICTURE = re.compile(r"different from|different to|like the scene|same as|scene[- ]?\d|story (?:image|still)|other (?:picture|image)|another (?:picture|image)|previous (?:picture|image)|as the (?:hook|cta)", re.I)
 
@@ -42,7 +44,7 @@ def _processes(brief: Mapping[str, object]) -> list[dict[str, object]]:
     return [item for item in (brief.get("processes") or []) if isinstance(item, dict) and isinstance(item.get("steps"), list)]  # type: ignore[union-attr]
 
 
-def blueprint_problems(blueprint: Mapping[str, object], brief: Mapping[str, object], profile: Mapping[str, object], treatment: Mapping[str, object] | None = None) -> list[str]:
+def blueprint_problems(blueprint: Mapping[str, object], brief: Mapping[str, object], profile: Mapping[str, object], treatment: Mapping[str, object] | None = None, heard: list[float] | None = None) -> list[str]:
     """Every way in which the blueprint breaks the rules, each one a sentence that says what to change."""
     problems: list[str] = []
     scenes = blueprint.get("scenes")
@@ -55,9 +57,13 @@ def blueprint_problems(blueprint: Mapping[str, object], brief: Mapping[str, obje
         words = len(str(scene.get("narration", "")).split())
         if not MIN_WORDS <= words <= MAX_WORDS:
             problems.append(f"{name}: the narration has {words} words: write {MIN_WORDS} to {MAX_WORDS} words, about five to six seconds of speech" + (" (split it into two scenes)." if words > MAX_WORDS else " (add the evidence that the quote supports)."))
-        seconds = estimate(str(scene.get("narration", "")))
-        if seconds > MAXIMUM_SPOKEN_SECONDS:
-            problems.append(f"{name}: the voice will take about {seconds:.1f} s to say its narration, and a scene lasts {MAXIMUM_SPOKEN_SECONDS:g} s at most (each figure takes the voice 2 s or more): shorten it, say the figure once, or split it into two scenes.")
+        if heard is not None and len(heard) == len(scenes):  # the voice itself said it: that time is the one the scene will have
+            if heard[number - 1] > MAXIMUM_HEARD_SECONDS:
+                problems.append(f"{name}: the voice takes {heard[number - 1]:.1f} s to say its narration, and a scene lasts {MAXIMUM_HEARD_SECONDS:g} s at most (a figure takes the voice 1 to 2 s): shorten it, say the figure once, or split it into two scenes.")
+        else:
+            seconds = estimate(str(scene.get("narration", "")))
+            if seconds > MAXIMUM_SPOKEN_SECONDS:
+                problems.append(f"{name}: the voice will take about {seconds:.1f} s to say its narration, and a scene lasts {MAXIMUM_SPOKEN_SECONDS:g} s at most (each figure takes the voice 2 s or more): shorten it, say the figure once, or split it into two scenes.")
         quotes = scene.get("source_quotes")
         if not isinstance(quotes, list) or not quotes or not all(isinstance(item, str) and item.strip() and item in str(brief.get("source_text", "")) for item in quotes):
             problems.append(f"{name}: `source_quotes` must have one or more sentences copied word for word from `source_text`; at least one is missing or is not in the newsletter.")
@@ -109,7 +115,12 @@ def blueprint_problems(blueprint: Mapping[str, object], brief: Mapping[str, obje
 def handle(request: Mapping[str, object], workspace: Path) -> dict[str, object]:
     brief, profile = read_json(input_path(request, "content-brief")), read_json(input_path(request, "resolved-media-profile"))
     blueprint, treatment = read_json(input_path(request, "video-blueprint-draft")), read_json(input_path(request, "directorial-treatment"))
-    problems = blueprint_problems(blueprint, brief, profile, treatment)
+    scenes = blueprint.get("scenes")
+    heard = None
+    if isinstance(scenes, list) and MIN_SCENES <= len(scenes) <= MAX_SCENES and all(isinstance(scene, dict) for scene in scenes):
+        pace = int((profile.get("voice") or {}).get("pace_wpm", 145)) if isinstance(profile.get("voice"), dict) else 145  # type: ignore[union-attr]
+        heard = spoken_seconds([str(scene.get("narration", "")) for scene in scenes], workspace, pace=pace)
+    problems = blueprint_problems(blueprint, brief, profile, treatment, heard)
     if problems:
         raise AtomSkillError("The video blueprint does not hold. Write it again and fix each point:\n" + "\n".join(f"- {item}" for item in problems))
     (workspace / "video-blueprint.json").write_text(json.dumps(blueprint, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

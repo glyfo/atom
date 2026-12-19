@@ -97,6 +97,29 @@ def voice_durations(narrative: Mapping[str, Any], workspace: Path, *, target: fl
     return result, {"source": "voice", "rate": rate, "first_words": [round(item, 2) for item in starts], "spoken_seconds": round(float(timed[-1]["end"]), 2), "words_matched": f"{report['matched']}/{report['total']}"}
 
 
+def spoken_seconds(narrations: Sequence[str], workspace: Path, *, language: str = "en", pace: int = 145, speak: Speak | None = None, transcribe: Transcribe | None = None, length: Callable[[Path], float] | None = None) -> list[float] | None:
+    """The seconds that the voice takes for each narration, from the voice itself (the estimate of words and figures is only a guess). None when the voice cannot be used."""
+    if not enabled() or not narrations:
+        return None
+    if speak is None or transcribe is None or length is None:
+        from atom_media.speech import speak as speak_text, transcribe as transcribe_audio
+        from atom_media.tools import duration_of
+        speak, transcribe, length = speak or speak_text, transcribe or transcribe_audio, length or duration_of
+    narrative = {"language": language, "opening": "", "beats": [str(item) for item in narrations], "closing": ""}
+    try:
+        text = narration_text(narrative)
+        wav = workspace / "check-voice.wav"
+        calibrated_speech(text, wav, language=language, pace=pace, speak=speak, length=length)
+        timed, report = align(text, heard_words(transcribe(wav, workspace / "check-heard.srt")["segments"]))  # type: ignore[arg-type]
+        if not timed or report["matched"] < 0.5 * report["total"]:
+            return None
+        starts = first_words(narrative, timed)
+    except (MediaError, VoiceTimingError, OSError, KeyError):
+        return None
+    ends = [*starts[1:], float(timed[-1]["end"])]
+    return [round(end - start, 2) for start, end in zip(starts, ends)]
+
+
 def apply(scenes: list[dict[str, Any]], seconds: Sequence[float]) -> None:
     """Set the duration of the scenes of the timeline (hook, content scenes in order, cta)."""
     if len(scenes) != len(seconds):

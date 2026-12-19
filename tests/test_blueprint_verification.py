@@ -128,6 +128,18 @@ class BlueprintVerificationTests(unittest.TestCase):
         found = self.problems(draft)
         self.assertTrue(any("the voice will take about" in item and "split it into two scenes" in item for item in found), found)
 
+    def test_the_time_the_voice_took_decides_when_it_was_measured(self) -> None:
+        """The estimate said 5.4 s for a scene that the voice took 7.2 s to say: when the voice was heard, its seconds are the ones that count."""
+        draft = blueprint()
+        count = len(draft["scenes"])
+        heard = [5.0] * count
+        heard[0] = 7.2
+        def heard_problems(seconds: list[float]) -> list[str]:
+            return self.skill.blueprint_problems(draft, brief(), json.loads(self.profile.read_text()), sample_treatment(), seconds)
+        found = heard_problems(heard)
+        self.assertTrue(any("the voice takes 7.2 s" in item for item in found), found)
+        self.assertFalse(any("the voice takes" in item or "will take about" in item for item in heard_problems([5.0] * count)))
+
     def test_evidence_and_bookends_are_checked(self) -> None:
         draft = blueprint()
         draft["scenes"][0]["source_quotes"] = ["The bakery lost half of its flour."]
