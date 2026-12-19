@@ -171,13 +171,13 @@ class RunTests(unittest.TestCase):
             rig.records.latest_run("p1--video-delivery")
 
     def test_after_a_failure_no_new_run_is_started_even_for_a_line_that_does_not_need_the_failed_one(self) -> None:
-        rig = rig_in(self, failing_stage="soundtrack.silence")
+        rig = rig_in(self, failing_stage="soundtrack.generate")
         production = rig.production()
         production.start("p1", rig.inputs())
         status, _ = rig.finish(production, "p1")
         states = {state.line: state for state in status.lines}
         self.assertEqual(status.status, "failed")
-        self.assertEqual(states["soundtrack-silence"].status, "failed")
+        self.assertEqual(states["soundtrack-ambient"].status, "failed")
         for line in ("narration-synthesis", "scene-assembly"):
             self.assertEqual((states[line].status, states[line].run), ("blocked", None), line)
             with self.assertRaises(FileNotFoundError):
@@ -191,7 +191,7 @@ class RunTests(unittest.TestCase):
         names = {state.line for state in status.lines}
         self.assertEqual(status.status, "done")
         self.assertTrue({"narration-intake", "soundtrack-music", "content-adaptation"} <= names)
-        self.assertTrue(names.isdisjoint({"narration-synthesis", "soundtrack-silence"}))
+        self.assertTrue(names.isdisjoint({"narration-synthesis", "soundtrack-silence", "soundtrack-ambient"}))
         self.assertIn("content-deliverables", status.outputs)
 
 

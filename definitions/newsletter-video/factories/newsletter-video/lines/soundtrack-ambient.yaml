@@ -1,0 +1,13 @@
+id: soundtrack-ambient
+version: 1.0.0
+name: Soundtrack ambient
+description: Generate an original ambient music bed as the soundtrack of a video.
+
+input_artifacts:
+  - resolved-media-profile
+
+output_artifacts:
+  - soundtrack
+
+stages:
+  - soundtrack.generate

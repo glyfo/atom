@@ -1,0 +1,7 @@
+id: music.generation
+version: 1.0.0
+name: Music generation
+description: Generate an original ambient music bed, with no rights to clear, as long as the target of the format.
+implementation:
+  type: executable
+  entrypoint: run.py
