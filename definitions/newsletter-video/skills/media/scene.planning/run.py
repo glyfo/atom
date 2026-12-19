@@ -17,6 +17,7 @@ from atom_skill import verdict
 from atom_media.newsletter_stages import build_scene_plan
 from atom_media.storyboard import StoryboardError
 from atom_media.storyboard import validate_storyboard
+from atom_media.voice_timing import NarrationTooLong, retime
 
 
 def _style_id(profile: Mapping[str, object]) -> str:
@@ -64,18 +65,29 @@ def handle(request: Mapping[str, object], workspace: Path) -> dict[str, object]:
         project.write_json("video-blueprint.json", blueprint)
         if narrative:
             project.write_json("narrative.json", narrative)
+        # The scenes change when the voice changes idea: their time comes from the narration spoken (the estimate by words when the voice is not there).
+        timeline = read_json(project.path("scene.json"))
+        pace = int((profile.get("voice") or {}).get("pace_wpm", 145)) if isinstance(profile.get("voice"), dict) else 145
+        try:
+            timing = retime(timeline, narrative, workspace, target=duration, pace=pace)
+        except NarrationTooLong as error:
+            raise AtomSkillError(str(error)) from error
+        if timing["source"] == "voice":
+            project.write_json("scene.json", timeline)
         build_scene_plan(project.root, target_duration_seconds=duration)
     except ValueError as error:
         raise AtomSkillError(str(error)) from error
     # Later Lines have no content brief, so the storyboard carries the text of the newsletter that its quotes come from.
     project.write_json("storyboard.json", {**read_json(project.path("storyboard.json")), "source_text": brief["source_text"]})
     plan = read_json(project.path("scene-plan.json"))
+    plan["timing"] = timing
+    project.write_json("scene-plan.json", plan)
     planned = [str(scene["scene_id"]) for scene in plan["scenes"]]  # type: ignore[index,union-attr]
     wanted = [str(scene["id"]) for scene in scenes if isinstance(scene, dict) and "id" in scene]
     total = sum(float(scene["duration_seconds"]) for scene in plan["scenes"])  # type: ignore[index,union-attr]
     return {"outputs": {"scene-plan": "project/scene-plan.json", "storyboard": "project/storyboard.json"}, "verdicts": {
         "scenes-cover-blueprint": verdict(set(wanted) <= set(planned), f"{len(wanted)} scenes of the blueprint in {len(planned)} planned scenes"),
-        "scene-timing-valid": verdict(abs(total - float(plan["duration_seconds"])) <= 0.5, f"{total:.1f} s of scenes for {plan['duration_seconds']} s"),  # type: ignore[arg-type]
+        "scene-timing-valid": verdict(abs(total - float(plan["duration_seconds"])) <= 0.5, f"{total:.1f} s of scenes for {plan['duration_seconds']} s, timed by {timing['source']}" + (f" ({timing['reason']})" if timing.get("reason") else "")),  # type: ignore[arg-type]
     }}
 
 

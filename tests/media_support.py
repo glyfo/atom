@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 import subprocess
 from tests.skills import skill
 from atom_media.motion import MOTION_SKILLS
 
+os.environ.setdefault("ATOM_VOICE_TIMING", "off")  # the scenes are timed by the estimate: these tests never need the voice models
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFINITIONS = ROOT / "definitions" / "newsletter-video"
