@@ -1,7 +1,7 @@
 id: video-delivery
 version: 1.0.0
 name: Video delivery
-description: Check the master video, have it approved and package it with its subtitles and evidence.
+description: Burn the captions into the master video, check it, have it approved and package it with its subtitles and evidence.
 
 input_artifacts:
   - video
@@ -12,6 +12,7 @@ input_artifacts:
   - resolved-media-profile
 
 output_artifacts:
+  - captioned-video
   - video-package
   - subtitles
   - thumbnail
@@ -21,6 +22,7 @@ output_artifacts:
 
 stages:
   - subtitles.generate
+  - captions.burn
   - thumbnail.generate
   - video.validate
   - video.review

@@ -1,0 +1,24 @@
+id: captions.burn
+version: 1.0.0
+name: Burn captions
+objective: Burn the words of the narration into the picture, because most people watch LinkedIn video without sound.
+
+input_artifacts:
+  - video
+  - narrative
+  - resolved-media-profile
+
+output_artifacts:
+  - captioned-video
+
+execution:
+  mode: deterministic
+  executor: logic
+
+skills:
+  - captions.burning
+
+acceptance:
+  captions-visible: The captions change the picture where they are shown.
+  captions-inside-frame: Every caption is inside the frame and above the area of the platform interface, in at most two lines.
+  video-unchanged: The captioned video has the duration, the size and the untouched audio of the video.

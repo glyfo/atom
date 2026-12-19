@@ -20,7 +20,7 @@ def _profile(request: Mapping[str, object]) -> dict[str, object]:
 
 def handle(request: Mapping[str, object], workspace: Path) -> dict[str, object]:
     try:
-        report = validate_video(input_path(request, "video"))
+        report = validate_video(input_path(request, "captioned-video"))
     except LocalSkillError as error:
         raise AtomSkillError(str(error)) from error
     (workspace / "validation-report.json").write_text(json.dumps(report), encoding="utf-8")

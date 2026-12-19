@@ -1,0 +1,73 @@
+"""Burn the narration into the picture of the video as large captions, with the spoken word highlighted."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+from pathlib import Path
+from typing import Mapping
+
+from atom_media import caption_burn
+from atom_media.captions import align, heard_words
+from atom_media.errors import MediaError
+from atom_media.speech import narration_text, transcribe
+from atom_media.tools import json_object
+from atom_skill import AtomSkillError
+from atom_skill import input_path
+from atom_skill import local, serve
+from atom_skill import verdict
+
+
+def _accent(request: Mapping[str, object]) -> str:
+    try:
+        palette = json_object(input_path(request, "resolved-media-profile")).get("palette") or {}
+    except (MediaError, AtomSkillError):
+        palette = {}
+    value = palette.get("accent") if isinstance(palette, dict) else None
+    return value if isinstance(value, str) and len(value) == 7 and value.startswith("#") else caption_burn.DEFAULT_ACCENT
+
+
+def timed_words(video: Path, narrative: Path, workspace: Path) -> list[dict[str, object]]:
+    """The words of the script with the time at which the voice said each one (the same alignment as the subtitles)."""
+    audio = workspace / "speech.wav"
+    completed = subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", str(video), "-vn", "-ac", "1", "-ar", "16000", str(audio)], capture_output=True, text=True, check=False)
+    if completed.returncode != 0:
+        raise AtomSkillError(f"the audio of the video could not be extracted: {completed.stderr.strip()[:500]}")
+    try:
+        spoken = transcribe(audio, workspace / "heard.srt")
+    except MediaError as error:
+        raise AtomSkillError(str(error)) from error
+    timed, _ = align(narration_text(json_object(narrative)), heard_words(spoken["segments"]))  # type: ignore[arg-type]
+    if not timed:
+        raise AtomSkillError("the narration could not be matched to the speech of the video")
+    return timed
+
+
+def handle(request: Mapping[str, object], workspace: Path) -> dict[str, object]:
+    video = input_path(request, "video")
+    words = timed_words(video, input_path(request, "narrative"), workspace)
+    return burn_words(video, words, workspace, _accent(request))
+
+
+def burn_words(video: Path, words: list[dict[str, object]], workspace: Path, accent: str) -> dict[str, object]:
+    pages = caption_burn.paginate(words)
+    bottoms = caption_burn.choose_bottoms(video, pages)
+    output = workspace / "captioned-video.mp4"
+    try:
+        report = caption_burn.burn(video, pages, output, accent=accent, bottoms=bottoms)
+        checks = caption_burn.verify(video, output, report)
+    except MediaError as error:
+        raise AtomSkillError(str(error)) from error
+    (workspace / "captions-burned.json").write_text(json.dumps({"pages": [{"text": box["text"], "start": box["start"], "end": box["end"], "bottom": box["bottom"], "box": box["box"]} for box in report["boxes"]], "checks": checks}), encoding="utf-8")
+    duration, audio, pixels, frame = checks["duration"], checks["audio"], checks["pixels"], checks["frame"]
+    lower = sum(1 for box in report["boxes"] if box["bottom"] == caption_burn.LOWER_BOTTOM)
+    return {"outputs": {"captioned-video": "captioned-video.mp4"}, "verdicts": {
+        "captions-visible": verdict(not pixels["unchanged"] and pixels["sampled"] > 0, f"the caption area changed in {pixels['sampled'] - len(pixels['unchanged'])} of {pixels['sampled']} sampled captions; {len(report['boxes'])} captions, {lower} in the lower band"),
+        "captions-inside-frame": verdict(not frame["outside"], f"{frame['captions']} captions inside the frame, above the bottom {caption_burn.PLATFORM_BOTTOM} px, in at most {caption_burn.MAX_LINES} lines" if not frame["outside"] else f"outside the safe area: {frame['outside'][:2]}"),
+        "video-unchanged": verdict(duration["same"] and audio["same_stream"] and checks["size"]["before"] == checks["size"]["after"],
+                                   f"duration {duration['before']:.2f} s to {duration['after']:.2f} s, audio {audio['after'][0]} {audio['after'][1]} Hz {'copied untouched' if audio['same_stream'] else 'CHANGED'}, size {checks['size']['after']}"),
+    }}
+
+
+if __name__ == "__main__":
+    raise SystemExit(serve(local(handle)))

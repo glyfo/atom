@@ -41,7 +41,7 @@ def request(workspace: Path, inputs: dict[str, Path], produced: dict[str, Path] 
 class DefinitionsTests(unittest.TestCase):
     def test_the_line_loads_and_every_skill_has_an_entrypoint(self) -> None:
         snapshot = load_definitions(DEFINITIONS, "newsletter-video", "video-delivery")
-        self.assertEqual(6, len(snapshot.stages))
+        self.assertEqual(7, len(snapshot.stages))
         for skill in snapshot.skills.values():
             self.assertTrue((skill.directory / "run.py").is_file(), skill.id)
 
@@ -63,26 +63,26 @@ class DeliverySkillsTests(unittest.TestCase):
         self.workspace.mkdir()
 
     def test_validation_checks_the_format_against_the_profile(self) -> None:
-        result = skill("video.validation").handle(request(self.workspace, {"video": self.video, "resolved-media-profile": self.profile}), self.workspace)
+        result = skill("video.validation").handle(request(self.workspace, {"captioned-video": self.video, "resolved-media-profile": self.profile}), self.workspace)
         self.assertTrue(all(item["passed"] for item in result["verdicts"].values()), result)
         self.profile.write_text(json.dumps({"format_rules": {"canvas": {"width": 720, "height": 1280}}}), encoding="utf-8")
-        failed = skill("video.validation").handle(request(self.workspace, {"video": self.video, "resolved-media-profile": self.profile}), self.workspace)
+        failed = skill("video.validation").handle(request(self.workspace, {"captioned-video": self.video, "resolved-media-profile": self.profile}), self.workspace)
         self.assertFalse(failed["verdicts"]["format-matches-profile"]["passed"])
 
     def test_a_review_that_needs_a_person_does_not_pass_the_source_check(self) -> None:
         board = storyboard()
         board["scenes"][0]["narration"] = "In 2099, the claim changed."
         compose(board, "hook-story-cta", self.root / "changed", source_text=SOURCE, style_id="data-newsroom")
-        result = skill("video.evaluation").handle(request(self.workspace, {"video": self.video, "approved-timeline": self.root / "changed", "resolved-media-profile": self.profile}), self.workspace)
+        result = skill("video.evaluation").handle(request(self.workspace, {"captioned-video": self.video, "approved-timeline": self.root / "changed", "resolved-media-profile": self.profile}), self.workspace)
         self.assertFalse(result["verdicts"]["source-backed-visuals"]["passed"])
 
     def test_a_profile_without_a_canvas_does_not_pass_the_format(self) -> None:
         self.profile.write_text("{}", encoding="utf-8")
-        result = skill("video.validation").handle(request(self.workspace, {"video": self.video, "resolved-media-profile": self.profile}), self.workspace)
+        result = skill("video.validation").handle(request(self.workspace, {"captioned-video": self.video, "resolved-media-profile": self.profile}), self.workspace)
         self.assertFalse(result["verdicts"]["format-matches-profile"]["passed"])
 
     def test_the_thumbnail_is_a_png(self) -> None:
-        result = skill("thumbnail.capture").handle(request(self.workspace, {"video": self.video}), self.workspace)
+        result = skill("thumbnail.capture").handle(request(self.workspace, {"captioned-video": self.video}), self.workspace)
         self.assertTrue(result["verdicts"]["still-exists"]["passed"])
         self.assertEqual(b"\x89PNG", (self.workspace / "thumbnail.png").read_bytes()[:4])
 
@@ -99,7 +99,7 @@ class DeliverySkillsTests(unittest.TestCase):
             skill("captions.verification").handle(request(self.workspace, {"video": self.video}), self.workspace)
 
     def review(self) -> Path:
-        result = skill("video.evaluation").handle(request(self.workspace, {"video": self.video, "approved-timeline": self.timeline, "resolved-media-profile": self.profile}), self.workspace)
+        result = skill("video.evaluation").handle(request(self.workspace, {"captioned-video": self.video, "approved-timeline": self.timeline, "resolved-media-profile": self.profile}), self.workspace)
         self.assertEqual({"quality-policy-evaluated", "source-backed-visuals", "no-empty-frames"}, set(result["verdicts"]))
         return self.workspace / result["outputs"]["review-report"]
 

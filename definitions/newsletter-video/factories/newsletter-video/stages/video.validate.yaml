@@ -4,7 +4,7 @@ name: Validate video
 objective: Validate the final video technically.
 
 input_artifacts:
-  - video
+  - captioned-video
   - resolved-media-profile
 
 output_artifacts:
