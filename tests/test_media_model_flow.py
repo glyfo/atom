@@ -88,7 +88,7 @@ class MediaModelFlowTests(unittest.TestCase):
     def test_every_combination_of_the_recipe_runs_its_lines_in_turn_and_hands_each_result_to_the_next(self) -> None:
         recipe = load_recipe(FACTORY / "recipes" / "newsletter-video.yaml")
         combinations = list(all_choices(recipe))
-        self.assertEqual(len(combinations), 8)
+        self.assertEqual(len(combinations), 12)
         for choices in combinations:
             with self.subTest(**choices):
                 plan = make_plan(recipe, self.snapshots, choices)

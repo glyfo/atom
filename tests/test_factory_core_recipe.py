@@ -35,7 +35,7 @@ class RecipeTests(unittest.TestCase):
         self.assertEqual(sorted(self.recipe.slots), ["content", "soundtrack", "voice"])
         self.assertEqual(sorted(self.recipe.slots["voice"]), ["own", "synthesis"])
         self.assertEqual(self.recipe.slots["content"]["skip"], ())
-        self.assertEqual(self.recipe.default, {"voice": "synthesis", "soundtrack": "none", "content": "skip"})
+        self.assertEqual(self.recipe.default, {"voice": "synthesis", "soundtrack": "ambient", "content": "skip"})
 
     def test_a_slot_with_one_option_or_a_default_that_is_not_an_option_is_refused(self) -> None:
         with TemporaryDirectory() as temporary:
@@ -77,7 +77,7 @@ class RecipeTests(unittest.TestCase):
             self.assertEqual(len(delivered), len(set(delivered)), choices)
             self.assertIn("video-package", delivered)
             count += 1
-        self.assertEqual(count, 8)
+        self.assertEqual(count, 12)
 
     def test_what_the_operator_brings_chooses_the_options(self) -> None:
         self.assertEqual(infer_choices(self.recipe, self.lines, BASE), self.recipe.default)

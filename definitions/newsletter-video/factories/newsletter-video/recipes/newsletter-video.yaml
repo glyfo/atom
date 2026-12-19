@@ -19,6 +19,8 @@ slots:
     own:
       - narration-intake
   soundtrack:
+    ambient:
+      - soundtrack-ambient
     none:
       - soundtrack-silence
     music:
@@ -30,5 +32,5 @@ slots:
 
 default:
   voice: synthesis
-  soundtrack: none
+  soundtrack: ambient
   content: skip

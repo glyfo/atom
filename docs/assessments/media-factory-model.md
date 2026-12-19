@@ -40,6 +40,7 @@ Thirteen Lines, 26 Stages, 32 Skills and 40 Artifacts, and a recipe that says wh
 | `profile-resolution` | `profile.resolve` | the profile of the production |
 | `narration-synthesis` | `narration.produce` | the narration, generated |
 | `narration-intake` | `narration.accept` | the narration, recorded by a person |
+| `soundtrack-ambient` | `soundtrack.generate` | an original generated ambient bed (the default) |
 | `soundtrack-silence` | `soundtrack.silence` | a silent soundtrack |
 | `soundtrack-music` | `soundtrack.prepare` | the music as the soundtrack |
 | `editorial-development` | `treatment.design`, `treatment.approve`, `storyboard.plan`, `storyboard.approve` | approved treatment, approved storyboard, narrative, scene plan |
@@ -118,7 +119,7 @@ Core has no input that can be missing, and this version keeps it that way. The o
 | Old optional input | In the model |
 | --- | --- |
 | Narration recorded by a person | `voice-audio` is delivered by `narration-synthesis` (generated) or by `narration-intake` (recorded, and checked against the plan) |
-| Music | `soundtrack` is delivered by `soundtrack-silence` or by `soundtrack-music`, and `audio.mix` always receives one |
+| Music | `soundtrack` is delivered by `soundtrack-ambient` (default), `soundtrack-silence` or `soundtrack-music`, and `audio.mix` always receives one |
 | Request for content | `content-adaptation` receives a `deliverable-request` and runs only when someone makes the request |
 | Storyboard seed | The same pattern, an alternative Line that delivers the brief of the storyboard. It is not built until it is needed |
 

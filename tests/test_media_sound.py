@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import json
+import math
+import struct
+import wave
 from pathlib import Path
 import shutil
 from tempfile import TemporaryDirectory
@@ -16,6 +19,9 @@ from atom_media.voice import status as voice_status
 from tests.media_support import DEFINITIONS, BRAND, profile_inputs, request, resolved_profile, tone, video
 from tests.skills import skill
 from atom_media.tools import duration_of
+from atom_media.audio import measure_levels
+from atom_media.errors import MediaError
+from atom_media.music import render
 
 HOME = Path.home() / "Library" / "Application Support" / "Atom"
 NEEDS_FFMPEG = unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "ffmpeg is needed")
@@ -23,6 +29,10 @@ NEEDS_FFMPEG = unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffpr
 
 def artifact(line: str, name: str):  # type: ignore[no-untyped-def]
     return load_definitions(DEFINITIONS, "newsletter-video", line).artifacts[name]
+
+
+def target_seconds_of(profile: Path) -> float:
+    return float(json.loads(profile.read_text())["format"]["target_duration_seconds"])
 
 
 class ProfileTests(unittest.TestCase):
@@ -85,6 +95,43 @@ class SoundTests(unittest.TestCase):
         work = self.work("silence")
         result = skill("silence.generation").handle(request(work, {"scene-plan": self.plan, "resolved-media-profile": self.profile}), work)
         self.assertTrue(result["verdicts"]["length-matches-plan"]["passed"], result)
+
+    def test_an_original_ambient_bed_is_as_long_as_the_target_quiet_unclipped_and_dark(self) -> None:
+        work = self.work("ambient")
+        result = skill("music.generation").handle(request(work, {"resolved-media-profile": self.profile}, outputs=("soundtrack",)), work)
+        self.assertTrue(all(item["passed"] for item in result["verdicts"].values()), result)
+        self.assertEqual({"length-matches-target", "level-within-window", "true-peak-below-limit", "not-silent"}, set(result["verdicts"]))
+        bed = work / "soundtrack.wav"
+        self.assertAlmostEqual(target_seconds_of(self.profile) + 0.5, duration_of(bed), delta=0.1)
+        levels = measure_levels(bed)
+        self.assertAlmostEqual(-26.0, float(levels["integrated_lufs"]), delta=1.0)  # type: ignore[arg-type]
+        self.assertLess(float(levels["true_peak_dbtp"]), -3.0)  # type: ignore[arg-type]
+        self.assertEqual([], contract_problems(artifact("soundtrack-ambient", "soundtrack"), bed))
+
+    def test_the_bed_is_deterministic_for_a_seed_and_differs_between_seeds(self) -> None:
+        a, b, c = (self.root / name for name in ("a.wav", "b.wav", "c.wav"))
+        render(a, 6, seed=3); render(b, 6, seed=3); render(c, 6, seed=4)
+        self.assertEqual(a.read_bytes(), b.read_bytes())
+        self.assertNotEqual(a.read_bytes(), c.read_bytes())
+
+    def test_the_bed_is_a_soft_pad_with_its_energy_low_and_fades_at_both_ends(self) -> None:
+        path = self.root / "pad.wav"
+        render(path, 8, seed=1)
+        with wave.open(str(path)) as handle:
+            self.assertEqual((48000, 2), (handle.getframerate(), handle.getnchannels()))
+            samples = struct.unpack(f"<{handle.getnframes() * 2}h", handle.readframes(handle.getnframes()))
+        mono = [(samples[i] + samples[i + 1]) / 65536 for i in range(0, len(samples), 2)]
+        self.assertLess(max(abs(x) for x in mono), 0.5)
+        rms = lambda part: (sum(x * x for x in part) / len(part)) ** 0.5  # noqa: E731
+        self.assertLess(rms(mono[:2400]), rms(mono[96000:100000]) / 3)  # the first 50 ms are still fading in
+        self.assertLess(rms(mono[-2400:]), rms(mono[96000:100000]) / 3)
+        # nothing harsh: the energy above 2 kHz, found by differencing, is a tiny fraction of the whole
+        edges = [mono[i + 1] - mono[i] for i in range(len(mono) - 1)]
+        self.assertLess(rms(edges), 0.25 * rms(mono) * 2 * math.pi * 1000 / 48000 * 3)
+
+    def test_a_bed_shorter_than_its_fades_is_refused(self) -> None:
+        with self.assertRaises(MediaError):
+            render(self.root / "short.wav", 3)
 
     def test_music_is_trimmed_to_the_plan_and_kept_under_the_narration(self) -> None:
         work = self.work("music")

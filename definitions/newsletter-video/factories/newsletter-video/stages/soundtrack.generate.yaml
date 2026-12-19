@@ -1,0 +1,23 @@
+id: soundtrack.generate
+version: 1.0.0
+name: Generate soundtrack
+objective: Generate an original ambient music bed as long as the target of the format, so the video has music with no rights to clear.
+
+input_artifacts:
+  - resolved-media-profile
+
+output_artifacts:
+  - soundtrack
+
+execution:
+  mode: deterministic
+  executor: logic
+
+skills:
+  - music.generation
+
+acceptance:
+  length-matches-target: The bed is as long as the target duration of the format, plus a short tail, within 0.1 s.
+  level-within-window: The integrated loudness is within 2 LU of -26 LUFS, well under the narration.
+  true-peak-below-limit: The true peak is below -3 dBTP, so nothing clips.
+  not-silent: The bed is audible.
