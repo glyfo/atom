@@ -1,0 +1,7 @@
+id: blueprint.verification
+version: 1.0.0
+name: Blueprint verification
+description: Check the draft of the video blueprint against the content brief and the storyboard rules before a person is asked to approve the treatment.
+implementation:
+  type: executable
+  entrypoint: run.py

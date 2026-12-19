@@ -1,0 +1,10 @@
+id: video-blueprint-draft
+version: 1.0.0
+name: Video blueprint draft
+description: The first version of the blueprint that the director writes, before it is checked. The title, the narrative and the scenes of a video, each scene with the excerpts of the newsletter that support it.
+format: json
+contract:
+  required_fields:
+    - title
+    - narrative
+    - scenes

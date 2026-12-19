@@ -9,7 +9,7 @@ input_artifacts:
 
 output_artifacts:
   - narrative
-  - video-blueprint
+  - video-blueprint-draft
   - directorial-treatment
 
 execution:
