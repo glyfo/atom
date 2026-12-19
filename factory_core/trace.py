@@ -73,7 +73,7 @@ def _skill_events(artifacts: ArtifactStore, ref: object, at: str, seen: set[str]
     return [_event(str(item["name"]), at, **{f"skill.{key}": value for key, value in dict(item.get("attributes", {})).items()}) for item in found if isinstance(item, dict) and "name" in item]
 
 
-def _attempt_span(run_id: str, stage_span: str, record: AttemptRecord, artifacts: ArtifactStore, producers: dict[str, str], extra: dict[str, object] | None = None, seen: set[str] | None = None) -> dict[str, object]:
+def _attempt_span(run_id: str, stage_span: str, record: AttemptRecord, artifacts: ArtifactStore, producers: dict[str, str], extra: dict[str, object] | None = None, seen: set[str] | None = None, own_events: list[dict[str, object]] | None = None) -> dict[str, object]:
     events: list[dict[str, object]] = []
     for entry in record["executors"]:
         events.append(_event("executor.entry", record["started_at"], **{
@@ -90,6 +90,7 @@ def _attempt_span(run_id: str, stage_span: str, record: AttemptRecord, artifacts
         ref = artifacts.get(run_id, instance_id)
         events.append(_event("artifact.produced", ended, **{"aif.artifact.id": ref.artifact_id, "aif.artifact.type": ref.type, "aif.artifact.digest": ref.sha256}))
         events.extend(_skill_events(artifacts, ref, ended, seen))
+    events.extend(_event(str(item["name"]), ended, **{f"skill.{key}": value for key, value in dict(item.get("attributes", {})).items()}) for item in (own_events or []) if "name" in item)
     links = [
         {"traceId": trace_id(run_id), "spanId": producers.get(item, span_id(run_id, "run")), "attributes": _attributes({"aif.artifact.id": item})}
         for item in record["inputs"]
@@ -108,7 +109,8 @@ def _attempt_span(run_id: str, stage_span: str, record: AttemptRecord, artifacts
     }
 
 
-def build_trace(records: RecordStore, artifacts: ArtifactStore, run_id: str, stage_order: list[str], service_name: str = "factory-core", attempt_attributes: dict[tuple[str, int], dict[str, object]] | None = None, seen_events: set[str] | None = None) -> dict[str, object]:
+def build_trace(records: RecordStore, artifacts: ArtifactStore, run_id: str, stage_order: list[str], service_name: str = "factory-core", attempt_attributes: dict[tuple[str, int], dict[str, object]] | None = None, seen_events: set[str] | None = None,
+                attempt_events: dict[tuple[str, int], list[dict[str, object]]] | None = None, run_attributes: dict[str, object] | None = None) -> dict[str, object]:
     """Return the OTLP/JSON trace of one Run. `stage_order` is the order of the Line, so that the view reads like the Line.
 
     `attempt_attributes` adds what an implementation knows about an Attempt and the records do not hold (for example the agent that ran it), by (Stage, number)."""
@@ -136,11 +138,12 @@ def build_trace(records: RecordStore, artifacts: ArtifactStore, run_id: str, sta
             "startTimeUnixNano": _nano(first), "endTimeUnixNano": _nano(last), "status": _status(latest["status"]),
             "attributes": _attributes({"aif.stage.id": stage_id, "aif.stage.version": latest["stage_version"], "aif.stage.status": latest["status"], "aif.stage.attempts": len(attempts)}),
         })
-        spans.extend(_attempt_span(run_id, stage_span, record, artifacts, producers, (attempt_attributes or {}).get((stage_id, record["number"])), seen_events) for record in attempts)
+        spans.extend(_attempt_span(run_id, stage_span, record, artifacts, producers, (attempt_attributes or {}).get((stage_id, record["number"])), seen_events,
+                                (attempt_events or {}).get((stage_id, record["number"]))) for record in attempts)
     spans.insert(0, {
         "traceId": trace_id(run_id), "spanId": root, "name": f"run {run['line']}", "kind": "SPAN_KIND_INTERNAL",
         "startTimeUnixNano": _nano(run["started_at"]), "endTimeUnixNano": _nano(run.get("ended_at", run["started_at"])), "status": _status(run["status"]),
-        "attributes": _attributes({"aif.run.id": run_id, "aif.run.status": run["status"], "aif.run.wait_reason": run.get("wait_reason"), "aif.run.revisions": len(history), "aif.definition.digest": run.get("definition_digest")}),
+        "attributes": _attributes({"aif.run.id": run_id, "aif.run.status": run["status"], "aif.run.wait_reason": run.get("wait_reason"), "aif.run.revisions": len(history), **(run_attributes or {}), "aif.definition.digest": run.get("definition_digest")}),
     })
     resource = _attributes({
         "service.name": service_name, "aif.factory.id": run["factory"], "aif.factory.version": run["factory_version"],

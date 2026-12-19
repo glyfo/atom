@@ -181,7 +181,11 @@ def main(argv: Optional[list[str]] = None) -> int:
     for command, help_text in (("progress", "Show where a production is and what it waits for"), ("cost", "Show what the Skills of a production reported as cost")):
         item = factory_sub.add_parser(command, help=help_text)
         item.add_argument("production_id")
-    for item in (produce, decide, *(factory_sub.choices[name] for name in ("progress", "cost"))):
+    revise = factory_sub.add_parser("revise", help="Make again the Line that a person rejected, as a new Run, and continue the production")
+    revise.add_argument("production_id")
+    revise.add_argument("--line", help="The Line to make again, when more than one failed")
+    revise.add_argument("--reason", default="", help="Why; by default, the reason of the rejection")
+    for item in (produce, decide, revise, *(factory_sub.choices[name] for name in ("progress", "cost"))):
         item.add_argument("--productions-dir", type=Path, help="Where productions live (defaults to <atom-run>/productions)")
     approve_brand = factory_sub.add_parser("approve-brand-profile", help="Approve and store a reviewed Brand Profile candidate")
     approve_brand.add_argument("candidate", type=Path)
@@ -471,7 +475,7 @@ def main(argv: Optional[list[str]] = None) -> int:
                     "formats": catalog(FORMAT_DIR),
                     "quality": catalog(QUALITY_DIR),
                 }
-            elif args.factory_command in ("produce", "decide", "progress", "cost"):
+            elif args.factory_command in ("produce", "decide", "revise", "progress", "cost"):
                 from factory_adapters.produce import ProduceError, Workbench, parse_pairs
                 try:
                     bench = Workbench(args.productions_dir or factory_runs_root() / "productions", args.production_id)
@@ -488,6 +492,8 @@ def main(argv: Optional[list[str]] = None) -> int:
                                 raise ProduceError(f"A finding is TARGET:DEFECT[:NOTE]; '{text}' is not")
                             findings.append({"target": target.strip(), "defect": defect.strip(), **({"note": note.strip()} if note.strip() else {})})
                         output = bench.decide(not args.reject, args.role, args.reason, args.stage, findings)
+                    elif args.factory_command == "revise":
+                        output = bench.revise(args.line, args.reason)
                     elif args.factory_command == "progress":
                         output = bench.progress()
                     else:

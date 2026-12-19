@@ -58,7 +58,11 @@ def handle(request: Mapping[str, object], workspace: Path, generate: Generator |
     have = {str(item.get("scene_id")) for item in present}
     defective = {str(item.get("scene_id")): [found["defect"] for found in item.get("defects", [])] for item in present if item.get("defects")}  # type: ignore[union-attr]
     unchecked = [str(item.get("scene_id")) for item in present if (item.get("quality_checks") or {}).get("ocr") == "unavailable"]  # type: ignore[union-attr]
-    return {"outputs": {"asset-set": "asset-set"}, "verdicts": {
+    spent = sum(float(item.get("cost_usd") or 0.0) for item in present)  # type: ignore[union-attr]
+    looked = [try_ for item in present for try_ in item.get("attempts", [])]  # type: ignore[union-attr]
+    tokens = {"input": sum(int((try_.get("vision_tokens") or {}).get("input", 0)) for try_ in looked), "output": sum(int((try_.get("vision_tokens") or {}).get("output", 0)) for try_ in looked)}
+    reviewed = [try_ for try_ in looked if try_.get("vision_cost_usd")]
+    return {"outputs": {"asset-set": "asset-set"}, **({"cost": {"amount": round(spent, 6), "currency": "USD"}, "tokens": tokens} if reviewed else {}), "verdicts": {
         "images-are-clean": verdict(not defective, "no picture draws words and none repeats another" + (f" (text not checked in {', '.join(unchecked)}: no OCR)" if unchecked else "") if not defective
                                     else "after every attempt: " + "; ".join(f"{scene}: {', '.join(found)}" for scene, found in defective.items())),
         "asset-completeness": verdict(set(needed) <= have and len(planned) > 0, f"{len(have)} images for {len(needed)} scenes that need one"),

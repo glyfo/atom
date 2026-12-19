@@ -18,7 +18,8 @@ from atom_skill.media import planned_seconds
 def handle(request: Mapping[str, object], workspace: Path) -> dict[str, object]:
     bound = limits(request)
     voice, seconds = produced_path(request, "voice-audio"), planned_seconds(request)
-    within, detail = within_limits(measure_levels(voice), bound)
+    # The voice is checked as a voice: it only has to be loud enough to mix. The target loudness is the one of the final mix (mix.evaluation).
+    within, detail = within_limits(measure_levels(voice), {name: value for name, value in bound.items() if name not in ("target_lufs", "lufs_tolerance")})
     length = duration_of(voice)
     return {"outputs": {}, "verdicts": {"narration-fits-plan": verdict(length <= seconds + bound["plan_tolerance_seconds"], f"{length:.1f} s for a plan of {seconds:.1f} s"), "audio-within-limits": verdict(within, detail)}}
 

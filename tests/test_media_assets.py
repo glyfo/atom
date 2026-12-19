@@ -105,15 +105,15 @@ class AssetTests(unittest.TestCase):
         Image.frombytes("L", (width, height), rows).convert("RGB").save(path)
 
     def test_a_picture_that_almost_repeats_another_is_made_again_with_a_new_seed(self) -> None:
-        seeds: list[object] = []
+        calls: dict[str, int] = {}
 
         def generator(prompt: str, path: Path, width: int, height: int, steps: int, seed: int | None = None) -> dict:
-            seeds.append(seed)
-            if seed is None:
+            calls[prompt] = calls.get(prompt, 0) + 1
+            if calls[prompt] == 1:
                 Image.new("RGB", (width, height), (90, 90, 90)).save(path)  # every first picture is the same flat grey
             else:
-                self.noise(path, width, height, seed)
-            return {"profile": "fake-model", "seed": seed if seed is not None else 7}
+                self.noise(path, width, height, seed or 0)
+            return {"profile": "fake-model"}
 
         result, work = self.produce(self.two_images(), generator)
         records = json.loads((work / result["outputs"]["asset-set"] / "asset-plan.json").read_text())["assets"]
@@ -125,6 +125,45 @@ class AssetTests(unittest.TestCase):
         self.assertEqual([], second["defects"])
         self.assertTrue(result["verdicts"]["images-are-clean"]["passed"], result["verdicts"])
         self.assertEqual(3, len(json.loads((work / result["outputs"]["asset-set"] / "trace-events.json").read_text())))
+
+    def test_every_picture_is_made_with_a_known_seed_and_the_record_keeps_it(self) -> None:
+        sent: list[int | None] = []
+
+        def generator(prompt: str, path: Path, width: int, height: int, steps: int, seed: int | None = None) -> dict:
+            sent.append(seed)
+            self.noise(path, width, height, seed or 0)
+            return {"profile": "fake-model", "seed": -1}  # the server's own answer when it chose the seed: it says nothing
+
+        result, work = self.produce(self.with_image(), generator)
+        record = json.loads((work / result["outputs"]["asset-set"] / "asset-plan.json").read_text())["assets"][0]
+        self.assertEqual(1, len(sent))
+        self.assertIsInstance(sent[0], int)
+        self.assertEqual(sent[0], record["seed"])
+        self.assertEqual(sent[0], record["attempts"][0]["seed"])
+
+    def test_a_picture_that_the_model_sees_as_two_photographs_is_made_again_and_the_review_is_paid_and_reported(self) -> None:
+        from unittest import mock
+        calls: list[int] = []
+
+        def generator(prompt: str, path: Path, width: int, height: int, steps: int, seed: int | None = None) -> dict:
+            calls.append(1)
+            self.noise(path, width, height, seed or 0)
+            return {"profile": "fake-model"}
+
+        def judge(path: Path) -> dict:
+            first = len(calls) == 1
+            return {"single_photograph": not first, "words_in_image": False, "flat_opaque_block": False, "notes": ["two stacked photographs"] if first else [],
+                    "cost_usd": 0.07, "tokens": {"input": 1000, "output": 100}, "seconds": 4.0}
+
+        with mock.patch("atom_media.image_review.review", side_effect=judge):
+            result, work = self.produce(self.with_image(), generator)
+        record = json.loads((work / result["outputs"]["asset-set"] / "asset-plan.json").read_text())["assets"][0]
+        self.assertEqual(["stacked-frames"], [item["defect"] for item in record["attempts"][0]["defects"]])
+        self.assertEqual(2, len(record["attempts"]))
+        self.assertEqual([], record["defects"])
+        self.assertAlmostEqual(0.14, record["cost_usd"], places=6)
+        self.assertEqual({"amount": 0.14, "currency": "USD"}, result["cost"])
+        self.assertEqual({"input": 2000, "output": 200}, result["tokens"])
 
     def test_a_scene_that_keeps_repeating_after_every_attempt_fails_the_criterion_and_says_why(self) -> None:
         calls: list[int] = []
@@ -141,14 +180,16 @@ class AssetTests(unittest.TestCase):
     @unittest.skipUnless(__import__("atom_media.image_checks", fromlist=["x"]).ocr_available(), "tesseract is not installed")
     def test_a_picture_with_words_drawn_in_it_is_made_again(self) -> None:
         from PIL import ImageDraw, ImageFont
+        calls: list[int] = []
 
         def generator(prompt: str, path: Path, width: int, height: int, steps: int, seed: int | None = None) -> dict:
             self.noise(path, width, height, seed or 0)  # a background with relief, as a photograph has
-            if seed is None:
+            calls.append(1)
+            if len(calls) == 1:
                 image = Image.open(path).convert("RGB")
                 ImageDraw.Draw(image).text((60, 200), "REMEMBER THE FACTORY", fill=(255, 255, 255), font=ImageFont.load_default(size=110))
                 image.save(path)
-            return {"profile": "fake-model", "seed": seed}
+            return {"profile": "fake-model"}
 
         result, work = self.produce(self.with_image(), generator)
         record = json.loads((work / result["outputs"]["asset-set"] / "asset-plan.json").read_text())["assets"][0]

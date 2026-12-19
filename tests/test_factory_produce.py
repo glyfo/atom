@@ -120,6 +120,32 @@ class ProduceTests(unittest.TestCase):
         gate = next((self.root / "productions" / "p1" / "gates").rglob("*.json"))
         self.assertEqual([{"target": "track", "defect": "click", "note": "at 0:12"}], json.loads(gate.read_text())["findings"])
 
+    def test_a_rejected_line_is_made_again_as_a_new_run_and_the_failed_one_stays_in_the_trace(self) -> None:
+        self.start()
+        failed = self.bench.decide(False, "editor", "the track has a click", findings=[{"target": "track", "defect": "click"}])
+        self.assertEqual("failed", failed["status"])
+        with self.assertRaises(ProduceError):
+            Workbench(self.root / "productions", "p1", executors).revise("nope", "x")  # a Line that did not fail cannot be revised
+        again = self.bench.revise()
+        self.assertEqual("waiting", again["status"])  # the Line was made again and waits for a person once more
+        self.assertEqual(["track.review"], [item["stage"] for item in again["decisions_wanted"]])
+        self.assertTrue(again["decisions_wanted"][0]["run"].endswith("--r2"))
+        revision = next((self.root / "productions" / "p1" / "records" / "productions" / "p1.revisions").glob("*.json"))
+        body = json.loads(revision.read_text(encoding="utf-8"))
+        self.assertEqual("the track has a click", body["reason"])  # the reason of the rejection is the default reason of the revision
+        self.assertEqual([{"target": "track", "defect": "click"}], body["feedback"][0]["findings"])
+        trace = json.loads((self.root / "productions" / "p1" / "trace.json").read_text(encoding="utf-8"))
+        runs = {next(item["value"]["stringValue"] for item in resource["resource"]["attributes"] if item["key"] == "aif.run.id"): resource for resource in trace["resourceSpans"]}
+        old, new = body["previous_run"], body["run"]
+        self.assertIn(old, runs)
+        self.assertIn(new, runs)
+        root = lambda resource: {item["key"]: next(iter(item["value"].values())) for item in resource["scopeSpans"][0]["spans"][0]["attributes"]}
+        self.assertEqual(new, root(runs[old])["aif.run.superseded_by"])
+        self.assertEqual(old, root(runs[new])["aif.run.revises"])
+        # a Line that has not failed, and a Run that is done, are never revised
+        with self.assertRaises(ProduceError):
+            self.bench.revise()
+
     def test_an_existing_production_refuses_new_inputs_and_an_unknown_one_is_not_found(self) -> None:
         self.start()
         with self.assertRaises(ProduceError):

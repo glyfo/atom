@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 
-from atom_media import image_checks
+from atom_media import image_checks, image_review
 
 
 class SceneAssetError(ValueError):
@@ -246,7 +246,9 @@ def build_scene_assets(project_dir: Path, *, generate_missing: bool, scene_ids: 
                   if item.get("scene_id") != scene_id and item.get("path") and (project / item["path"]).is_file()
                   and (hashed := image_checks.fingerprint(project / item["path"])) is not None}
         tries: list[dict[str, Any]] = []
-        seed: int | None = None
+        can_seed = "seed" in inspect.signature(generate).parameters  # type: ignore[arg-type]
+        # The seed is chosen here and sent, so that it is always known: the server answered -1 when it chose one, and that picture could not be made again.
+        seed: int | None = secrets.randbelow(2**31) if can_seed else None
         while True:
             started = time.monotonic()
             generated = generate(full_prompt, target, width, height, steps, seed=seed) if seed is not None else generate(full_prompt, target, width, height, steps)  # type: ignore[misc]
@@ -259,12 +261,18 @@ def build_scene_assets(project_dir: Path, *, generate_missing: bool, scene_ids: 
                     target.unlink(missing_ok=True)
                     raise
             found, measured = image_checks.defects(target, others)
-            tries.append({"attempt": len(tries) + 1, "seed": generated.get("resolved_seed", generated.get("seed", seed)), "elapsed_ms": elapsed, "sha256": _digest(target),
-                          "defects": found, "measured": measured})
+            judgment: dict[str, Any] | None = None
+            if not found:  # the review costs money: it looks only at a picture that the cheap checks passed
+                judgment = image_review.review(target)
+                measured["vision"] = "unavailable" if "unavailable" in judgment else "made"
+                found = image_review.defects_of(judgment)
+            tries.append({"attempt": len(tries) + 1, "seed": seed if seed is not None else generated.get("resolved_seed", generated.get("seed")), "elapsed_ms": elapsed, "sha256": _digest(target),
+                          "defects": found, "measured": measured, "vision_cost_usd": (judgment or {}).get("cost_usd", 0.0), "vision_tokens": (judgment or {}).get("tokens"),
+                          "vision_notes": (judgment or {}).get("notes", []), "vision_unavailable": (judgment or {}).get("unavailable")})
             trace_events.append({"name": "image.attempt", "attributes": {"scene": scene_id, "attempt": len(tries), "seed": tries[-1]["seed"], "elapsed_ms": elapsed,
                                                                          "sha256": tries[-1]["sha256"], "defects": ", ".join(str(item["defect"]) for item in found) or "none",
-                                                                         "ocr": measured["ocr"]}})
-            if not found or len(tries) >= MAXIMUM_IMAGE_ATTEMPTS or "seed" not in inspect.signature(generate).parameters:  # type: ignore[arg-type]
+                                                                         "ocr": measured["ocr"], "vision": measured.get("vision", "not-made"), "vision_cost_usd": tries[-1]["vision_cost_usd"]}})
+            if not found or len(tries) >= MAXIMUM_IMAGE_ATTEMPTS or not can_seed:
                 break
             target.unlink(missing_ok=True)  # another picture of the same prompt: a new seed, since the same request returns the same picture
             seed = secrets.randbelow(2**31)
@@ -275,15 +283,14 @@ def build_scene_assets(project_dir: Path, *, generate_missing: bool, scene_ids: 
             "runtime": "connected-image-endpoint", "attempts": tries, "defects": found, "quality_checks": measured,
             "total_elapsed_ms": sum(item["elapsed_ms"] for item in tries),
             "provenance": {"kind": "model-generated", "provider": generated.get("provider") or "Atom Server"},
-            "cost_usd": generated.get("cost_usd", 0.0),
+            "cost_usd": round(generated.get("cost_usd", 0.0) + sum(item["vision_cost_usd"] for item in tries), 6),
             "rights": {"status": "model-terms-not-verified", "review_required": True},
             "rights_review_status": "not_reviewed",
         }
         if prompt_rewrite:
             record["prompt_rewrite"] = prompt_rewrite
-        for key in ("seed", "resolved_seed"):
-            if isinstance(generated.get(key), int):
-                record[key] = generated[key]
+        if tries[-1]["seed"] is not None:
+            record["seed"] = tries[-1]["seed"]  # the seed that made the kept picture; the same prompt and seed give the same picture
         execution = generated.get("execution")
         if isinstance(execution, dict):
             record["generation_execution"] = {

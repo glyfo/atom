@@ -58,6 +58,25 @@ class DefectsTest(unittest.TestCase):
             self.assertEqual({"scene": "scene-1", "distance": 0, "colour_distance": 0.3}, measured["nearest_picture"])
 
 
+class ImageReviewTest(unittest.TestCase):
+    def test_the_review_is_off_unless_it_is_asked_for_and_never_passes_a_picture_it_did_not_see(self) -> None:
+        import os
+        from unittest import mock
+        from atom_media import image_review
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("ATOM_IMAGE_REVIEW", None)
+            self.assertFalse(image_review.available())
+            judgment = image_review.review(Path("x.png"))
+        self.assertIn("unavailable", judgment)
+        self.assertEqual([], image_review.defects_of(judgment))  # nothing is claimed about a picture that was not seen
+
+    def test_what_the_model_saw_becomes_defects(self) -> None:
+        from atom_media.image_review import defects_of
+        seen = {"single_photograph": False, "words_in_image": True, "flat_opaque_block": True, "notes": ["two photographs"]}
+        self.assertEqual(["stacked-frames", "text-in-image", "flat-block"], [item["defect"] for item in defects_of(seen)])
+        self.assertEqual([], defects_of({"single_photograph": True, "words_in_image": False, "flat_opaque_block": False, "notes": []}))
+
+
 PICTURES = Path(__file__).resolve().parent / "fixtures" / "pictures"
 
 

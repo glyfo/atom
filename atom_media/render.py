@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import json
+import os
 from pathlib import Path
 import shutil
+import time
 
 from atom_media.errors import MediaError
 from atom_media.project import read_json
@@ -19,24 +22,43 @@ def needs_gpu(project: Path) -> bool:
     return any(isinstance(item, dict) and (item.get("render_requirements") or {}).get("webgl") is True for item in read_json(plan).get("scenes", []))  # type: ignore[union-attr]
 
 
-def render_project(project: Path, output: Path, quality: str = "high") -> None:
+def render_project(project: Path, output: Path, quality: str = "high", provider: str | None = None) -> dict[str, object]:
     """Render the project here, or on the GPU of the Atom Server when a scene needs WebGL. A preview asks for `draft` quality; the server takes `draft`, `standard` or `high`."""
     # The renderer builds `hyperframes-project/` from the project. One that an earlier render left in the Artifact holds links to the same files,
     # and the build refuses to copy a file onto itself. It is a product of the render, so it goes.
     shutil.rmtree(project / "hyperframes-project", ignore_errors=True)
-    if needs_gpu(project):
+    # The provider is chosen by what the scenes need, and a person can ask for the GPU of the node for any video (ATOM_RENDER_PROVIDER=remote.gpu).
+    requested = provider or os.environ.get("ATOM_RENDER_PROVIDER") or None
+    if requested not in (None, "local.cpu", "remote.gpu"):
+        raise MediaError(f"The render provider '{requested}' is not known: use local.cpu or remote.gpu")
+    started = time.monotonic()
+    info: dict[str, object] = {"quality": quality, "needs_gpu": needs_gpu(project)}
+    if info["needs_gpu"] or requested == "remote.gpu":
         from atom_capabilities.atom_server import AtomClientError, remote_hyperframes_render
         from atom_media.hyperframes import HyperFramesRenderError, build_hyperframes_project
 
+        info["reason"] = "a scene draws WebGL" if info["needs_gpu"] else "requested"
         try:
-            remote_hyperframes_render(build_hyperframes_project(project), output, "remote.gpu", fps=30, quality=quality)
+            result = remote_hyperframes_render(build_hyperframes_project(project), output, "remote.gpu", fps=30, quality=quality)
         except (AtomClientError, HyperFramesRenderError) as error:
             raise MediaError(f"a scene needs the GPU of an Atom Server to be drawn, and the render failed: {error}") from error
-        return
-    try:
-        render(project, output, "linkedin")
-    except RenderError as error:
-        raise MediaError(str(error)) from error
+        info.update({"provider": "remote.gpu", "render_elapsed_ms": result.get("render_elapsed_ms")})
+        try:
+            transfer = json.loads(Path(str(result["manifest"])).read_text(encoding="utf-8")).get("transfer", {})
+        except (OSError, ValueError, KeyError):
+            transfer = {}
+        info.update({"project_bytes": transfer.get("project_bytes"), "video_bytes": transfer.get("video_bytes")})
+        execution = result.get("execution") if isinstance(result.get("execution"), dict) else {}
+        info["gpu"] = {key: execution[key] for key in ("backend", "gpu", "browser_gpu", "browser_renderer", "peak_utilization_gpu_percent", "peak_memory_used_mb") if key in execution}
+    else:
+        info.update({"provider": "local.cpu", "reason": "no scene needs the GPU"})
+        try:
+            render(project, output, "linkedin")
+        except RenderError as error:
+            raise MediaError(str(error)) from error
+    info["elapsed_ms"] = round((time.monotonic() - started) * 1000)
+    info["video_bytes"] = info.get("video_bytes") or (output.stat().st_size if output.is_file() else None)
+    return info
 
 
 def stills_of(project: Path, video: Path, folder: Path) -> list[dict[str, object]]:

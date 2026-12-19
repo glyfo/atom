@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Mapping
 
@@ -20,7 +21,9 @@ def handle(request: Mapping[str, object], workspace: Path) -> dict[str, object]:
     """Render the approved timeline as it is. The master has the picture and no sound: the sound is mixed in the next Stage."""
     project = bring_project(input_path(request, "approved-timeline"), workspace / "project")
     video = workspace / "rendered-video.mp4"
-    render_project(project, video)
+    rendered = render_project(project, video)
+    # What the runtime puts in the trace of the attempt: who drew the video, how long it took and how much travelled to the node and back.
+    (workspace / "trace-events.json").write_text(json.dumps([{"name": "render.provider", "attributes": {key: value if not isinstance(value, dict) else json.dumps(value) for key, value in rendered.items() if value is not None}}]), encoding="utf-8")
     canvas = (read_json(input_path(request, "resolved-media-profile")).get("format_rules") or {}).get("canvas") or {}  # type: ignore[union-attr]
     try:
         report = validate_video(video)

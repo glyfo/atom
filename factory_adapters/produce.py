@@ -15,6 +15,7 @@ import shutil
 import subprocess
 import sys
 import time
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Callable, Mapping, Sequence
 
@@ -67,7 +68,7 @@ def login_identity() -> dict[str, str]:
 
 def real_executors(snapshot: Snapshot, artifacts: FileArtifactStore, gate: FileHumanGate, agents: agent_routing.AgentsConfig | None = None, journal: Callable[..., None] | None = None, transcript: Callable[..., None] | None = None) -> Executors:
     # A Skill is a program of its own folder. It finds `atom_skill` and `atom_media` through the one path that is set here.
-    logic = CommandSkillExecutor(commands_from_definitions(snapshot), artifacts, timeout_seconds=1800, environment={"PYTHONPATH": str(REPOSITORY)})
+    logic = CommandSkillExecutor(commands_from_definitions(snapshot), artifacts, timeout_seconds=1800, environment={"PYTHONPATH": str(REPOSITORY), **login_identity(), "ATOM_IMAGE_REVIEW": os.environ.get("ATOM_IMAGE_REVIEW", "on"), **{name: os.environ[name] for name in ("ATOM_RENDER_PROVIDER", "ATOM_IMAGE_REVIEW_MODEL") if name in os.environ}})
     agent = agent_routing.build_executor(agents or agent_routing.AgentsConfig(), artifacts, environment=login_identity(), on_execute=journal, on_transcript=transcript)
     return Executors(logic=logic, agent=agent, human=gate)
 
@@ -77,6 +78,13 @@ def definitions_root(name_or_path: str) -> Path:
     if not (root / "factories").is_dir():
         raise ProduceError(f"'{name_or_path}' is not a set of definitions: it has no factories/ directory. Known sets: {', '.join(sorted(DEFINITION_SETS))}")
     return root
+
+
+@dataclass(frozen=True)
+class LineStateOf:
+    """A Run that a revision replaced, to put it in the trace as the state of its Line."""
+    run: str
+    line: str
 
 
 class Workbench:
@@ -102,6 +110,27 @@ class Workbench:
         entry = {"run": request.run_id, "stage": request.stage_id, "attempt": request.attempt, "agent_cli": cli, "agent_model": model or "default"}
         with self._journal_path.open("a", encoding="utf-8") as journal:
             journal.write(json.dumps(entry) + "\n")
+
+    def revise(self, line: str | None = None, reason: str = "") -> dict[str, object]:
+        """Make again the Line that a person rejected, as a new Run, and continue. The reason and what was found in the rejection travel with the revision."""
+        production, gate, _artifacts, _records = self._open()
+        failed = [state for state in production.advance_free(self.id) if state.status == "failed"]
+        chosen = [state for state in failed if line in (None, state.line)]
+        if not failed:
+            raise ProduceError("No Line has failed")
+        if len(chosen) != 1:
+            raise ProduceError(f"The Line '{line}' has not failed" if line else f"{len(failed)} Lines failed; name the one to make again with --line: " + ", ".join(item.line for item in failed))
+        state = chosen[0]
+        feedback = []
+        for path in sorted((self.directory / "gates" / str(state.run)).rglob("*.json")):
+            decision = json.loads(path.read_text(encoding="utf-8"))
+            if decision.get("approved") is False:
+                feedback.append({"gate": path.parent.name, "reason": decision.get("reason", ""), "findings": decision.get("findings", []), "decided_at": decision.get("decided_at")})
+        why = reason.strip() or "; ".join(str(item["reason"]) for item in feedback if item["reason"])
+        production.revise(self.id, state.line, why, feedback)
+        with keep_awake():
+            production.advance(self.id)
+        return self.progress()
 
     def _record_transcript(self, request, prompt: str, stdout: str, stderr: str, returncode: int) -> None:  # type: ignore[no-untyped-def]
         """What each agent was asked and what it answered, kept beside the production (agents/<run>--<stage>--<attempt>.*), to compare one prompt with another."""
@@ -194,17 +223,24 @@ class Workbench:
             journal = self._routing_journal()
             seen_events: set[str] = set()  # the events that a Skill left are counted once in the whole production
             spans_by_run = []
-            for state in states:
+            revisions = production.revisions(self.id)
+            revised = {str(item["run"]): item for item in revisions}
+            superseded = {str(item["previous_run"]): item for item in revisions}
+            history = [(str(item["previous_run"]), str(item["line"])) for item in revisions]  # a Run that failed stays in the trace, next to the one that replaced it
+            for state in [*states, *(LineStateOf(run, line) for run, line in history)]:
                 if not state.run:
                     continue
                 extra = {(stage, number): {"aif.agent.cli": found["agent_cli"], "aif.agent.model": found["agent_model"]}
                          for (run, stage, number), found in journal.items() if run == state.run}
                 stages = list(production.snapshots[state.line].line.stages)
+                attempt_events = self._workspace_events(state.run, stages, records)
                 for stage_id in stages:
                     for record in records.attempts(state.run, stage_id):
                         if record["executors"] and record["executors"][0].get("executor") == "human" and record["inputs"]:
                             extra.setdefault((stage_id, record["number"]), {}).update(self._human_attributes(records, artifacts, gate, state.run, [(item.run, list(production.snapshots[item.line].line.stages)) for item in states if item.run], stage_id, record))
-                trace = build_trace(records, artifacts, state.run, list(production.snapshots[state.line].line.stages), service_name="atom-factory", attempt_attributes=extra, seen_events=seen_events)
+                trace = build_trace(records, artifacts, state.run, list(production.snapshots[state.line].line.stages), service_name="atom-factory", attempt_attributes=extra, seen_events=seen_events, attempt_events=attempt_events,
+                                    run_attributes={**({"aif.run.revision": revised[state.run]["revision"], "aif.run.revises": revised[state.run]["previous_run"], "aif.run.revision_reason": revised[state.run]["reason"]} if state.run in revised else {}),
+                                                    **({"aif.run.superseded_by": superseded[state.run]["run"]} if state.run in superseded else {})})
                 spans_by_run.extend(trace["resourceSpans"])  # type: ignore[arg-type]
             (self.directory / "trace.json").write_text(json.dumps({"resourceSpans": spans_by_run}, indent=1), encoding="utf-8")
             return None
@@ -222,6 +258,20 @@ class Workbench:
         with keep_awake():
             production.advance(self.id)
         return self.progress()
+
+    def _workspace_events(self, run: str, stages: list[str], records) -> dict[tuple[str, int], list[dict[str, object]]]:  # type: ignore[no-untyped-def]
+        """What a Skill wrote in `trace-events.json` of the workspace of its attempt: render provider and transfer, loudness before and after, and the like."""
+        found: dict[tuple[str, int], list[dict[str, object]]] = {}
+        for stage_id in stages:
+            for record in records.attempts(run, stage_id):
+                path = self.directory / "workspaces" / run / stage_id / f"{record['number']:03d}" / "trace-events.json"
+                try:
+                    events = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else []
+                except (OSError, ValueError):
+                    events = []
+                if events:
+                    found[(stage_id, record["number"])] = [item for item in events if isinstance(item, dict)]
+        return found
 
     @staticmethod
     def _human_attributes(records, artifacts, gate, run, lines, stage_id, record) -> dict[str, object]:  # type: ignore[no-untyped-def]

@@ -12,7 +12,7 @@ from atom_media.tools import ffmpeg
 from atom_media.audio_files import _loudness
 
 
-LIMITS = {"max_true_peak_dbtp": 0.0, "min_integrated_lufs": -30.0, "music_target_lufs": -24.0, "max_silence_seconds": 2.0, "max_tail_silence_seconds": 5.0, "plan_tolerance_seconds": 0.6}
+LIMITS = {"max_true_peak_dbtp": -1.0, "target_lufs": -16.0, "lufs_tolerance": 1.5, "min_integrated_lufs": -30.0, "music_target_lufs": -24.0, "max_silence_seconds": 2.0, "max_tail_silence_seconds": 5.0, "plan_tolerance_seconds": 0.6}
 
 
 def measure_levels(path: Path) -> dict[str, object]:
@@ -23,8 +23,11 @@ def within_limits(levels: Mapping[str, object], bound: Mapping[str, float]) -> t
     peak, lufs = levels.get("true_peak_dbtp"), levels.get("integrated_lufs")
     if peak is None or lufs is None:
         return False, "loudness could not be measured"
-    ok = float(peak) <= bound["max_true_peak_dbtp"] and float(lufs) >= bound["min_integrated_lufs"]  # type: ignore[arg-type]
-    return ok, f"{float(lufs):.1f} LUFS, true peak {float(peak):.1f} dBTP"  # type: ignore[arg-type]
+    target, tolerance = bound.get("target_lufs"), bound.get("lufs_tolerance", 1.5)
+    loud_enough = abs(float(lufs) - target) <= tolerance if target is not None else float(lufs) >= bound["min_integrated_lufs"]  # type: ignore[arg-type]
+    ok = float(peak) <= bound["max_true_peak_dbtp"] and loud_enough  # type: ignore[arg-type]
+    wanted = f", target {target:g} ±{tolerance:g} LUFS" if target is not None else ""
+    return ok, f"{float(lufs):.1f} LUFS, true peak {float(peak):.1f} dBTP{wanted}"  # type: ignore[arg-type]
 
 
 def to_wav(source: Path, target: Path, *filters: str) -> None:

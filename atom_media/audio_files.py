@@ -85,7 +85,34 @@ def _loudness(path: Path) -> dict[str, float | str | None]:
         return {"integrated_lufs": None, "true_peak_dbtp": None, "loudness_range_lu": None, "measurement": "unavailable"}
 
 
-def mix_audio(video: Path, voice: Path, output: Path, *, music: Path | None = None, duration_policy: str = "strict", music_gain: float = 0.16) -> dict[str, Any]:
+TARGET_LUFS = -16.0  # what LinkedIn, Instagram and YouTube play at without turning the video down or up
+TRUE_PEAK_LIMIT_DBTP = -1.5
+
+
+def _loudnorm_measure(path: Path) -> dict[str, float] | None:
+    """The numbers that a second loudnorm pass needs, from a first pass that only measures."""
+    result = _run([shutil.which("ffmpeg") or "ffmpeg", "-hide_banner", "-nostats", "-i", str(path), "-vn", "-af", f"loudnorm=I={TARGET_LUFS}:TP={TRUE_PEAK_LIMIT_DBTP}:LRA=11:print_format=json", "-f", "null", "-"], allow_failure=True)
+    matches = re.findall(r"\{\s*\"input_i\".*?\}", result.stderr, flags=re.DOTALL)
+    try:
+        values = json.loads(matches[-1])
+        return {key: float(values[key]) for key in ("input_i", "input_tp", "input_lra", "input_thresh", "target_offset")}
+    except (IndexError, KeyError, ValueError, TypeError):
+        return None
+
+
+def normalize_loudness(source: Path, target: Path, target_lufs: float = TARGET_LUFS) -> dict[str, Any]:
+    """Bring the sound of `source` to `target_lufs` and write the video to `target` with the picture untouched. Two passes: measure, then correct with what was measured."""
+    measured = _loudnorm_measure(source)
+    if measured is None:
+        raise MediaAudioError("The loudness of the mix could not be measured")
+    audio_filter = (f"loudnorm=I={target_lufs}:TP={TRUE_PEAK_LIMIT_DBTP}:LRA=11:measured_I={measured['input_i']}:measured_TP={measured['input_tp']}:measured_LRA={measured['input_lra']}"
+                    f":measured_thresh={measured['input_thresh']}:offset={measured['target_offset']}:linear=true")
+    _run([shutil.which("ffmpeg") or "ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", str(source), "-map", "0:v:0", "-map", "0:a:0", "-c:v", "copy", "-af", audio_filter,
+          "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-movflags", "+faststart", str(target)], timeout=600)
+    return {"target_lufs": target_lufs, "measured_before": measured}
+
+
+def mix_audio(video: Path, voice: Path, output: Path, *, music: Path | None = None, duration_policy: str = "strict", music_gain: float = 0.16, target_lufs: float | None = TARGET_LUFS) -> dict[str, Any]:
     if duration_policy not in ("strict", "fit"):
         raise MediaAudioError("duration_policy must be strict or fit")
     if not math.isfinite(music_gain) or not 0 <= music_gain <= 0.5:
@@ -137,8 +164,19 @@ def mix_audio(video: Path, voice: Path, output: Path, *, music: Path | None = No
         decode = _run([shutil.which("ffmpeg") or "ffmpeg", "-v", "error", "-i", str(temporary), "-f", "null", "-"], allow_failure=True)
         if decode.returncode:
             raise MediaAudioError("Mixed MP4 failed a full audio/video decode")
+        before = _loudness(temporary)
+        normalization: dict[str, Any] | None = None
+        if target_lufs is not None and before.get("integrated_lufs") is not None and abs(float(before["integrated_lufs"]) - target_lufs) > 0.5:  # type: ignore[arg-type]
+            normalized = temporary.with_name(temporary.stem + "-normalized.mp4")
+            try:
+                normalization = normalize_loudness(temporary, normalized, target_lufs)
+                if _run([shutil.which("ffmpeg") or "ffmpeg", "-v", "error", "-i", str(normalized), "-f", "null", "-"], allow_failure=True).returncode:
+                    raise MediaAudioError("The normalized MP4 failed a full audio/video decode")
+                os.replace(normalized, temporary)
+            finally:
+                normalized.unlink(missing_ok=True)
         levels = _loudness(temporary)
         os.replace(temporary, output)
-        return {"status": "succeeded", "skill": "audio-mix", "path": str(output), "bytes": output.stat().st_size, "sha256": _sha256(output), "video": {"codec": final_video.get("codec_name"), "width": final_video.get("width"), "height": final_video.get("height"), "duration_seconds": round(final_duration, 3)}, "audio": {"codec": final_audio.get("codec_name"), "sample_rate": int(final_audio.get("sample_rate", 0) or 0), "channels": int(final_audio.get("channels", 0) or 0), "voice": voice_info, "music": music_info, "music_gain": music_gain if music else None, "duration_policy": duration_policy, "measured_levels": levels}, "elapsed_ms": round((time.monotonic() - started) * 1000)}
+        return {"status": "succeeded", "skill": "audio-mix", "path": str(output), "bytes": output.stat().st_size, "sha256": _sha256(output), "video": {"codec": final_video.get("codec_name"), "width": final_video.get("width"), "height": final_video.get("height"), "duration_seconds": round(final_duration, 3)}, "audio": {"codec": final_audio.get("codec_name"), "sample_rate": int(final_audio.get("sample_rate", 0) or 0), "channels": int(final_audio.get("channels", 0) or 0), "voice": voice_info, "music": music_info, "music_gain": music_gain if music else None, "duration_policy": duration_policy, "measured_levels": levels, "loudness_before": before, "normalization": normalization}, "elapsed_ms": round((time.monotonic() - started) * 1000)}
     finally:
         temporary.unlink(missing_ok=True)

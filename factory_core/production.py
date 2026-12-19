@@ -9,6 +9,7 @@ says which recipe, which choices and which inputs it began with. Everything else
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 import json
 from pathlib import Path
 from typing import Callable, Mapping
@@ -66,6 +67,45 @@ class Production:
         if value.get("recipe") != self.recipe.id:
             raise ProductionError(f"Production '{production_id}' was made with the recipe '{value.get('recipe')}'")
         return value
+
+    # -- revisions: a Line that failed is made again as a new Run ---------------------------------------------------------
+
+    def _revisions_directory(self, production_id: str) -> Path:
+        return self.records.root / "productions" / f"{validate_identifier(production_id, 'production id')}.revisions"
+
+    def revisions(self, production_id: str) -> list[dict[str, object]]:
+        """The revisions of the production, oldest first. A Run that failed stays as it was; each revision is a new Run of the same Line."""
+        directory = self._revisions_directory(production_id)
+        found = [read_json_object(path, "Revision record") for path in sorted(directory.glob("*.json"))] if directory.is_dir() else []
+        return sorted(found, key=lambda item: (str(item["line"]), int(item["revision"])))  # type: ignore[arg-type]
+
+    def run_of(self, production_id: str, line: str) -> str:
+        """The Run that counts for a Line: the last revision, or the first Run."""
+        mine = [item for item in self.revisions(production_id) if item["line"] == line]
+        return str(mine[-1]["run"]) if mine else f"{production_id}--{line}"
+
+    def revise(self, production_id: str, line: str, reason: str, feedback: list[dict[str, object]] | None = None) -> str:
+        """Make a Line that failed again. Core ends a Run that a person rejected (`failed` is final), so this does not reopen it: it opens a new Run of the same Line
+        with the same inputs, and records why. The Run that failed keeps its records and its trace."""
+        record = self._load(production_id)
+        if line not in list(record["lines"]):  # type: ignore[arg-type]
+            raise ProductionError(f"The production has no Line '{line}'")
+        if not reason.strip():
+            raise ProductionError("A revision needs the reason that the Line is made again")
+        current = self.run_of(production_id, line)
+        latest = self._latest(current)
+        if latest is None or latest["status"] != "failed":
+            raise ProductionError(f"Only a Line that failed can be revised; '{line}' is {'not started' if latest is None else latest['status']}")
+        number = len([item for item in self.revisions(production_id) if item["line"] == line]) + 2
+        body = {"line": line, "revision": number, "run": f"{production_id}--{line}--r{number}", "previous_run": current, "reason": reason, "feedback": feedback or [],
+                "at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
+        directory = self._revisions_directory(production_id)
+        directory.mkdir(parents=True, exist_ok=True)
+        try:
+            create_text_exclusive(directory / f"{line}--{number:03d}.json", json.dumps(body, indent=2, sort_keys=True) + "\n")
+        except FileExistsError as error:
+            raise ProductionError(f"Revision {number} of '{line}' already exists") from error
+        return str(body["run"])
 
     def _definition(self, artifact: str):  # type: ignore[no-untyped-def]
         for snapshot in self.snapshots.values():
@@ -132,7 +172,7 @@ class Production:
         states: list[LineState] = []
         failed = False
         for line in record["lines"]:  # type: ignore[union-attr]
-            run_id = f"{production_id}--{line}"
+            run_id = self.run_of(production_id, line)
             snapshot = self.snapshots[line]
             existing = self._latest(run_id)
             if existing is None:
@@ -172,7 +212,7 @@ class Production:
         record = self._load(production_id)
         states = []
         for line in record["lines"]:  # type: ignore[union-attr]
-            run_id = f"{production_id}--{line}"
+            run_id = self.run_of(production_id, line)
             run = self._latest(run_id)
             if run is None:
                 states.append(LineState(line, None, "blocked"))
