@@ -79,6 +79,15 @@ def skill_environment(definitions: Path) -> dict[str, str]:
     return {name: os.environ.get(name, str(value)) for name, value in declared.items() if value is not None or name in os.environ}
 
 
+def self_repair_allowance(definitions: Path) -> dict[str, int]:
+    """How many times each Line of a set of definitions is made again by itself when a rule fails it (`self-repair.json`; the set decides, the adapter knows no Line)."""
+    try:
+        declared = json.loads((definitions / "self-repair.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return {str(line): int(times) for line, times in declared.items() if isinstance(times, int) and times > 0}
+
+
 def real_executors(snapshot: Snapshot, artifacts: FileArtifactStore, gate: FileHumanGate, agents: agent_routing.AgentsConfig | None = None, journal: Callable[..., None] | None = None, transcript: Callable[..., None] | None = None, records_root: Path | None = None, environment: Mapping[str, str] | None = None, notes_for: Callable[..., str] | None = None) -> Executors:
     # A Skill is a program of its own folder. It finds the code of the set of definitions through the one path that is set here.
     logic = CommandSkillExecutor(commands_from_definitions(snapshot), artifacts, timeout_seconds=1800, environment={"PYTHONPATH": str(REPOSITORY), **login_identity(), **(environment or {})})
@@ -102,6 +111,8 @@ class LineStateOf:
 
 class Workbench:
     """One production: where it lives and what it uses."""
+
+    self_repair: dict[str, int] | None = None  # Lines that are made again by themselves, and how many times (read from the set of definitions when it is not given)
 
     def __init__(self, root: Path, production_id: str, executors_for: ExecutorsFor = real_executors) -> None:
         self.directory = root.expanduser().resolve() / validate_identifier(production_id, "production id")
@@ -143,6 +154,7 @@ class Workbench:
         production.revise(self.id, state.line, why, feedback)
         with keep_awake():
             production.advance(self.id)
+            self._repair(production)
         return self.progress()
 
     def _revision_notes(self, request) -> str:  # type: ignore[no-untyped-def]
@@ -156,6 +168,35 @@ class Workbench:
                     lines += [f"- {finding.get('target')}: {finding.get('defect')}" + (f" ({finding['note']})" if finding.get("note") else "") for finding in item.get("findings", [])]
                 return "\n".join(lines)
         return ""
+
+    @staticmethod
+    def _failure_reason(records, snapshot, run: str) -> str | None:  # type: ignore[no-untyped-def]
+        """Why a Run failed, when it was a rule and not a person: the reason of the last attempt that failed or was rejected by a Skill or an agent."""
+        for stage_id in reversed(list(snapshot.line.stages)):
+            for attempt in reversed(records.attempts(run, stage_id)):
+                if attempt["outcome"] in ("failed", "rejected"):
+                    entries = attempt["executors"]
+                    if entries and entries[0].get("executor") == "human":
+                        return None
+                    return next((str(entry["reason"]) for entry in entries if entry.get("reason")), None)
+        return None
+
+    def _repair(self, production) -> None:  # type: ignore[no-untyped-def]
+        """A Line that a rule failed is made again with the reason, as many times as its set of definitions allows. A person's rejection is not repaired: it waits for the person."""
+        _production, _gate, _artifacts, records = self._open()
+        for _ in range(sum((self.self_repair or {}).values())):
+            failed = [state for state in production.advance_free(self.id) if state.status == "failed"]
+            if not failed:
+                return
+            state = failed[0]
+            used = len([item for item in production.revisions(self.id) if item["line"] == state.line])
+            if used >= (self.self_repair or {}).get(state.line, 0):
+                return
+            reason = self._failure_reason(records, production.snapshots[state.line], str(state.run))
+            if reason is None:
+                return
+            production.revise(self.id, state.line, "Made again by itself because a rule failed it: " + reason, [{"gate": "automatic", "reason": reason, "findings": []}])
+            production.advance(self.id)
 
     def _record_transcript(self, request, prompt: str, stdout: str, stderr: str, returncode: int) -> None:  # type: ignore[no-untyped-def]
         """What each agent was asked and what it answered, kept beside the production (agents/<run>--<stage>--<attempt>.*), to compare one prompt with another."""
@@ -176,6 +217,8 @@ class Workbench:
             raise ProduceError(str(error)) from error
         records, artifacts, gate = RecordStore(self.directory / "records"), FileArtifactStore(self.directory / "store"), AtomHumanGate(self.directory / "gates")
         self._skill_environment = skill_environment(definitions)
+        if self.self_repair is None:
+            self.self_repair = self_repair_allowance(definitions)
         production = RevisingProduction(load_recipe(folder / "recipes" / f"{recipe}.yaml"), snapshots, records, artifacts, lambda snapshot: self._executors(snapshot, artifacts, gate, config), Clock(), self.directory / "workspaces", keep_workspaces=False)
         return production, gate, artifacts, records
 
@@ -214,6 +257,7 @@ class Workbench:
         production, *_ = self._open()
         with keep_awake():
             production.advance(self.id)
+            self._repair(production)
         return self.progress()
 
     def progress(self) -> dict[str, object]:
@@ -279,6 +323,7 @@ class Workbench:
         gate.record(run_id, stage_id, ref, approved, role, reason, findings)
         with keep_awake():
             production.advance(self.id)
+            self._repair(production)
         return self.progress()
 
     def _workspace_events(self, run: str, stages: list[str], records) -> dict[tuple[str, int], list[dict[str, object]]]:  # type: ignore[no-untyped-def]

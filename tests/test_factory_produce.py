@@ -186,6 +186,41 @@ class ProduceTests(unittest.TestCase):
         snapshot = load_definitions(DEFINITION_SETS["short-video"], "short-video", "faceless-intake")
         self.assertNotIn("ATOM_RENDER_PROVIDER", real_executors(snapshot, Store(), None).logic.environment)  # type: ignore[arg-type,union-attr]
 
+    def test_a_line_that_a_rule_failed_is_made_again_by_itself_with_the_reason_and_a_rejection_of_a_person_is_not(self) -> None:
+        """The director wrote a scene that the voice would take 7.8 s to say: the production stopped and a person had to notice. A set of definitions can say that such a Line is made
+        again by itself, with the reason, a number of times."""
+
+        class FailsOnce(Priced):
+            def execute(self, request, instructions=None, allowed_skills=None):  # type: ignore[no-untyped-def]
+                if request.stage_id == "script.write" and not request.run_id.endswith("--r2"):
+                    raise RuntimeError("scene 3 lasts 8.5 s: split its narration")
+                return super().execute(request, instructions, allowed_skills)
+
+        def flaky(snapshot, artifacts, gate):  # type: ignore[no-untyped-def]
+            stand_in = FailsOnce(snapshot)
+            return Executors(logic=stand_in, agent=stand_in, human=gate)  # type: ignore[arg-type]
+
+        bench = Workbench(self.root / "productions", "p2", flaky)
+        bench.self_repair = {"faceless-intake": 1}
+        state = bench.produce("short-video", "short-video", self.inputs, {"source": "faceless"})
+        self.assertEqual("waiting", state["status"], state)  # it failed, was made again with the reason, and went on to the first decision of a person
+        revisions = list((self.root / "productions" / "p2" / "records" / "productions" / "p2.revisions").glob("*.json"))
+        self.assertEqual(1, len(revisions))
+        body = json.loads(revisions[0].read_text(encoding="utf-8"))
+        self.assertIn("scene 3 lasts 8.5 s", body["reason"])
+        self.assertTrue(body["reason"].startswith("Made again by itself"))
+        self.assertEqual("faceless-intake", body["line"])
+        # a person's rejection is never repaired by itself, whatever the allowance
+        human = Workbench(self.root / "productions", "p4", executors)
+        human.self_repair = {"faceless-intake": 2, "short-video-production": 2}
+        human.produce("short-video", "short-video", self.inputs, {"source": "faceless"})
+        self.assertEqual("failed", human.decide(False, "editor", "not like this")["status"])
+        self.assertFalse((self.root / "productions" / "p4" / "records" / "productions" / "p4.revisions").exists())
+        # a limit: without an allowance the same failure stops the production
+        stopped = Workbench(self.root / "productions", "p3", flaky)
+        stopped.self_repair = {}
+        self.assertEqual("failed", stopped.produce("short-video", "short-video", self.inputs, {"source": "faceless"})["status"])
+
     def test_an_existing_production_refuses_new_inputs_and_an_unknown_one_is_not_found(self) -> None:
         self.start()
         with self.assertRaises(ProduceError):

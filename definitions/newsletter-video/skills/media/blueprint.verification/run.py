@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Mapping
 
 from atom_media.project import read_json
+from atom_media.spoken_length import estimate
 from atom_media.storyboard import StoryboardError
 from atom_media.storyboard import validate_storyboard
 from atom_skill import AtomSkillError
@@ -21,6 +22,7 @@ from atom_skill import verdict
 
 MIN_SCENES, MAX_SCENES = 4, 6
 MIN_WORDS, MAX_WORDS = 10, 15
+MAXIMUM_SPOKEN_SECONDS = 6.5  # the premium policy allows 7 s a scene; the estimate is a little conservative
 # A bookend prompt that talks about another picture makes the image model draw both, one over the other.
 OTHER_PICTURE = re.compile(r"different from|different to|like the scene|same as|scene[- ]?\d|story (?:image|still)|other (?:picture|image)|another (?:picture|image)|previous (?:picture|image)|as the (?:hook|cta)", re.I)
 
@@ -53,6 +55,9 @@ def blueprint_problems(blueprint: Mapping[str, object], brief: Mapping[str, obje
         words = len(str(scene.get("narration", "")).split())
         if not MIN_WORDS <= words <= MAX_WORDS:
             problems.append(f"{name}: the narration has {words} words: write {MIN_WORDS} to {MAX_WORDS} words, about five to six seconds of speech" + (" (split it into two scenes)." if words > MAX_WORDS else " (add the evidence that the quote supports)."))
+        seconds = estimate(str(scene.get("narration", "")))
+        if seconds > MAXIMUM_SPOKEN_SECONDS:
+            problems.append(f"{name}: the voice will take about {seconds:.1f} s to say its narration, and a scene lasts {MAXIMUM_SPOKEN_SECONDS:g} s at most (each figure takes the voice 2 s or more): shorten it, say the figure once, or split it into two scenes.")
         quotes = scene.get("source_quotes")
         if not isinstance(quotes, list) or not quotes or not all(isinstance(item, str) and item.strip() and item in str(brief.get("source_text", "")) for item in quotes):
             problems.append(f"{name}: `source_quotes` must have one or more sentences copied word for word from `source_text`; at least one is missing or is not in the newsletter.")

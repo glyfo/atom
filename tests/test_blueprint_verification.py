@@ -121,6 +121,13 @@ class BlueprintVerificationTests(unittest.TestCase):
         draft["scenes"] = draft["scenes"][:3]
         self.assertTrue(any("3 scenes" in item for item in self.problems(draft)))
 
+    def test_a_narration_whose_figures_make_the_voice_take_too_long_is_refused_before_the_approval(self) -> None:
+        """Thirteen words with "2027" and "40%" lasted 7.8 s on the real voice, and the production stopped after the person approved."""
+        draft = blueprint()
+        draft["scenes"][1]["narration"] = "By 2027, 40% of enterprises will demote or decommission autonomous agents, Gartner predicts."
+        found = self.problems(draft)
+        self.assertTrue(any("the voice will take about" in item and "split it into two scenes" in item for item in found), found)
+
     def test_evidence_and_bookends_are_checked(self) -> None:
         draft = blueprint()
         draft["scenes"][0]["source_quotes"] = ["The bakery lost half of its flour."]
