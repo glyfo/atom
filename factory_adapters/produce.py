@@ -192,6 +192,7 @@ class Workbench:
         """Write `trace.json` of the production (OTLP/JSON, one Run per Line) so that every run can be analysed and compared. A trace that cannot be written never stops a production."""
         try:
             journal = self._routing_journal()
+            seen_events: set[str] = set()  # the events that a Skill left are counted once in the whole production
             spans_by_run = []
             for state in states:
                 if not state.run:
@@ -203,7 +204,7 @@ class Workbench:
                     for record in records.attempts(state.run, stage_id):
                         if record["executors"] and record["executors"][0].get("executor") == "human" and record["inputs"]:
                             extra.setdefault((stage_id, record["number"]), {}).update(self._human_attributes(records, artifacts, gate, state.run, [(item.run, list(production.snapshots[item.line].line.stages)) for item in states if item.run], stage_id, record))
-                trace = build_trace(records, artifacts, state.run, list(production.snapshots[state.line].line.stages), service_name="atom-factory", attempt_attributes=extra)
+                trace = build_trace(records, artifacts, state.run, list(production.snapshots[state.line].line.stages), service_name="atom-factory", attempt_attributes=extra, seen_events=seen_events)
                 spans_by_run.extend(trace["resourceSpans"])  # type: ignore[arg-type]
             (self.directory / "trace.json").write_text(json.dumps({"resourceSpans": spans_by_run}, indent=1), encoding="utf-8")
             return None

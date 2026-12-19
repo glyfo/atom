@@ -174,5 +174,8 @@ class SkillEventsTests(unittest.TestCase):
             self.assertEqual(["image.attempt"], [event["name"] for event in events])
             keys = {item["key"] for item in events[0]["attributes"]}
             self.assertEqual({"skill.scene", "skill.attempt", "skill.seed"}, keys)
+            seen: set[str] = set()
+            self.assertEqual(1, len(_skill_events(Store(folder), object(), "2026-12-18T10:00:00Z", seen)))
+            self.assertEqual([], _skill_events(Store(folder), object(), "2026-12-18T10:00:00Z", seen))  # a later Stage that inherits the folder does not repeat them
             (folder / "trace-events.json").write_text("not json", encoding="utf-8")
             self.assertEqual([], _skill_events(Store(folder), object(), "2026-12-18T10:00:00Z"))
