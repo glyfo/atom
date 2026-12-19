@@ -63,7 +63,7 @@ if (host) {
     const p = Math.max(0, Math.min(1, progress));
     const angle = -0.30 + p * 0.28;
     camera.position.set(Math.sin(angle) * 6.5, 10.2, 15.2 + Math.cos(angle) * 1.2);
-    camera.lookAt(0, 0.5, -0.4);
+    camera.lookAt(0, 0.5, 1.7); // a tall panel: aim a little nearer so the line fills it instead of sinking to its bottom
     artifacts.forEach(cube => {
       const u = travel(p * 1.15 + cube.userData.offset);
       const at = pathAt(Math.min(1, u)); cube.position.set(at.x, 0.55 + Math.abs(Math.sin(u * Math.PI * (steps - 1))) * 0.05, at.z);

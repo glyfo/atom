@@ -53,6 +53,34 @@ class HyperFramesProjectTest(unittest.TestCase):
             self.assertTrue((output / "assets/gsap.min.js").is_file())
             self.assertEqual(len(list((output / "assets").glob("*.png"))), 1)
 
+    def test_layout_and_metric_display(self):
+        from atom_media.hyperframes import _display_qualifiers_removed, _repeats_figure
+        self.assertEqual(_display_qualifiers_removed("(about) of pull requests"), "of pull requests")
+        self.assertEqual(_display_qualifiers_removed("15% (approx.)"), "15%")
+        self.assertTrue(_repeats_figure("About 15% of Uber's pull requests", "15%"))
+        self.assertFalse(_repeats_figure("Pull requests at Uber", "15%"))
+        with tempfile.TemporaryDirectory() as temporary:
+            bundle = self._bundle(Path(temporary))
+            scene_path = bundle / "scene.json"
+            project = json.loads(scene_path.read_text())
+            project["scenes"].insert(1, {"id": "metric", "layout": "metric-highlight", "headline": "About 15% of Uber's pull requests", "duration_seconds": 5, "effects": [],
+                                         "metric": {"value": "15%", "label": "(about) of pull requests come from agents"}})
+            project["scenes"][2]["duration_seconds"] = 15
+            scene_path.write_text(json.dumps(project))
+            runtime = Path(temporary) / "runtime/node_modules/gsap/dist"
+            runtime.mkdir(parents=True)
+            (runtime / "gsap.min.js").write_text("gsap")
+            with patch("atom_media.hyperframes.require_premium_quality"), patch("atom_media.hyperframes.HYPERFRAMES_DIR", Path(temporary) / "runtime"):
+                document = (build_hyperframes_project(bundle) / "index.html").read_text()
+        self.assertIn('<h1 class="headline is-repeat">', document)
+        self.assertNotIn("(about)", document)
+        self.assertIn("of pull requests come from agents", document)
+        self.assertIn(".split-editorial .image-layer{bottom:auto;height:1076px", document)  # the photograph keeps the upper 56% of the frame
+        roles = json.loads((Path(__file__).resolve().parents[1] / "media_profiles/compositions/editorial.json").read_text())["editorial_system"]["typography"]["roles"]
+        self.assertGreaterEqual(roles["headline"]["min_size"], 84)
+        self.assertGreater(roles["closing_action"]["min_size"], roles["headline"]["max_size"])  # bookend headlines are larger than the content ones
+        self.assertIn("font-size:max(var(--type-label),46px)", document)  # step labels
+
     def test_rejects_diagrams_outside_supported_step_count(self):
         with tempfile.TemporaryDirectory() as temporary:
             bundle = self._bundle(Path(temporary))
