@@ -185,7 +185,16 @@ def main(argv: Optional[list[str]] = None) -> int:
     revise.add_argument("production_id")
     revise.add_argument("--line", help="The Line to make again, when more than one failed")
     revise.add_argument("--reason", default="", help="Why; by default, the reason of the rejection")
-    for item in (produce, decide, revise, *(factory_sub.choices[name] for name in ("progress", "cost"))):
+    rate = factory_sub.add_parser("rate", help="Say what you think of a finished video: five scores from 1 to 5 (hook, clarity, pacing, imagery, brand)")
+    rate.add_argument("production_id")
+    for criterion in ("hook", "clarity", "pacing", "imagery", "brand"):
+        rate.add_argument(f"--{criterion}", type=int, required=True)
+    rate.add_argument("--note", default="")
+    rate.add_argument("--role", default="editor")
+    report = factory_sub.add_parser("report", help="One line for each production: cost, time, pictures made again and why, what a person found, and the rating")
+    report.add_argument("production_ids", nargs="*")
+    report.add_argument("--productions-dir", type=Path)
+    for item in (produce, decide, revise, rate, *(factory_sub.choices[name] for name in ("progress", "cost"))):
         item.add_argument("--productions-dir", type=Path, help="Where productions live (defaults to <atom-run>/productions)")
     approve_brand = factory_sub.add_parser("approve-brand-profile", help="Approve and store a reviewed Brand Profile candidate")
     approve_brand.add_argument("candidate", type=Path)
@@ -475,6 +484,19 @@ def main(argv: Optional[list[str]] = None) -> int:
                     "formats": catalog(FORMAT_DIR),
                     "quality": catalog(QUALITY_DIR),
                 }
+            elif args.factory_command == "report":
+                from factory_adapters import rating as production_rating
+                output = {"productions": production_rating.report(args.productions_dir or factory_runs_root() / "productions", args.production_ids or None)}
+            elif args.factory_command == "rate":
+                from factory_adapters import rating as production_rating
+                try:
+                    folder = (args.productions_dir or factory_runs_root() / "productions") / args.production_id
+                    if not (folder / "production.json").is_file():
+                        raise production_rating.RatingError(f"There is no production '{args.production_id}'")
+                    saved = production_rating.rate(folder, {name: getattr(args, name) for name in production_rating.CRITERIA}, args.note, args.role)
+                except production_rating.RatingError as error:
+                    raise AtomClientError(str(error)) from error
+                output = {"rated": args.production_id, "file": str(saved), "ratings": production_rating.ratings(folder)}
             elif args.factory_command in ("produce", "decide", "revise", "progress", "cost"):
                 from factory_adapters.produce import ProduceError, Workbench, parse_pairs
                 try:

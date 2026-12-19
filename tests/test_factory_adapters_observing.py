@@ -89,6 +89,34 @@ class RecordingAgentTests(unittest.TestCase):
             self.assertTrue(kept[0][1])
 
 
+class RevisionNotesTests(unittest.TestCase):
+    def test_the_agent_that_makes_a_rejected_line_again_is_told_why_it_was_rejected(self) -> None:
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            store = FileArtifactStore(root / "store")
+            source = root / "outline.json"
+            source.write_text(json.dumps({"sections": ["a"]}), encoding="utf-8")
+            ref = store.put("run-1", "outline", "1.0.0", source, {"kind": "imported", "source": "test"}, "passed")
+            kept: list[str] = []
+            executor = RecordingAgentExecutor(ClaudeCodeCli([PYTHON, str(script(root, "claude.py", FAKE_CLAUDE))]), store, on_transcript=lambda request, prompt, *rest: kept.append(prompt),
+                                              notes_for=lambda request: "A person rejected the previous version of this work.\nReason: too generic")
+            executor.execute(make_request(root / "w", (ref,)), "# Compose\n\nWrite one paragraph for each section.", ("draft.compose",))
+            self.assertIn("Reason: too generic", kept[0])
+            self.assertIn("Write one paragraph for each section.", kept[0])  # the instructions of the Stage are still there
+
+    def test_the_workbench_finds_the_notes_of_the_run_that_a_revision_opened_and_of_no_other(self) -> None:
+        from factory_adapters.produce import Workbench
+        with TemporaryDirectory() as directory:
+            bench = Workbench(Path(directory), "p1")
+            folder = bench.directory / "records" / "productions" / "p1.revisions"
+            folder.mkdir(parents=True)
+            (folder / "line--002.json").write_text(json.dumps({"run": "p1--line--r2", "reason": "the hook is weak", "feedback": [{"findings": [{"target": "hook", "defect": "generic-subject", "note": "an empty hall"}]}]}), encoding="utf-8")
+            notes = bench._revision_notes(SimpleNamespace(run_id="p1--line--r2"))
+            self.assertIn("the hook is weak", notes)
+            self.assertIn("hook: generic-subject (an empty hall)", notes)
+            self.assertEqual("", bench._revision_notes(SimpleNamespace(run_id="p1--line")))
+
+
 class AtomHumanGateTests(unittest.TestCase):
     def test_the_gate_keeps_what_a_person_found_and_when_and_core_still_reads_the_decision(self) -> None:
         from factory_adapters.gates import AtomHumanGate

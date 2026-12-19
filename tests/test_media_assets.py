@@ -194,13 +194,28 @@ class AssetTests(unittest.TestCase):
     def test_two_pictures_that_the_model_calls_a_repeat_are_made_again(self) -> None:
         assets, calls = self._near_duplicate_pair(True)
         second = {item["scene_id"]: item for item in assets}["scene-2"]
-        self.assertEqual(3, len(second["attempts"]))  # the three attempts of a scene
+        self.assertEqual(5, len(second["attempts"]))  # the five attempts of a scene
         self.assertEqual(["near-duplicate"], [item["defect"] for item in second["defects"]])
 
     def test_without_the_review_the_cheap_measure_decides_alone(self) -> None:
         assets, calls = self._near_duplicate_pair(None)
         second = {item["scene_id"]: item for item in assets}["scene-2"]
         self.assertEqual(["near-duplicate"], [item["defect"] for item in second["attempts"][0]["defects"]])
+
+    def test_a_scene_that_is_hard_for_the_model_is_asked_for_a_simpler_picture_from_the_third_attempt(self) -> None:
+        prompts: list[str] = []
+
+        def generator(prompt: str, path: Path, width: int, height: int, steps: int, seed: int | None = None) -> dict:
+            prompts.append(prompt)
+            Image.new("RGB", (width, height), (90, 90, 80 + len(prompts))).save(path)  # always the same picture to the cheap measures
+            return {"profile": "fake-model"}
+
+        self.produce(self.two_images(), generator)
+        second_scene = [item for item in prompts if "hands over a blank work order" in item]
+        self.assertEqual(5, len(second_scene))
+        self.assertNotIn("Simple composition", second_scene[0])
+        self.assertNotIn("Simple composition", second_scene[1])
+        self.assertTrue(all("Simple composition" in item for item in second_scene[2:]))
 
     def test_a_scene_that_keeps_repeating_after_every_attempt_fails_the_criterion_and_says_why(self) -> None:
         calls: list[int] = []

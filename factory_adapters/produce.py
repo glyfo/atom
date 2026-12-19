@@ -79,10 +79,10 @@ def skill_environment(definitions: Path) -> dict[str, str]:
     return {name: os.environ.get(name, str(value)) for name, value in declared.items() if value is not None or name in os.environ}
 
 
-def real_executors(snapshot: Snapshot, artifacts: FileArtifactStore, gate: FileHumanGate, agents: agent_routing.AgentsConfig | None = None, journal: Callable[..., None] | None = None, transcript: Callable[..., None] | None = None, records_root: Path | None = None, environment: Mapping[str, str] | None = None) -> Executors:
+def real_executors(snapshot: Snapshot, artifacts: FileArtifactStore, gate: FileHumanGate, agents: agent_routing.AgentsConfig | None = None, journal: Callable[..., None] | None = None, transcript: Callable[..., None] | None = None, records_root: Path | None = None, environment: Mapping[str, str] | None = None, notes_for: Callable[..., str] | None = None) -> Executors:
     # A Skill is a program of its own folder. It finds the code of the set of definitions through the one path that is set here.
     logic = CommandSkillExecutor(commands_from_definitions(snapshot), artifacts, timeout_seconds=1800, environment={"PYTHONPATH": str(REPOSITORY), **login_identity(), **(environment or {})})
-    agent = agent_routing.build_executor(agents or agent_routing.AgentsConfig(), artifacts, environment=login_identity(), on_execute=journal, on_transcript=transcript)
+    agent = agent_routing.build_executor(agents or agent_routing.AgentsConfig(), artifacts, environment=login_identity(), on_execute=journal, on_transcript=transcript, notes_for=notes_for)
     return Executors(logic=EventKeepingExecutor(logic, records_root) if records_root is not None else logic, agent=agent, human=gate)
 
 
@@ -145,13 +145,25 @@ class Workbench:
             production.advance(self.id)
         return self.progress()
 
+    def _revision_notes(self, request) -> str:  # type: ignore[no-untyped-def]
+        """What a person said when they rejected the Line that this Run makes again, for the agent that does the work."""
+        directory = self.directory / "records" / "productions" / f"{self.id}.revisions"
+        for path in sorted(directory.glob("*.json")) if directory.is_dir() else []:
+            body = json.loads(path.read_text(encoding="utf-8"))
+            if body.get("run") == request.run_id:
+                lines = ["A person rejected the previous version of this work. Do not repeat it: make it again taking this into account.", f"Reason: {body.get('reason', '')}"]
+                for item in body.get("feedback", []):
+                    lines += [f"- {finding.get('target')}: {finding.get('defect')}" + (f" ({finding['note']})" if finding.get("note") else "") for finding in item.get("findings", [])]
+                return "\n".join(lines)
+        return ""
+
     def _record_transcript(self, request, prompt: str, stdout: str, stderr: str, returncode: int) -> None:  # type: ignore[no-untyped-def]
         """What each agent was asked and what it answered, kept beside the production (agents/<run>--<stage>--<attempt>.*), to compare one prompt with another."""
         write_transcript(self.directory / "agents", request, prompt, stdout, stderr, returncode)
 
     def _executors(self, snapshot: Snapshot, artifacts: FileArtifactStore, gate: FileHumanGate, config: agent_routing.AgentsConfig) -> Executors:
         accepted = inspect.signature(self.executors_for).parameters
-        extra = {name: value for name, value in (("agents", config), ("journal", self._record_routing), ("transcript", self._record_transcript), ("records_root", self.directory / "records"), ("environment", self._skill_environment)) if name in accepted}
+        extra = {name: value for name, value in (("agents", config), ("journal", self._record_routing), ("transcript", self._record_transcript), ("records_root", self.directory / "records"), ("environment", self._skill_environment), ("notes_for", self._revision_notes)) if name in accepted}
         return self.executors_for(snapshot, artifacts, gate, **extra)
 
     def _production(self, definitions: Path, factory: str, recipe: str, config: agent_routing.AgentsConfig | None = None) -> tuple[Production, AtomHumanGate, FileArtifactStore, RecordStore]:

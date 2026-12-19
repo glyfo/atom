@@ -4,6 +4,21 @@ Choose the scenes of the video, and the visual that carries each one.
 
 Write the Artifact `video-blueprint`, a JSON object `{"title": "…", "narrative": {…}, "scenes": [{…}], "quality_requirements": ["source-coverage", "brand-consistency", "scene-completeness"]}`. `narrative` is a copy of the Artifact `narrative` that you write with the Skill `narrative.design`, and `title` is a short headline of at most the screen-text limits of the profile.
 
+## The arc of the video
+
+The video adds a hook and a closing; your scenes are the middle, in this order: (1) the problem in the words of the reader, (2) the evidence, with its figure as a `data_graphic` when the newsletter gives one in digits, (3) what the newsletter proposes, and (4) what it means for the reader. When the newsletter names the stages of a process (a list or a table of two to five steps), one of your scenes **must** be the `process-flow` scene with those steps copied verbatim: it is the scene that the GPU of the node draws in 3D and the one that shows how the thing works. Two videos made from the same newsletter must have the same arc: choose by these rules and not by taste.
+
+Example of the form (about another subject; never reuse its words):
+
+```json
+{"id": "scene-2", "narration": "Every loaf left over was flour bought three days earlier, and that adds up to a fifth of the weekly order.", "on_screen_text": "A fifth of the flour is wasted",
+ "visual_mode": "data_graphic", "metric": {"value": "20%", "label": "of the weekly flour order is wasted", "source_quote": "A fifth, 20%, of the weekly flour order ends up in the bin."},
+ "visual_direction": "one large figure", "image_prompt": "", "diagram_steps": [], "source_quotes": ["A fifth, 20%, of the weekly flour order ends up in the bin."], "layout": "evidence-card", "asset_required": false}
+{"id": "scene-4", "narration": "The bakery now counts at closing, orders at night and bakes the next morning from what is left.", "on_screen_text": "Count, order, bake",
+ "visual_mode": "diagram", "visual_direction": "three stations", "image_prompt": "", "diagram_steps": ["Count at closing", "Order at night", "Bake from what is left"],
+ "source_quotes": ["The bakery counts at closing, orders at night and bakes the next morning from what is left."], "layout": "process-flow", "asset_required": false}
+```
+
 `scenes` has 4 to 6 scenes. Each scene's `narration` is 10 to 15 words, about five to six seconds of speech: a scene that lasts longer than the quality policy allows (7 seconds in the premium policy) is refused, and a picture that stays nine seconds on the screen stops being looked at. When an idea needs more words, make it two scenes. Each scene is an object:
 
 ```json

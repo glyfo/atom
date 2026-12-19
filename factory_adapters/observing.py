@@ -50,13 +50,16 @@ class _ListeningCli:
 class RecordingAgentExecutor(HeadlessAgentExecutor):
     """The agent executor of Core, that hands the prompt and the answer of each attempt to `on_transcript(request, prompt, stdout, stderr, returncode)`."""
 
-    def __init__(self, cli: AgentCli, artifacts: Any, *, on_transcript: Callable[..., None] | None = None, **limits: Any) -> None:
-        self._on_transcript = on_transcript
+    def __init__(self, cli: AgentCli, artifacts: Any, *, on_transcript: Callable[..., None] | None = None, notes_for: Callable[[SkillRequest], str] | None = None, **limits: Any) -> None:
+        self._on_transcript, self._notes_for = on_transcript, notes_for
         self._answer: tuple[str, str, int] | None = None
         super().__init__(_ListeningCli(cli, lambda out, err, code: setattr(self, "_answer", (out, err, code))), artifacts, **limits)
 
     def execute(self, request: SkillRequest, instructions: str, allowed_skills: Any) -> SkillResult:
         self._answer = None
+        notes = self._notes_for(request) if self._notes_for else ""
+        if notes:  # the Line is being made again because a person rejected it: the agent is told why
+            instructions = f"{instructions}\n\n{notes}"
         prompt = prompt_for(request, instructions, allowed_skills, self._stage_inputs(request)) if self._on_transcript else ""
         try:
             return super().execute(request, instructions, allowed_skills)

@@ -24,7 +24,9 @@ class SceneAssetError(ValueError):
     pass
 
 
-MAXIMUM_IMAGE_ATTEMPTS = 3  # pictures made for one scene before its defects are left to the review
+MAXIMUM_IMAGE_ATTEMPTS = 5  # pictures made for one scene before the Line stops: a scene that is hard for the model gets more tries, not a dead production
+SIMPLER_FROM_ATTEMPT = 3  # from here the prompt asks for less: what the model fails at is usually a crowded frame
+SIMPLER = "\nSimple composition: one single subject, one plain background, one photograph, no secondary objects."
 
 
 PREMIUM_STYLE_ID = "cinematic-premium-v2"
@@ -256,7 +258,8 @@ def build_scene_assets(project_dir: Path, *, generate_missing: bool, scene_ids: 
         seed: int | None = secrets.randbelow(2**31) if can_seed else None
         while True:
             started = time.monotonic()
-            generated = generate(full_prompt, target, width, height, steps, seed=seed) if seed is not None else generate(full_prompt, target, width, height, steps)  # type: ignore[misc]
+            attempt_prompt = full_prompt + (SIMPLER if len(tries) + 1 >= SIMPLER_FROM_ATTEMPT else "")
+            generated = generate(attempt_prompt, target, width, height, steps, seed=seed) if seed is not None else generate(attempt_prompt, target, width, height, steps)  # type: ignore[misc]
             elapsed = round((time.monotonic() - started) * 1000)
             actual_width, actual_height = _png_dimensions(target)
             if premium:

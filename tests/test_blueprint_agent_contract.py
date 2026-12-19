@@ -26,6 +26,10 @@ class BlueprintAgentContractTest(unittest.TestCase):
             self.assertIn(word, self.text)
         self.assertNotIn("15 minutes", self.text)
 
+    def test_the_director_follows_one_arc_and_must_draw_the_process_when_the_text_names_one(self) -> None:
+        for word in ("The arc of the video", "**must** be the `process-flow` scene", "same arc", "never reuse its words"):
+            self.assertIn(word, self.text)
+
     def test_count_in_words_is_not_a_data_graphic(self) -> None:
         self.assertIn("A count written in words", self.text)
 
