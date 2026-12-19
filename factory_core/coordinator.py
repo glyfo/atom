@@ -248,7 +248,6 @@ class Coordinator:
         if outcome.waiting:
             return "waiting"
         record = self._conclude(run_id, stage, number, started, refs, outcome)
-        self._keep_skill_events(run_id, stage.id, number)
         if record["outcome"] == "accepted" and not self.keep_workspaces:
             shutil.rmtree(self.workspace_root / run_id / stage.id / f"{number:03d}", ignore_errors=True)
         streak = 0
@@ -348,15 +347,6 @@ class Coordinator:
         outcome.entries.append(entry)
         if not decision.approved:
             outcome.failure, outcome.retryable = "rejected by a person", False
-
-    def _keep_skill_events(self, run_id: str, stage_id: str, number: int) -> None:
-        """What a Skill measured while it worked is in `trace-events.json` of the workspace of its attempt, and the workspace of an accepted attempt is removed: the
-        file is kept with the records of the Run (events/<stage>/<attempt>.json), where the trace reads it."""
-        source = self.workspace_root / run_id / stage_id / f"{number:03d}" / "trace-events.json"
-        if source.is_file():
-            target = self.records.root / run_id / "events" / stage_id / f"{number:03d}.json"
-            target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(source, target)
 
     @staticmethod
     def _default_source(stage: StageDefinition) -> str:

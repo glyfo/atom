@@ -22,6 +22,7 @@ from pathlib import Path
 
 from factory_core import yamlsubset
 from factory_core.definitions import Snapshot
+from factory_adapters.observing import RecordingAgentExecutor
 from factory_core.executors.agent import AgentCli, ClaudeCodeCli, CodexCli, HeadlessAgentExecutor, RoutedAgentExecutor
 from factory_core.ports import ArtifactStore, SkillRequest
 
@@ -169,7 +170,7 @@ def build_executor(
     on_execute: Callable[[SkillRequest, str, str | None], None] | None = None, on_transcript: Callable[..., None] | None = None,
 ) -> RoutedAgentExecutor:
     def headless(route: Route) -> HeadlessAgentExecutor:
-        return HeadlessAgentExecutor(CLIS[route.cli](model=route.model), artifacts, timeout_seconds=timeout_seconds, environment=environment, on_transcript=on_transcript)
+        return RecordingAgentExecutor(CLIS[route.cli](model=route.model), artifacts, timeout_seconds=timeout_seconds, environment=environment, on_transcript=on_transcript)
 
     return RoutedAgentExecutor(headless(config.default), {stage: headless(route) for stage, route in config.stages.items()}, on_execute)
 

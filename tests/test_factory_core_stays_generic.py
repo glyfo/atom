@@ -1,0 +1,38 @@
+"""The runtime of Core is the same for every Factory. What Atom adds to a production (events of a Skill, findings of a person, revisions, transcripts, cost by agent) is in
+`factory_adapters`, and a feature of one capability (media, voice, GPU) is in `atom_media` and in the definitions: none of it is in `factory_core`."""
+
+import re
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+FORBIDDEN_IN_CORE = ("trace-events", "findings", "decided_at", "revise(", "run_of", "on_transcript", "skill_events", "keep_skill_events", "GPU_GRAPHICS", "premium", "ATOM_")
+
+
+class CoreStaysGenericTest(unittest.TestCase):
+    def test_nothing_that_atom_adds_to_a_production_is_in_the_core(self) -> None:
+        found = {}
+        for path in sorted((ROOT / "factory_core").rglob("*.py")):
+            text = path.read_text(encoding="utf-8")
+            hits = [word for word in FORBIDDEN_IN_CORE if word in text]
+            if hits:
+                found[str(path.relative_to(ROOT))] = hits
+        self.assertEqual({}, found)
+
+    def test_the_core_does_not_import_the_adapters_or_the_media(self) -> None:
+        for path in sorted((ROOT / "factory_core").rglob("*.py")):
+            for line in path.read_text(encoding="utf-8").splitlines():
+                self.assertFalse(re.match(r"\s*(from|import)\s+(factory_adapters|atom_media|atom_cli|atom_capabilities)\b", line), f"{path.name}: {line}")
+
+    def test_the_adapter_that_runs_every_factory_names_no_capability(self) -> None:
+        text = (ROOT / "factory_adapters" / "produce.py").read_text(encoding="utf-8")
+        for word in ("ATOM_RENDER_PROVIDER", "ATOM_IMAGE_REVIEW", "remote.gpu", "hyperframes", "atom_media", "premium"):  # the names of the sets are a registry, not a capability
+            self.assertNotIn(word, text, word)
+
+    def test_the_adapters_that_add_them_exist(self) -> None:
+        for name in ("tracing", "gates", "observing", "revising"):
+            self.assertTrue((ROOT / "factory_adapters" / f"{name}.py").is_file(), name)
+
+
+if __name__ == "__main__":
+    unittest.main()

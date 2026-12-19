@@ -22,7 +22,10 @@ from typing import Callable, Mapping, Sequence
 from factory_core.artifacts import FileArtifactStore
 from factory_core.coordinator import Executors
 from factory_core.definitions import Snapshot, load_definitions, validate_identifier
-from factory_core.trace import build_trace
+from factory_adapters.gates import AtomHumanGate
+from factory_adapters.observing import EventKeepingExecutor, write_transcript
+from factory_adapters.revising import RevisingProduction
+from factory_adapters.tracing import build_production_trace
 from factory_core.executors.command import CommandSkillExecutor, commands_from_definitions
 from factory_core.gates import FileHumanGate
 from factory_core.production import Production
@@ -66,13 +69,21 @@ def login_identity() -> dict[str, str]:
     return {name: os.environ[name] for name in ("USER", "LOGNAME") if name in os.environ}
 
 
-def real_executors(snapshot: Snapshot, artifacts: FileArtifactStore, gate: FileHumanGate, agents: agent_routing.AgentsConfig | None = None, journal: Callable[..., None] | None = None, transcript: Callable[..., None] | None = None) -> Executors:
-    # A Skill is a program of its own folder. It finds `atom_skill` and `atom_media` through the one path that is set here.
-    logic = CommandSkillExecutor(commands_from_definitions(snapshot), artifacts, timeout_seconds=1800, environment={"PYTHONPATH": str(REPOSITORY), **login_identity(), "ATOM_IMAGE_REVIEW": os.environ.get("ATOM_IMAGE_REVIEW", "on"),
-                                                                                                    # Premium is drawn by the GPU of the node (hardware Chromium and NVENC), previews included; ATOM_RENDER_PROVIDER=local.cpu says otherwise.
-                                                                                                    "ATOM_RENDER_PROVIDER": os.environ.get("ATOM_RENDER_PROVIDER", "remote.gpu"), **{name: os.environ[name] for name in ("ATOM_IMAGE_REVIEW_MODEL",) if name in os.environ}})
+def skill_environment(definitions: Path) -> dict[str, str]:
+    """The variables that the Skills of a set of definitions run with, from its `environment.json` (the set says them: the adapter knows no capability). A variable that is set in the
+    environment of the person wins over the file."""
+    try:
+        declared = json.loads((definitions / "environment.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return {name: os.environ.get(name, str(value)) for name, value in declared.items() if value is not None or name in os.environ}
+
+
+def real_executors(snapshot: Snapshot, artifacts: FileArtifactStore, gate: FileHumanGate, agents: agent_routing.AgentsConfig | None = None, journal: Callable[..., None] | None = None, transcript: Callable[..., None] | None = None, records_root: Path | None = None, environment: Mapping[str, str] | None = None) -> Executors:
+    # A Skill is a program of its own folder. It finds the code of the set of definitions through the one path that is set here.
+    logic = CommandSkillExecutor(commands_from_definitions(snapshot), artifacts, timeout_seconds=1800, environment={"PYTHONPATH": str(REPOSITORY), **login_identity(), **(environment or {})})
     agent = agent_routing.build_executor(agents or agent_routing.AgentsConfig(), artifacts, environment=login_identity(), on_execute=journal, on_transcript=transcript)
-    return Executors(logic=logic, agent=agent, human=gate)
+    return Executors(logic=EventKeepingExecutor(logic, records_root) if records_root is not None else logic, agent=agent, human=gate)
 
 
 def definitions_root(name_or_path: str) -> Path:
@@ -136,18 +147,14 @@ class Workbench:
 
     def _record_transcript(self, request, prompt: str, stdout: str, stderr: str, returncode: int) -> None:  # type: ignore[no-untyped-def]
         """What each agent was asked and what it answered, kept beside the production (agents/<run>--<stage>--<attempt>.*), to compare one prompt with another."""
-        folder = self.directory / "agents"
-        folder.mkdir(parents=True, exist_ok=True)
-        name = f"{request.run_id}--{request.stage_id}--{request.attempt}"
-        (folder / f"{name}.prompt.txt").write_text(prompt, encoding="utf-8")
-        (folder / f"{name}.response.json").write_text(json.dumps({"returncode": returncode, "stdout": stdout, "stderr": stderr}, indent=1), encoding="utf-8")
+        write_transcript(self.directory / "agents", request, prompt, stdout, stderr, returncode)
 
     def _executors(self, snapshot: Snapshot, artifacts: FileArtifactStore, gate: FileHumanGate, config: agent_routing.AgentsConfig) -> Executors:
         accepted = inspect.signature(self.executors_for).parameters
-        extra = {name: value for name, value in (("agents", config), ("journal", self._record_routing), ("transcript", self._record_transcript)) if name in accepted}
+        extra = {name: value for name, value in (("agents", config), ("journal", self._record_routing), ("transcript", self._record_transcript), ("records_root", self.directory / "records"), ("environment", self._skill_environment)) if name in accepted}
         return self.executors_for(snapshot, artifacts, gate, **extra)
 
-    def _production(self, definitions: Path, factory: str, recipe: str, config: agent_routing.AgentsConfig | None = None) -> tuple[Production, FileHumanGate, FileArtifactStore, RecordStore]:
+    def _production(self, definitions: Path, factory: str, recipe: str, config: agent_routing.AgentsConfig | None = None) -> tuple[Production, AtomHumanGate, FileArtifactStore, RecordStore]:
         config = config or agent_routing.AgentsConfig()
         folder = definitions / "factories" / factory
         snapshots = {path.stem: load_definitions(definitions, factory, path.stem) for path in sorted((folder / "lines").glob("*.yaml"))}
@@ -155,8 +162,9 @@ class Workbench:
             agent_routing.validate_against(config, snapshots)
         except agent_routing.AgentsConfigError as error:
             raise ProduceError(str(error)) from error
-        records, artifacts, gate = RecordStore(self.directory / "records"), FileArtifactStore(self.directory / "store"), FileHumanGate(self.directory / "gates")
-        production = Production(load_recipe(folder / "recipes" / f"{recipe}.yaml"), snapshots, records, artifacts, lambda snapshot: self._executors(snapshot, artifacts, gate, config), Clock(), self.directory / "workspaces", keep_workspaces=False)
+        records, artifacts, gate = RecordStore(self.directory / "records"), FileArtifactStore(self.directory / "store"), AtomHumanGate(self.directory / "gates")
+        self._skill_environment = skill_environment(definitions)
+        production = RevisingProduction(load_recipe(folder / "recipes" / f"{recipe}.yaml"), snapshots, records, artifacts, lambda snapshot: self._executors(snapshot, artifacts, gate, config), Clock(), self.directory / "workspaces", keep_workspaces=False)
         return production, gate, artifacts, records
 
     def _open(self):  # type: ignore[no-untyped-def]
@@ -240,7 +248,7 @@ class Workbench:
                     for record in records.attempts(state.run, stage_id):
                         if record["executors"] and record["executors"][0].get("executor") == "human" and record["inputs"]:
                             extra.setdefault((stage_id, record["number"]), {}).update(self._human_attributes(records, artifacts, gate, state.run, [(item.run, list(production.snapshots[item.line].line.stages)) for item in states if item.run], stage_id, record))
-                trace = build_trace(records, artifacts, state.run, list(production.snapshots[state.line].line.stages), service_name="atom-factory", attempt_attributes=extra, seen_events=seen_events, attempt_events=attempt_events,
+                trace = build_production_trace(records, artifacts, state.run, list(production.snapshots[state.line].line.stages), service_name="atom-factory", attempt_attributes=extra, seen_events=seen_events, attempt_events=attempt_events,
                                     run_attributes={**({"aif.run.revision": revised[state.run]["revision"], "aif.run.revises": revised[state.run]["previous_run"], "aif.run.revision_reason": revised[state.run]["reason"]} if state.run in revised else {}),
                                                     **({"aif.run.superseded_by": superseded[state.run]["run"]} if state.run in superseded else {})})
                 spans_by_run.extend(trace["resourceSpans"])  # type: ignore[arg-type]
@@ -278,17 +286,17 @@ class Workbench:
     @staticmethod
     def _human_attributes(records, artifacts, gate, run, lines, stage_id, record) -> dict[str, object]:  # type: ignore[no-untyped-def]
         """What a person decided and how long the production waited for them: from the moment that the input was ready to the moment of the decision."""
-        decision = gate.decision(run, stage_id, artifacts.get(run, record["inputs"][0]))
+        decision = gate.extras(run, stage_id, artifacts.get(run, record["inputs"][0])) or None
         if decision is None:
             return {}
-        found: dict[str, object] = {"aif.human.decided_at": decision.decided_at}
-        if decision.findings:
-            found["aif.human.findings"] = "; ".join(f"{item.get('target')}:{item.get('defect')}" for item in decision.findings)
-            found["aif.human.finding_count"] = len(decision.findings)
+        found: dict[str, object] = {"aif.human.decided_at": decision.get("decided_at")}
+        if decision.get("findings"):
+            found["aif.human.findings"] = "; ".join(f"{item.get('target')}:{item.get('defect')}" for item in decision["findings"])
+            found["aif.human.finding_count"] = len(decision["findings"])
         ready = [made.get("ended_at") for other_run, other_stages in lines for other in other_stages for made in records.attempts(other_run, other) if record["inputs"][0] in made["outputs"] and made["outcome"] == "accepted"]
-        if decision.decided_at and ready and ready[-1]:
+        if decision.get("decided_at") and ready and ready[-1]:
             moment = "%Y-%m-%dT%H:%M:%SZ"
-            found["aif.human.wait_seconds"] = int((datetime.strptime(decision.decided_at, moment) - datetime.strptime(ready[-1], moment)).total_seconds())
+            found["aif.human.wait_seconds"] = int((datetime.strptime(decision["decided_at"], moment) - datetime.strptime(ready[-1], moment)).total_seconds())
         return found
 
     def _routing_journal(self) -> dict[tuple[str, str, int], dict[str, str]]:

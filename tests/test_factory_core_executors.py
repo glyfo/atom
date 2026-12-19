@@ -186,16 +186,6 @@ class AgentExecutorTests(unittest.TestCase):
         self.assertEqual(json.loads(result.outputs["draft"].read_text(encoding="utf-8"))["text"], "written by the fake agent")
         self.assertTrue(result.verdicts[0].passed)
 
-    def test_the_prompt_and_the_answer_are_handed_to_the_runtime_that_keeps_them(self) -> None:
-        kept: list[tuple[str, str, int]] = []
-        executor = HeadlessAgentExecutor(ClaudeCodeCli([PYTHON, str(script(self.root, "claude.py", FAKE_CLAUDE))]), self.store,
-                                         on_transcript=lambda request, prompt, stdout, stderr, code: kept.append((prompt, stdout, code)))
-        executor.execute(make_request(self.root / "w", (self.ref,)), "# Compose\n\nWrite one paragraph for each section.", ("draft.compose",))
-        self.assertEqual(1, len(kept))
-        self.assertIn("Write one paragraph for each section.", kept[0][0])
-        self.assertEqual(0, kept[0][2])
-        self.assertTrue(kept[0][1])
-
     def test_a_directory_input_keeps_its_tree_and_a_file_keeps_its_suffix(self) -> None:
         package = self.root / "package"
         (package / "nested").mkdir(parents=True)

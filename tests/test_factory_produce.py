@@ -162,10 +162,11 @@ class ProduceTests(unittest.TestCase):
                  for resource in trace["resourceSpans"] for scope in resource["scopeSpans"] for span in scope["spans"] for event in span.get("events", []) if event["name"] == "render.provider"]
         self.assertEqual([{"skill.provider": "remote.gpu", "skill.video_bytes": "123"}], found)
 
-    def test_the_skills_of_a_production_render_on_the_gpu_and_review_the_pictures_unless_told_otherwise(self) -> None:
+    def test_the_variables_of_the_skills_come_from_the_definitions_and_the_adapter_names_none(self) -> None:
+        """Which capability a variable belongs to (the GPU render of media, say) is said by the definitions of that capability, not by the adapter that runs every Factory."""
         import os
         from unittest import mock
-        from factory_adapters.produce import real_executors
+        from factory_adapters.produce import real_executors, skill_environment
         from factory_core.definitions import load_definitions
         from pathlib import Path as _Path
 
@@ -173,15 +174,17 @@ class ProduceTests(unittest.TestCase):
             def resolve(self, *args):  # type: ignore[no-untyped-def]
                 return _Path(".")
 
-        snapshot = load_definitions(DEFINITION_SETS["short-video"], "short-video", "faceless-intake")
+        media = DEFINITION_SETS["newsletter-video"]
         with mock.patch.dict(os.environ, {}, clear=False):
             for name in ("ATOM_RENDER_PROVIDER", "ATOM_IMAGE_REVIEW"):
                 os.environ.pop(name, None)
-            environment = real_executors(snapshot, Store(), None).logic.environment  # type: ignore[arg-type]
-            self.assertEqual("remote.gpu", environment["ATOM_RENDER_PROVIDER"])
-            self.assertEqual("on", environment["ATOM_IMAGE_REVIEW"])
+            declared = skill_environment(media)
+            self.assertEqual({"ATOM_RENDER_PROVIDER": "remote.gpu", "ATOM_IMAGE_REVIEW": "on"}, declared)  # premium is drawn on the GPU of the node and its pictures are looked at
             os.environ["ATOM_RENDER_PROVIDER"] = "local.cpu"
-            self.assertEqual("local.cpu", real_executors(snapshot, Store(), None).logic.environment["ATOM_RENDER_PROVIDER"])  # type: ignore[arg-type]
+            self.assertEqual("local.cpu", skill_environment(media)["ATOM_RENDER_PROVIDER"])  # the person wins over the file
+        self.assertEqual({}, skill_environment(DEFINITION_SETS["short-video"]))  # a set that declares nothing runs with nothing
+        snapshot = load_definitions(DEFINITION_SETS["short-video"], "short-video", "faceless-intake")
+        self.assertNotIn("ATOM_RENDER_PROVIDER", real_executors(snapshot, Store(), None).logic.environment)  # type: ignore[arg-type,union-attr]
 
     def test_an_existing_production_refuses_new_inputs_and_an_unknown_one_is_not_found(self) -> None:
         self.start()
