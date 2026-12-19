@@ -92,6 +92,23 @@ def _write_review(project: Path, storyboard: dict[str, Any], assets: list[dict[s
     return target
 
 
+def _message_scene(storyboard: dict[str, Any], scene: dict[str, Any]) -> dict[str, Any]:
+    """What the judge reads of a scene. The hook and the call to action keep their sentence in the storyboard, not in the scene."""
+    text = {"on_screen_text": scene.get("on_screen_text"), "narration": scene.get("narration"), "image_prompt": scene.get("image_prompt")}
+    fallback = {"hook": storyboard.get("hook"), "cta": storyboard.get("closing_cta")}.get(str(scene.get("id")))
+    if not text["on_screen_text"] and fallback:
+        text["on_screen_text"] = fallback
+    return {key: value for key, value in text.items() if value}
+
+
+def _prompt_for_subject(prompt: str, subject: str, full_prompt: str) -> str:
+    """The prompt again with another subject: the framing, light and negative space of the original brief stay (what follows its first comma), and so do the rules appended to it."""
+    subject = subject.strip().rstrip(".")
+    rest = full_prompt[len(prompt):] if full_prompt.startswith(prompt) else ""
+    framing = prompt.split(",", 1)[1].strip() if "," in prompt else ""
+    return f"A photograph of {subject}" + (f", {framing}" if framing else ".") + rest
+
+
 def _premium_asset_required(scene: dict[str, Any]) -> bool:
     return scene.get("visual_mode") == "generated_image" and scene.get("asset_required") is True
 
@@ -252,6 +269,7 @@ def build_scene_assets(project_dir: Path, *, generate_missing: bool, scene_ids: 
         others = {str(item.get("scene_id")): hashed for item in plan["assets"]
                   if item.get("scene_id") != scene_id and item.get("path") and (project / item["path"]).is_file()
                   and (hashed := image_checks.fingerprint(project / item["path"])) is not None}
+        message_scene = _message_scene(storyboard, scene)
         tries: list[dict[str, Any]] = []
         can_seed = "seed" in inspect.signature(generate).parameters  # type: ignore[arg-type]
         # The seed is chosen here and sent, so that it is always known: the server answered -1 when it chose one, and that picture could not be made again.
@@ -282,7 +300,7 @@ def build_scene_assets(project_dir: Path, *, generate_missing: bool, scene_ids: 
                         found = [item for item in found if item is not candidate]
             judgment: dict[str, Any] | None = None
             if not found:  # the review costs money: it looks only at a picture that the cheap checks passed
-                judgment = image_review.review(target)
+                judgment = image_review.review(target, message_scene)
                 measured["vision"] = "unavailable" if "unavailable" in judgment else "made"
                 found = image_review.defects_of(judgment)
             tries.append({"attempt": len(tries) + 1, "seed": seed if seed is not None else generated.get("resolved_seed", generated.get("seed")), "elapsed_ms": elapsed, "sha256": _digest(target),
@@ -294,6 +312,10 @@ def build_scene_assets(project_dir: Path, *, generate_missing: bool, scene_ids: 
                                                                          "ocr": measured["ocr"], "vision": measured.get("vision", "not-made"), "vision_cost_usd": tries[-1]["vision_cost_usd"]}})
             if not found or len(tries) >= MAXIMUM_IMAGE_ATTEMPTS or not can_seed:
                 break
+            off_message = next((item for item in found if item["defect"] == "off-message" and item.get("better_subject")), None)
+            if off_message:  # a new seed would draw the same wrong subject again: the subject the judge proposes replaces the old one
+                full_prompt = _prompt_for_subject(prompt, str(off_message["better_subject"]), full_prompt)
+                prompt_rewrite = {"reason": "off-message", "from_subject": prompt.split(",", 1)[0], "better_subject": off_message["better_subject"], "attempt": len(tries)}
             target.unlink(missing_ok=True)  # another picture of the same prompt: a new seed, since the same request returns the same picture
             seed = secrets.randbelow(2**31)
         record = {

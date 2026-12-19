@@ -21,7 +21,21 @@ single_photograph is false when the frame is two or more photographs one over th
 words_in_image is true when any letters or words are drawn in the picture. flat_opaque_block is true when a large rectangle of one flat colour (black, white or grey) covers part of the frame as if it were pasted on.
 subject_visible is false when the main subject is hard to see: the frame is almost all black or flat and the subject is lost in it, or it is tiny, blurred or cut so that it cannot be recognised. Empty space around a clear subject is wanted and does not make it false.
 A soft shadow, a dark wall, an empty sky or haze (even a very smooth gradient) or a plain background that belongs to the photograph is NOT a flat opaque block: it has no hard straight edge. Marks that belong to an object (a scale on a tool, a grain) are not words."""
+MESSAGE_PROMPT = """
+Besides the technical judgment, judge whether the picture SUPPORTS THE MESSAGE of its scene. This is the scene it will be shown in:
+{scene}
+Add two fields to the JSON: "supports_message": true|false and "better_subject": "..." (one concrete photographable subject of at most 15 words, a single object or a single place with no writing, marks, screens or charts, that would stand for the idea of the sentence; always give it when supports_message is false, else ""). When it is false, say why in "defects".
+Be strict: a viewer reads the on-screen sentence while this picture is behind it. The picture may be a metaphor, but the viewer must see a plausible link between what is pictured and the sentence (the same activity or domain, or a clear symbol of the idea, such as accumulation for 'a pile grows', blank paper for 'forgets a rule', an empty orderly hall for 'the factory'). If the viewer would think "why is that there" it is false: a generic object that only looks nice or shares the mood (a key, gloves, a hard hat, a plant, a lamp) is false when nothing in the sentence is about it, and a sentence about a statistic, a decision or a question is not served by an arbitrary object. Do not be fooled by the image prompt: judge what is actually seen against the sentence.
+Do NOT flag an abstract or atmospheric picture (soft light, empty space, haze, a calm industrial or office setting) that is plausible for the sentence; false is for a picture that points at something else."""
 TIMEOUT_SECONDS = 180
+
+
+def scene_text(scene: dict[str, Any] | None) -> str:
+    """The scene as the judge reads it: the sentence on the screen first, then what is said and what was asked of the model. Empty when the scene has no sentence."""
+    if not scene or not any(str(scene.get(key) or "").strip() for key in ("on_screen_text", "narration")):
+        return ""
+    labels = (("on_screen_text", "Sentence on screen"), ("narration", "Narration"), ("image_prompt", "Prompt the image model was given"))
+    return "\n".join(f"{label}: {str(scene[key]).strip()}" for key, label in labels if str(scene.get(key) or "").strip())
 
 
 def available() -> bool:
@@ -29,11 +43,13 @@ def available() -> bool:
     return os.environ.get("ATOM_IMAGE_REVIEW", "off").lower() == "on" and shutil.which("claude") is not None
 
 
-def review(path: Path) -> dict[str, Any]:
-    """The judgment of one picture, with what it cost. `{"unavailable": reason}` when it could not be made: that is never a pass."""
+def review(path: Path, scene: dict[str, Any] | None = None) -> dict[str, Any]:
+    """The judgment of one picture, with what it cost, in ONE call. With the scene (on_screen_text, narration, image_prompt) it also says whether the picture supports the message.
+    `{"unavailable": reason}` when it could not be made: that is never a pass."""
     if not available():
         return {"unavailable": "the review is off or the claude CLI is not available"}
-    command = ["claude", "-p", PROMPT + "\n\nPath: " + str(path.resolve()), "--allowedTools", "Read", "--output-format", "json"]
+    about = scene_text(scene)
+    command = ["claude", "-p", PROMPT + (MESSAGE_PROMPT.format(scene=about) if about else "") + "\n\nPath: " + str(path.resolve()), "--allowedTools", "Read", "--output-format", "json"]
     if os.environ.get("ATOM_IMAGE_REVIEW_MODEL"):
         command += ["--model", os.environ["ATOM_IMAGE_REVIEW_MODEL"]]
     started = time.monotonic()
@@ -42,8 +58,11 @@ def review(path: Path) -> dict[str, Any]:
         document = json.loads(process.stdout)
         verdict = json.loads(re.search(r"\{.*\}", str(document["result"]), re.DOTALL).group(0))  # type: ignore[union-attr]
         usage = document.get("usage") or {}
+        extra: dict[str, Any] = {}
+        if about and isinstance(verdict.get("supports_message"), bool):  # a missing answer claims nothing
+            extra = {"supports_message": verdict["supports_message"], "better_subject": str(verdict.get("better_subject") or "").strip()[:200]}
         return {
-            "single_photograph": bool(verdict["single_photograph"]), "words_in_image": bool(verdict["words_in_image"]), "flat_opaque_block": bool(verdict["flat_opaque_block"]), "subject_visible": bool(verdict.get("subject_visible", True)),
+            **extra, "single_photograph": bool(verdict["single_photograph"]), "words_in_image": bool(verdict["words_in_image"]), "flat_opaque_block": bool(verdict["flat_opaque_block"]), "subject_visible": bool(verdict.get("subject_visible", True)),
             "notes": [str(item) for item in verdict.get("defects", [])][:5], "cost_usd": float(document.get("total_cost_usd") or 0.0),
             "tokens": {"input": int(usage.get("input_tokens", 0)) + int(usage.get("cache_creation_input_tokens", 0)) + int(usage.get("cache_read_input_tokens", 0)), "output": int(usage.get("output_tokens", 0))},
             "seconds": round(time.monotonic() - started, 1),
@@ -87,6 +106,8 @@ def defects_of(judgment: dict[str, Any]) -> list[dict[str, object]]:
         found.append({"defect": "text-in-image", "source": "vision", "notes": notes})
     if judgment.get("subject_visible") is False:
         found.append({"defect": "weak-subject", "source": "vision", "notes": notes})
+    if judgment.get("supports_message") is False:
+        found.append({"defect": "off-message", "source": "vision", "notes": notes, "better_subject": judgment.get("better_subject", "")})
     if judgment.get("flat_opaque_block") is True:
         found.append({"defect": "flat-block", "source": "vision", "notes": notes})
     return found

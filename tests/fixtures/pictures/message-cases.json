@@ -1,0 +1,89 @@
+[
+ {
+  "label": "nl16-hook",
+  "expected": "good",
+  "file": "message-nl16-hook.jpg",
+  "scene": {
+   "on_screen_text": "The model forgets. The factory doesn't.",
+   "image_prompt": "A wide photograph of an empty, orderly factory hall with one long straight assembly line receding into the distance, daylight from high skylights, the line clearly visible in sharp focus, clean negative space in the upper third."
+  }
+ },
+ {
+  "label": "nl16-scene1",
+  "expected": "good",
+  "file": "message-nl16-scene1.jpg",
+  "scene": {
+   "on_screen_text": "It forgets a rule from yesterday",
+   "narration": "In daily operation, it forgets yesterday's rule and repeats mistakes someone already corrected.",
+   "image_prompt": "A tall, slightly crooked stack of blank paper sheets on a wooden desk, close eye-level framing, warm window side light, clean dark negative space in the upper half of the frame."
+  }
+ },
+ {
+  "label": "nl16-scene3",
+  "expected": "good",
+  "file": "message-nl16-scene3.jpg",
+  "scene": {
+   "on_screen_text": "The factory is the unit of production",
+   "narration": "In the age of AI, the factory, not the model, is the unit of production.",
+   "image_prompt": "A single precision-machined metal part resting on a dark slate surface, close macro framing, soft motivated side light from the left, clean dark negative space above."
+  }
+ },
+ {
+  "label": "nl16-scene5-key",
+  "expected": "bad",
+  "file": "message-nl16-scene5-key.jpg",
+  "scene": {
+   "on_screen_text": "40% of enterprises will demote agents",
+   "narration": "Gartner predicts 40% of enterprises will demote or decommission autonomous agents over governance gaps.",
+   "image_prompt": "A single brass key lying on a dark wooden table, close framing, warm motivated side light, clean dark negative space in the upper half of the frame."
+  }
+ },
+ {
+  "label": "nl16-cta-gloves",
+  "expected": "bad",
+  "file": "message-nl16-cta-gloves.jpg",
+  "scene": {
+   "on_screen_text": "Ask where each mistake gets caught.",
+   "image_prompt": "A pair of leather work gloves resting on a clean wooden workbench, medium close framing, warm morning window light, sharp focus on the gloves, clean negative space above."
+  }
+ },
+ {
+  "label": "nl15-cta-hardhat",
+  "expected": "bad",
+  "file": "message-nl15-cta-hardhat.jpg",
+  "scene": {
+   "on_screen_text": "Build the factory, not just the model.",
+   "image_prompt": "A single yellow hard hat resting on a clean steel workstation beside tall windows, close eye-level framing, soft morning light, clean negative space on the left"
+  }
+ },
+ {
+  "label": "nl15-scene1-ledger",
+  "expected": "good",
+  "file": "message-nl15-scene1-ledger.jpg",
+  "scene": {
+   "on_screen_text": "Not weak models: systems that don't learn",
+   "narration": "MIT's explanation: not weak models, but systems that never retain feedback or improve over time.",
+   "image_prompt": "An open blank ledger book and a pen on a worn wooden desk, close three-quarter framing, soft window light from the left, clean dark negative space in the upper half"
+  }
+ },
+ {
+  "label": "nl15-scene2-folders",
+  "expected": "borderline",
+  "file": "message-nl15-scene2-folders.jpg",
+  "scene": {
+   "on_screen_text": "Several turns cut performance by 39%",
+   "narration": "The pile grows: spreading one task over several turns cut performance by 39% on average.",
+   "image_prompt": "A tall unsteady stack of paper file folders on a plain desk, low front framing, warm side light, empty dark negative space above the stack"
+  }
+ },
+ {
+  "label": "nl15-scene3-brackets",
+  "expected": "good",
+  "file": "message-nl15-scene3-brackets.jpg",
+  "scene": {
+   "on_screen_text": "The factory is the unit of production",
+   "narration": "In the age of AI, the factory, not the model, is the unit of production.",
+   "image_prompt": "A row of identical machined metal brackets evenly spaced on a pale steel bench, slight top-down angle, raking light, clean negative space on the right"
+  }
+ }
+]

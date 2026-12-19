@@ -120,3 +120,44 @@ class RealDefectsTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class MessageSupportTest(unittest.TestCase):
+    """Whether a picture supports the sentence of its scene. tests/fixtures/pictures/message-*.jpg are reduced (512x768) pictures of two real productions, labelled in
+    message-cases.json with the sentence they were shown under and the verdict of a person (good, bad, borderline). Calibrated with the real judge (ATOM_IMAGE_REVIEW=on):
+    the key, the gloves and the hard hat are caught, the other six pass. Here the CLI is never called."""
+
+    def test_the_judge_is_given_the_scene_and_off_message_is_a_vision_defect_with_a_better_subject(self) -> None:
+        import json
+        import os
+        from unittest import mock
+        from atom_media import image_review
+        answer = {"single_photograph": True, "words_in_image": False, "flat_opaque_block": False, "subject_visible": True, "supports_message": False, "better_subject": "an empty chair", "defects": ["why is it there"]}
+        document = json.dumps({"result": json.dumps(answer), "total_cost_usd": 0.07, "usage": {"input_tokens": 10, "output_tokens": 5}})
+        scene = {"on_screen_text": "40% of enterprises will demote agents", "narration": "Gartner predicts it.", "image_prompt": "A brass key"}
+        with mock.patch.dict(os.environ, {"ATOM_IMAGE_REVIEW": "on"}), mock.patch.object(image_review.shutil, "which", return_value="/bin/claude"), \
+                mock.patch.object(image_review.subprocess, "run", return_value=mock.Mock(stdout=document)) as run:
+            judgment = image_review.review(Path("x.png"), scene)
+        sent = run.call_args.args[0][2]
+        self.assertIn("Sentence on screen: 40% of enterprises will demote agents", sent)
+        self.assertIn("supports_message", sent)
+        self.assertEqual(1, run.call_count)  # one call answers everything
+        self.assertFalse(judgment["supports_message"])
+        found = image_review.defects_of(judgment)
+        self.assertEqual([("off-message", "vision", "an empty chair")], [(item["defect"], item["source"], item["better_subject"]) for item in found])
+
+    def test_without_a_scene_or_an_answer_nothing_is_claimed_about_the_message(self) -> None:
+        from atom_media import image_review
+        self.assertEqual("", image_review.scene_text({"image_prompt": "only a prompt"}))
+        self.assertEqual([], image_review.defects_of({"single_photograph": True, "words_in_image": False, "flat_opaque_block": False}))
+        self.assertEqual([], image_review.defects_of({"supports_message": True, "better_subject": ""}))
+
+    def test_the_labelled_pictures_are_there_with_their_sentences(self) -> None:
+        import json
+        folder = Path(__file__).parent / "fixtures" / "pictures"
+        cases = json.loads((folder / "message-cases.json").read_text(encoding="utf-8"))
+        self.assertGreaterEqual(len(cases), 8)
+        self.assertEqual({"good", "bad"}, {item["expected"] for item in cases} & {"good", "bad"})
+        for item in cases:
+            self.assertTrue((folder / item["file"]).is_file())
+            self.assertTrue(item["scene"]["on_screen_text"])

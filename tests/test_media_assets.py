@@ -150,7 +150,7 @@ class AssetTests(unittest.TestCase):
             self.noise(path, width, height, seed or 0)
             return {"profile": "fake-model"}
 
-        def judge(path: Path) -> dict:
+        def judge(path: Path, scene: dict | None = None) -> dict:
             first = len(calls) == 1
             return {"single_photograph": not first, "words_in_image": False, "flat_opaque_block": False, "notes": ["two stacked photographs"] if first else [],
                     "cost_usd": 0.07, "tokens": {"input": 1000, "output": 100}, "seconds": 4.0}
@@ -164,6 +164,37 @@ class AssetTests(unittest.TestCase):
         self.assertAlmostEqual(0.14, record["cost_usd"], places=6)
         self.assertEqual({"amount": 0.14, "currency": "USD"}, result["cost"])
         self.assertEqual({"input": 2000, "output": 200}, result["tokens"])
+
+    def test_a_picture_that_does_not_support_its_scene_is_made_again_from_the_subject_the_judge_proposes(self) -> None:
+        """The judge reads the scene (on-screen sentence, narration): a brass key over a sentence about agents is off-message, and a new seed would draw a key again, so the prompt changes."""
+        from unittest import mock
+        prompts: list[str] = []
+        seen: list[dict | None] = []
+
+        def generator(prompt: str, path: Path, width: int, height: int, steps: int, seed: int | None = None) -> dict:
+            prompts.append(prompt)
+            self.noise(path, width, height, seed or 0)
+            return {"profile": "fake-model"}
+
+        def judge(path: Path, scene: dict | None = None) -> dict:
+            seen.append(scene)
+            first = len(prompts) == 1
+            return {"single_photograph": True, "words_in_image": False, "flat_opaque_block": False, "supports_message": not first, "better_subject": "an empty chair at a boardroom table" if first else "",
+                    "notes": ["a key is not about agents"] if first else [], "cost_usd": 0.07, "tokens": {"input": 1000, "output": 100}}
+
+        with mock.patch("atom_media.image_review.review", side_effect=judge):
+            result, work = self.produce(self.with_image(), generator)
+        record = json.loads((work / result["outputs"]["asset-set"] / "asset-plan.json").read_text())["assets"][0]
+        self.assertEqual(["off-message"], [item["defect"] for item in record["attempts"][0]["defects"]])
+        self.assertEqual("an empty chair at a boardroom table", record["attempts"][0]["defects"][0]["better_subject"])
+        self.assertEqual(2, len(prompts))
+        self.assertIn("A photograph of an empty chair at a boardroom table", prompts[1])
+        self.assertNotIn("A photograph of an empty chair", prompts[0])
+        self.assertIn("No lettering, words", prompts[1])  # the negative rules stay
+        self.assertEqual("off-message", record["prompt_rewrite"]["reason"])
+        self.assertTrue(seen[0] and (seen[0].get("on_screen_text") or seen[0].get("narration")))
+        self.assertAlmostEqual(0.14, record["cost_usd"], places=6)
+        self.assertEqual([], record["defects"])
 
     def _near_duplicate_pair(self, repeated_answer: bool | None) -> tuple[dict, list[int]]:
         from unittest import mock
