@@ -48,3 +48,12 @@ class DefinitionsAreVersionedTest(unittest.TestCase):
         for path in sorted((ROOT / "definitions").rglob("*.json")) + sorted((ROOT / "definitions").rglob("*.yaml")):
             ignored = subprocess.run(["git", "check-ignore", "-q", str(path.relative_to(ROOT))], cwd=ROOT).returncode == 0
             self.assertFalse(ignored, f"{path.relative_to(ROOT)} is ignored by git")
+
+
+class ExamplesMatchTheCatalogTest(unittest.TestCase):
+    def test_the_example_profiles_are_the_profiles_of_the_catalog(self) -> None:
+        """A change of a profile (the sizes of the type, the policy of quality) did not reach the productions that were started with the profile of the examples folder."""
+        import json
+        for example, catalog in (("composition-profile.json", "compositions/editorial.json"), ("quality-profile.json", "quality/premium.json"), ("format-profile.json", "formats/linkedin-vertical.json")):
+            self.assertEqual(json.loads((ROOT / "media_profiles" / catalog).read_text(encoding="utf-8")),
+                             json.loads((ROOT / "definitions" / "newsletter-video" / "examples" / example).read_text(encoding="utf-8")), example)

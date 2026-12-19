@@ -124,7 +124,9 @@ class MediaModelTests(unittest.TestCase):
     def test_independent_stages_are_free_to_run_together(self) -> None:
         delivery = self.lines["video-delivery"]
         independent = ["subtitles.generate", "thumbnail.generate", "video.validate", "video.review", "video.approve"]
-        produced_here = {artifact for stage in delivery.stages.values() for artifact in stage.outputs}
+        # The stages of delivery do not wait for each other; they wait for the captions to be burned into the video, and only for that.
+        produced_here = {artifact for stage_id, stage in delivery.stages.items() if stage_id != "captions.burn" for artifact in stage.outputs}
+        self.assertEqual({"captioned-video"}, set(delivery.stages["captions.burn"].outputs))
         for stage_id in independent:
             self.assertEqual(set(delivery.stages[stage_id].inputs) & produced_here, set(), stage_id)
         editorial = self.lines["editorial-development"].stages
