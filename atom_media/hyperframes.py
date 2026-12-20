@@ -16,6 +16,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable
 
+from atom_media.animation import camera_of
 from atom_media.blocks import GPU_GRAPHICS
 from atom_media.quality import require_premium_quality
 
@@ -318,7 +319,11 @@ def build_hyperframes_project(bundle_dir: Path, *, quality_scope: str | None = N
             motion = scene.get("motion", {})
             camera = motion.get("camera", {}) if isinstance(motion, dict) else {}
             scale = 1.06 if camera.get("mode") == "slow-push" else 1.0
-            timeline_js.append(f"tl.fromTo('#scene-{index} .scene-image',{{scale:1.12,xPercent:-1}},{{scale:{scale},xPercent:1,duration:{seconds:.4f},ease:'none'}},{start:.4f});")
+            animated = camera_of(asset_plan, scene_id)
+            if animated:  # the opening and closing pictures: the camera move that the image generation planned
+                timeline_js.append(f"tl.fromTo('#scene-{index} .scene-image',{{scale:{animated['scale_from']},xPercent:{animated['x_from']},yPercent:{animated['y_from']}}},{{scale:{animated['scale_to']},xPercent:{animated['x_to']},yPercent:{animated['y_to']},duration:{seconds:.4f},ease:'power1.inOut'}},{start:.4f});")
+            else:
+                timeline_js.append(f"tl.fromTo('#scene-{index} .scene-image',{{scale:1.12,xPercent:-1}},{{scale:{scale},xPercent:1,duration:{seconds:.4f},ease:'none'}},{start:.4f});")
         timeline_js.append(f"tl.fromTo('#scene-{index} .progress i',{{scaleX:0}},{{scaleX:1,duration:{seconds:.4f},ease:'none'}},{start:.4f});")
         if index and transition == "masked-reveal":
             timeline_js.append(f"tl.fromTo('#scene-{index}',{{clipPath:'inset(0 0 100% 0)'}},{{clipPath:'inset(0 0 0% 0)',duration:.62,ease:'power2.inOut'}},{start:.4f});")
