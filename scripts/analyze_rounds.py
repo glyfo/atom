@@ -77,6 +77,12 @@ def load(production: Path) -> dict[str, Any]:
                 images.append(attributes)
             elif event["name"] == "render.provider":
                 server.append(attributes)
+    critique: dict[str, Any] = {}
+    for found in sorted(production.glob("store/instances/review-report-*/data/**/critique.json")):
+        try:
+            critique = json.loads(found.read_text(encoding="utf-8"))
+        except ValueError:
+            pass
     report = production.joinpath("trace.json").is_file()
     waited = 0.0
     process = subprocess.run(["atom", "factory", "report", production.name], capture_output=True, text=True, check=False)
@@ -84,7 +90,7 @@ def load(production: Path) -> dict[str, Any]:
         waited = float(json.loads(process.stdout)["productions"][0].get("human_wait_seconds") or 0.0)
     except (ValueError, KeyError, IndexError):
         pass
-    return {"waited": waited, "id": production.name, "rows": rows, "cost": cost, "envelopes": envelopes, "calls": calls, "images": images, "server": server, "trace": report}
+    return {"critique": critique, "waited": waited, "id": production.name, "rows": rows, "cost": cost, "envelopes": envelopes, "calls": calls, "images": images, "server": server, "trace": report}
 
 
 def _money(value: float) -> str:
@@ -158,10 +164,15 @@ def build(productions: list[dict[str, Any]]) -> str:
         render = _table(["Provider", "Why", "Server seconds", "Total seconds", "Project up (MB)", "Video down (MB)", "GPU"],
                         [[item.get("provider"), item.get("reason"), round(float(item.get("render_elapsed_ms", 0)) / 1000), round(float(item.get("elapsed_ms", 0)) / 1000), round(float(item.get("project_bytes", 0)) / 1e6, 1),
                           round(float(item.get("video_bytes", 0)) / 1e6, 1), str(item.get("gpu", ""))[:90]] for item in production["server"]], "calls")
+        critique = production.get("critique") or {}
+        critic = ""
+        if critique:
+            critic = ("<h3>Video critic (reads contact sheets of the finished video; advisory)</h3><p class='muted'>" + html.escape(str(critique.get("summary", ""))) + f" Scores (1-5): {html.escape(json.dumps(critique.get('scores', {})))}. Cost USD {_money(float(critique.get('cost_usd') or 0))}.</p>"
+                      + _table(["Second", "Kind", "Severity", "What is wrong"], [[item["second"], item["kind"], item["severity"], item["note"]] for item in critique.get("findings", [])], "calls"))
         sections.append(f"<section><h2>{html.escape(production['id'])}</h2><p class='muted'>Work {_minutes(total['work'])}, cost USD {_money(total['cost'])}. "
                         "* = the cost of an attempt that did not report it, recovered from the calls of `claude` it made.</p>"
                         f"<h3>Stage by stage</h3>{stage_table}<h3>Agents (one `claude -p` each)</h3>{envelopes}"
-                        f"<h3>Calls of `claude -p` made by Skills (image judge)</h3>{judge or ''}<h3>Image model on the GPU node</h3>{pictures}<h3>Video render on the GPU node</h3>{render}</section>")
+                        f"{critic}<h3>Calls of `claude -p` made by Skills (image judge)</h3>{judge or ''}<h3>Image model on the GPU node</h3>{pictures}<h3>Video render on the GPU node</h3>{render}</section>")
     return PAGE.replace("%KPI%", kpi).replace("%SECTIONS%", "".join(sections)).replace("%GENERATED%", datetime.now().strftime("%Y-%m-%d %H:%M"))
 
 
