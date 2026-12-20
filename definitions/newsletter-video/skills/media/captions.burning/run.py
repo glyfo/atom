@@ -46,11 +46,20 @@ def timed_words(video: Path, narrative: Path, workspace: Path) -> list[dict[str,
 def handle(request: Mapping[str, object], workspace: Path) -> dict[str, object]:
     video = input_path(request, "video")
     words = timed_words(video, input_path(request, "narrative"), workspace)
-    return burn_words(video, words, workspace, _accent(request))
+    spans: list = []
+    try:
+        folder = input_path(request, "approved-timeline")
+        timeline = json_object(folder / "scene.json" if (folder / "scene.json").is_file() else folder / "project" / "scene.json")
+        spans = caption_burn.headline_spans([scene for scene in timeline.get("scenes", []) if isinstance(scene, dict)])
+    except (MediaError, AtomSkillError, OSError, KeyError):
+        spans = []
+    return burn_words(video, words, workspace, _accent(request), spans)
 
 
-def burn_words(video: Path, words: list[dict[str, object]], workspace: Path, accent: str) -> dict[str, object]:
+def burn_words(video: Path, words: list[dict[str, object]], workspace: Path, accent: str, spans: list | None = None) -> dict[str, object]:
     pages = caption_burn.paginate(words)
+    if spans:
+        pages = caption_burn.without_repeats(pages, spans)
     bottoms = caption_burn.choose_bottoms(video, pages)
     output = workspace / "captioned-video.mp4"
     try:

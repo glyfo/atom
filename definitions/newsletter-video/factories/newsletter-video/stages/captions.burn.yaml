@@ -1,11 +1,12 @@
 id: captions.burn
-version: 1.0.0
+version: 1.1.0
 name: Burn captions
 objective: Burn the words of the narration into the picture, because most people watch LinkedIn video without sound.
 
 input_artifacts:
   - video
   - narrative
+  - approved-timeline
   - resolved-media-profile
 
 output_artifacts:

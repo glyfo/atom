@@ -24,6 +24,21 @@ def make_video(path: Path, seconds: float, filter_graph: str = "") -> None:
                     "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", str(path)], check=True)
 
 
+class RepeatsTests(unittest.TestCase):
+    def test_a_caption_that_repeats_the_headline_on_the_screen_is_not_burned_and_the_others_are(self) -> None:
+        scenes = [{"layout": "hero-image", "headline": "The AI never learns. The factory does.", "duration_seconds": 5.0},
+                  {"layout": "metric-highlight", "headline": "MIT found only 5%", "duration_seconds": 5.0},
+                  {"layout": "split-editorial", "headline": "Every answer starts from zero", "duration_seconds": 5.0}]
+        spans = caption_burn.headline_spans(scenes)
+        self.assertEqual(2, len(spans))  # the headline of a card of a figure is not drawn
+        pages = [{"start": 1.0, "end": 3.0, "words": [{"word": "The"}, {"word": "AI"}, {"word": "never"}, {"word": "learns."}]},
+                 {"start": 6.0, "end": 8.0, "words": [{"word": "MIT"}, {"word": "found"}, {"word": "only"}, {"word": "5%"}]},
+                 {"start": 11.0, "end": 13.0, "words": [{"word": "An"}, {"word": "AI"}, {"word": "model"}, {"word": "has"}, {"word": "no"}, {"word": "memory"}]}]
+        kept = caption_burn.without_repeats(pages, spans)
+        self.assertEqual([pages[1], pages[2]], kept)
+        self.assertEqual(pages[:1], caption_burn.without_repeats(pages[:1], spans))  # when every caption repeats, they stay: they follow the voice
+
+
 class PagesTests(unittest.TestCase):
     def test_a_page_has_at_most_two_lines_and_fits_the_width(self) -> None:
         long = timed("Gartner predicts forty percent of enterprises will demote or decommission autonomous agents over governance gaps".split())

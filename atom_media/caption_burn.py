@@ -174,6 +174,36 @@ def _hard_edges(frame: bytes, top: int, bottom: int, width: int = 270, height: i
     return hard / total if total else 0.0
 
 
+def headline_spans(scenes: Sequence[dict[str, Any]]) -> list[tuple[float, float, set[str]]]:
+    """When each headline is on the screen and its words: (start, end, words). The scenes whose headline is not drawn (the figure of a card, the steps of a process) are not in it."""
+    spans: list[tuple[float, float, set[str]]] = []
+    cursor = 0.0
+    for scene in scenes:
+        seconds = float(scene.get("duration_seconds") or 0.0)
+        if str(scene.get("layout")) not in {"metric-highlight", "process-flow"} and scene.get("headline"):
+            spans.append((cursor, cursor + seconds, _normal_words(str(scene["headline"]))))
+        cursor += seconds
+    return spans
+
+
+def _normal_words(text: str) -> set[str]:
+    import re
+    return {word for word in re.findall(r"[a-z0-9%]+", text.lower())}
+
+
+def without_repeats(pages: list[dict[str, Any]], spans: Sequence[tuple[float, float, set[str]]]) -> list[dict[str, Any]]:
+    """The pages that say something that the headline on the screen does not already say: a caption that repeats the headline above it, word for word, only makes the frame heavier."""
+    kept = []
+    for page in pages:
+        middle = (float(page["start"]) + float(page["end"])) / 2
+        words = _normal_words(" ".join(str(item["word"]) for item in page["words"]))
+        shown = next((headline for begin, end, headline in spans if begin <= middle < end), None)
+        if shown is not None and words and words <= shown:
+            continue
+        kept.append(page)
+    return kept or pages  # a video whose every caption repeats a headline keeps its captions: they are the only text that follows the voice
+
+
 def choose_bottoms(video: Path, pages: Sequence[dict[str, Any]]) -> list[int]:
     """For each page, the bottom edge of its text: always the lower band, the one that the layouts keep free. What is measured there goes in `hard_edges` of the page: a frame whose lower band is crowded is a layout that broke the rule."""
     chosen: list[int] = []

@@ -127,6 +127,21 @@ def _repeats_figure(headline: str, value: str) -> bool:
     return bool(match and match.group(0).rstrip(".,") in headline)
 
 
+def text_zone_scrim(picture: Path) -> tuple[float, float]:
+    """The strength of the dark veil over a picture, from how bright the lower part of it is (where the headline and the captions sit): a pale shelf or a white wall washes out white type
+    (the video critic called it a blocker), a dark picture needs no more than the usual veil. Returns the middle and the end of the gradient."""
+    try:
+        from PIL import Image, ImageStat
+        with Image.open(picture) as image:
+            gray = image.convert("L")
+            width, height = gray.size
+            brightness = ImageStat.Stat(gray.crop((0, int(height * 0.45), width, height)).resize((64, 64))).mean[0] / 255
+    except (OSError, ValueError, ImportError):
+        return 0.24, 0.88
+    extra = max(0.0, min(0.5, (brightness - 0.32) * 1.4))
+    return round(0.24 + extra, 2), round(min(0.95, 0.88 + extra / 4), 2)
+
+
 def build_hyperframes_project(bundle_dir: Path, *, quality_scope: str | None = None) -> Path:
     """Create a self-contained, root-relative HyperFrames project in the bundle."""
     bundle = bundle_dir.expanduser().resolve()
@@ -275,6 +290,8 @@ def build_hyperframes_project(bundle_dir: Path, *, quality_scope: str | None = N
         body_html = f'<p class="body">{body}</p>' if body and layout not in {"process-flow", "metric-highlight", "evidence-card"} else ""
         image = image_paths.get(scene_id)
         background = f"<img class=\"scene-image\" src=\"{html.escape(image, quote=True)}\" alt=\"\">" if image else ""
+        scrim = text_zone_scrim(root / image) if image and (root / image).is_file() else (0.24, 0.88)
+        scrim_style = f' style="--scrim-mid:{scrim[0]};--scrim-end:{scrim[1]}"'
         eyebrow = html.escape(str(scene.get("section_label") or ""))
         metric = scene.get("metric") if isinstance(scene.get("metric"), dict) else {}
         metric_html = ""
@@ -290,7 +307,9 @@ def build_hyperframes_project(bundle_dir: Path, *, quality_scope: str | None = N
         if steps:
             if not 2 <= len(steps) <= 5:
                 raise HyperFramesRenderError(f"Diagram scene {scene_id} must contain 2–5 steps")
-            diagram_html = "<ol class=\"steps\">" + "".join(f"<li><b>{i:02d}</b><span>{html.escape(str(step))}</span></li>" for i, step in enumerate(steps, 1)) + "</ol>"
+            longest = max(len(str(step)) for step in steps)
+            step_size = 46 if longest <= 22 else 42 if longest <= 32 else 38 if longest <= 44 else 34  # a long step is said smaller, not cut by its card
+            diagram_html = f"<ol class=\"steps\" style=\"--step-size:{step_size}px\">" + "".join(f"<li><b>{i:02d}</b><span>{html.escape(str(step))}</span></li>" for i, step in enumerate(steps, 1)) + "</ol>"
         quote_html = ""
         design_blocks = [item for item in scene.get("design_blocks", []) if isinstance(item, dict)]
         block_classes = " ".join("block-" + re.sub(r"[^a-z0-9-]", "", str(item.get("id", ""))) for item in design_blocks if item.get("id"))
@@ -305,7 +324,7 @@ def build_hyperframes_project(bundle_dir: Path, *, quality_scope: str | None = N
         image_style = " has-image" if image else ""
         scene_html.append(
             f'<section id="scene-{index}" class="{classes}{image_style} {block_classes}" data-track-index="{index}">'
-            f'<div class="image-layer">{background}</div><div class="shade"></div>'
+            f'<div class="image-layer">{background}</div><div class="shade"{scrim_style}></div>'
             f'{graphic_html}<div class="content"><p class="eyebrow">{eyebrow}</p><h1 class="{headline_class}">{headline}</h1>'
             f'{body_html}{metric_html}{diagram_html}{quote_html}</div>'
             f'<div class="progress"><i></i></div></section>'
@@ -392,7 +411,7 @@ def build_hyperframes_project(bundle_dir: Path, *, quality_scope: str | None = N
 #root{{position:relative;width:1080px;height:1920px;overflow:hidden;background:var(--background)}}
 .scene{{position:absolute;inset:0;width:1080px;height:1920px;overflow:hidden;opacity:0;background:var(--background)}}
 .image-layer,.shade{{position:absolute;inset:0}}.scene-image{{width:100%;height:100%;object-fit:cover;transform-origin:center}}
-.shade{{background:linear-gradient(180deg,rgba(7,22,17,.12) 0%,rgba(7,22,17,.24) 32%,rgba(7,22,17,.88) 100%)}}
+.shade{{background:linear-gradient(180deg,rgba(7,22,17,.12) 0%,rgba(7,22,17,var(--scrim-mid,.24)) 32%,rgba(7,22,17,var(--scrim-end,.88)) 100%)}}
 .content{{position:absolute;inset:0;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;padding:var(--safe-top) var(--safe-right) calc(var(--safe-bottom) + 100px) var(--safe-left);gap:36px}}
 .hero-image .content,.closing-frame .content{{justify-content:flex-end}}.hero-image .content,.closing-frame .content{{padding-bottom:560px}}.evidence-card.no-metric .content{{justify-content:flex-end;padding-bottom:560px}}
 .metric-highlight .content,.process-flow .content{{justify-content:center}}.eyebrow{{font-family:var(--font-label);font-size:var(--type-label);line-height:var(--source-line-height);font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--accent);margin:0 0 18px;min-height:0}}
@@ -401,7 +420,7 @@ def build_hyperframes_project(bundle_dir: Path, *, quality_scope: str | None = N
 .body{{font-size:var(--type-body);line-height:var(--body-line-height);font-weight:var(--body-weight);color:var(--muted);max-width:850px;margin:0}}
 .metric{{display:flex;flex-direction:column;gap:36px;width:100%;padding:80px 64px;border:1px solid color-mix(in srgb,var(--accent),transparent 36%);border-radius:36px;background:color-mix(in srgb,var(--panel),transparent 6%)}}
 .metric strong{{font-family:var(--font-metric);font-size:max(var(--type-metric),300px);line-height:1;font-variant-numeric:tabular-nums;color:var(--accent)}}.metric span{{font-size:max(var(--type-support),56px);line-height:1.2;font-weight:650}}
-.steps{{list-style:none;padding:0;margin:0;width:100%;display:grid;gap:20px}}.steps li{{display:flex;align-items:center;gap:22px;padding:24px 28px;border:1px solid color-mix(in srgb,var(--accent),transparent 50%);border-radius:24px;background:linear-gradient(135deg,color-mix(in srgb,var(--panel),transparent 2%),color-mix(in srgb,var(--background),transparent 4%));font-size:max(var(--type-label),46px);line-height:1.16;font-weight:650;box-shadow:0 16px 48px rgba(0,0,0,.18)}}.steps b{{flex:0 0 auto;color:var(--accent);font-size:max(var(--type-label),38px);font-variant-numeric:tabular-nums}}
+.steps{{list-style:none;padding:0;margin:0;width:100%;display:grid;gap:20px}}.steps li{{display:flex;align-items:center;gap:22px;padding:24px 28px;border:1px solid color-mix(in srgb,var(--accent),transparent 50%);border-radius:24px;background:linear-gradient(135deg,color-mix(in srgb,var(--panel),transparent 2%),color-mix(in srgb,var(--background),transparent 4%));font-size:max(var(--type-label),var(--step-size,46px));line-height:1.16;font-weight:650;box-shadow:0 16px 48px rgba(0,0,0,.18)}}.steps b{{flex:0 0 auto;color:var(--accent);font-size:max(var(--type-label),38px);font-variant-numeric:tabular-nums}}
 .process-flow.block-root-zone-cutaway-3d .content,.process-flow.block-process-line-3d .content{{justify-content:flex-start;padding-top:calc(var(--safe-top) + 24px)}}
 .process-flow.block-root-zone-cutaway-3d .steps,.process-flow.block-process-line-3d .steps{{width:460px;margin-top:20px;position:absolute;left:var(--safe-left);top:580px;height:780px;grid-auto-rows:minmax(0,1fr);gap:14px}}.process-flow.block-root-zone-cutaway-3d .steps li,.process-flow.block-process-line-3d .steps li{{padding:12px 24px;gap:18px}}
 .process-flow.block-root-zone-cutaway-3d .body,.process-flow.block-process-line-3d .body{{display:none}}
@@ -410,7 +429,7 @@ def build_hyperframes_project(bundle_dir: Path, *, quality_scope: str | None = N
 blockquote{{border-left:10px solid var(--accent);padding:12px 0 12px 42px;margin:28px 0 0;font-size:42px;line-height:1.25;font-weight:600;max-width:880px}}
 .progress{{position:absolute;left:88px;right:88px;bottom:78px;height:5px;background:rgba(255,255,255,.22);transform-origin:left}}.progress i{{display:block;width:100%;height:100%;background:var(--accent);transform:scaleX(0);transform-origin:left}}
 .has-image:not(.hero-image):not(.closing-frame) .shade{{background:linear-gradient(90deg,rgba(7,22,17,.94),rgba(7,22,17,.72) 48%,rgba(7,22,17,.28))}}
-.scene.evidence-card.no-metric.has-image .shade{{background:linear-gradient(180deg,rgba(7,22,17,.10) 0%,rgba(7,22,17,.20) 40%,rgba(7,22,17,.90) 100%)}}
+.scene.evidence-card.no-metric.has-image .shade{{background:linear-gradient(180deg,rgba(7,22,17,.10) 0%,rgba(7,22,17,var(--scrim-mid,.20)) 40%,rgba(7,22,17,var(--scrim-end,.90)) 100%)}}
 /* split-editorial: the photograph keeps the upper 56% of the frame untouched; the text sits on a solid panel below it. */
 .split-editorial .image-layer{{bottom:auto;height:1076px;overflow:hidden}}.scene.split-editorial.has-image .shade{{bottom:auto;height:1076px;background:linear-gradient(180deg,rgba(7,22,17,.06),rgba(7,22,17,0) 55%)}}
 .split-editorial .content{{top:1076px;bottom:560px;justify-content:center;padding-top:24px;padding-bottom:24px;background:var(--background);border-top:6px solid var(--accent)}}

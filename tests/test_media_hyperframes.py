@@ -53,6 +53,19 @@ class HyperFramesProjectTest(unittest.TestCase):
             self.assertTrue((output / "assets/gsap.min.js").is_file())
             self.assertEqual(len(list((output / "assets").glob("*.png"))), 1)
 
+    def test_a_pale_picture_gets_a_stronger_veil(self):
+        from atom_media.hyperframes import text_zone_scrim
+        from PIL import Image
+        with tempfile.TemporaryDirectory() as directory:
+            pale, dark = Path(directory) / "pale.png", Path(directory) / "dark.png"
+            Image.new("RGB", (100, 200), (225, 225, 225)).save(pale)
+            Image.new("RGB", (100, 200), (20, 30, 25)).save(dark)
+            self.assertEqual((0.24, 0.88), text_zone_scrim(dark))  # a dark picture keeps the usual veil
+            middle, end = text_zone_scrim(pale)
+            self.assertGreater(middle, 0.55)
+            self.assertGreater(end, 0.9)
+            self.assertEqual((0.24, 0.88), text_zone_scrim(Path(directory) / "missing.png"))
+
     def test_layout_and_metric_display(self):
         from atom_media.hyperframes import _display_qualifiers_removed, _repeats_figure
         self.assertEqual(_display_qualifiers_removed("(about) of pull requests"), "of pull requests")
@@ -79,7 +92,7 @@ class HyperFramesProjectTest(unittest.TestCase):
         roles = json.loads((Path(__file__).resolve().parents[1] / "media_profiles/compositions/editorial.json").read_text())["editorial_system"]["typography"]["roles"]
         self.assertGreaterEqual(roles["headline"]["min_size"], 84)
         self.assertGreater(roles["closing_action"]["min_size"], roles["headline"]["max_size"])  # bookend headlines are larger than the content ones
-        self.assertIn("font-size:max(var(--type-label),46px)", document)  # step labels
+        self.assertIn("font-size:max(var(--type-label),var(--step-size,46px))", document)  # step labels: 46 px, smaller when a step is long
 
     def test_rejects_diagrams_outside_supported_step_count(self):
         with tempfile.TemporaryDirectory() as temporary:
