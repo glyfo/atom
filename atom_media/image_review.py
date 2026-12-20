@@ -16,10 +16,11 @@ from pathlib import Path
 from typing import Any
 
 PROMPT = """Read the image file at the path I give you and judge it as a frame of a premium vertical video. Answer ONLY with a JSON object:
-{"single_photograph": true|false, "words_in_image": true|false, "flat_opaque_block": true|false, "subject_visible": true|false, "defects": ["..."]}
+{"single_photograph": true|false, "words_in_image": true|false, "flat_opaque_block": true|false, "subject_visible": true|false, "in_focus": true|false, "defects": ["..."]}
 single_photograph is false when the frame is two or more photographs one over the other (or a collage, poster or split panel).
 words_in_image is true when any letters or words are drawn in the picture. flat_opaque_block is true when a large rectangle of one flat colour (black, white or grey) covers part of the frame as if it were pasted on.
 subject_visible is false when the main subject is hard to see: the frame is almost all black or flat and the subject is lost in it, or it is tiny, blurred or cut so that it cannot be recognised. Empty space around a clear subject is wanted and does not make it false.
+in_focus is false when the main subject, the thing a viewer is meant to look at, is out of focus or smeared (a smooth blur where its edges and surface should be) or so dark that its shape cannot be read at the size of a phone; a soft background behind a sharp subject is wanted and does not make it false. Be strict: the last picture of a video is the one that stays in the memory.
 A soft shadow, a dark wall, an empty sky or haze (even a very smooth gradient) or a plain background that belongs to the photograph is NOT a flat opaque block: it has no hard straight edge. Marks that belong to an object (a scale on a tool, a grain) are not words."""
 MESSAGE_PROMPT = """
 Besides the technical judgment, judge whether the picture SUPPORTS THE MESSAGE of its scene. This is the scene it will be shown in:
@@ -86,7 +87,7 @@ def review(path: Path, scene: dict[str, Any] | None = None) -> dict[str, Any]:
         if about and isinstance(verdict.get("supports_message"), bool):  # a missing answer claims nothing
             extra = {"supports_message": verdict["supports_message"], "better_subject": str(verdict.get("better_subject") or "").strip()[:200]}
         return {
-            **account, **extra, "single_photograph": bool(verdict["single_photograph"]), "words_in_image": bool(verdict["words_in_image"]), "flat_opaque_block": bool(verdict["flat_opaque_block"]), "subject_visible": bool(verdict.get("subject_visible", True)),
+            **account, **extra, "single_photograph": bool(verdict["single_photograph"]), "words_in_image": bool(verdict["words_in_image"]), "flat_opaque_block": bool(verdict["flat_opaque_block"]), "subject_visible": bool(verdict.get("subject_visible", True)), "in_focus": bool(verdict.get("in_focus", True)),
             "notes": [str(item) for item in verdict.get("defects", [])][:5],
         }
     except (KeyError, TypeError, ValueError) as error:
@@ -122,7 +123,7 @@ def defects_of(judgment: dict[str, Any]) -> list[dict[str, object]]:
         found.append({"defect": "stacked-frames", "source": "vision", "notes": notes})
     if judgment.get("words_in_image") is True:
         found.append({"defect": "text-in-image", "source": "vision", "notes": notes})
-    if judgment.get("subject_visible") is False:
+    if judgment.get("subject_visible") is False or judgment.get("in_focus") is False:
         found.append({"defect": "weak-subject", "source": "vision", "notes": notes})
     if judgment.get("supports_message") is False:
         found.append({"defect": "off-message", "source": "vision", "notes": notes, "better_subject": judgment.get("better_subject", "")})

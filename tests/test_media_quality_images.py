@@ -146,6 +146,19 @@ class MessageSupportTest(unittest.TestCase):
         found = image_review.defects_of(judgment)
         self.assertEqual([("off-message", "vision", "an empty chair")], [(item["defect"], item["source"], item["better_subject"]) for item in found])
 
+    def test_a_subject_out_of_focus_is_a_weak_subject_and_the_detail_of_a_picture_is_written_down(self) -> None:
+        from atom_media import image_checks, image_review
+        found = image_review.defects_of({"single_photograph": True, "words_in_image": False, "subject_visible": True, "in_focus": False, "notes": ["smeared lens"]})
+        self.assertEqual(["weak-subject"], [item["defect"] for item in found])
+        self.assertEqual([], image_review.defects_of({"single_photograph": True, "words_in_image": False, "subject_visible": True, "in_focus": True}))
+        flat = Path(self.id() + ".png")
+        try:
+            from PIL import Image
+            Image.new("RGB", (400, 600), (90, 90, 90)).save(flat)
+            self.assertEqual(0.0, image_checks.detail_share(flat))  # nothing in it to see
+        finally:
+            flat.unlink(missing_ok=True)
+
     def test_a_call_whose_answer_cannot_be_read_still_reports_what_it_spent_with_the_cache_apart(self) -> None:
         import json
         import os

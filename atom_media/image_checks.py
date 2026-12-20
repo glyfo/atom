@@ -109,6 +109,20 @@ def stacked_frames(path: Path) -> float:
         return best
 
 
+def detail_share(path: Path) -> float | None:
+    """The share of the picture (in tiles of 64 px at 640 x 960) that has real detail. A picture of a blurred subject is mostly tiles without detail (0.22 against 0.49 to 0.67 in the five of a real video).
+    It is only measured and written down, to calibrate against more videos: with one bad picture it is not a limit, and the review that looks at the picture decides."""
+    try:
+        import numpy
+        with Image.open(path) as image:
+            gray = numpy.asarray(image.convert("L").resize((640, 960)), dtype=float)
+        laplacian = gray[1:-1, 1:-1] * 4 - gray[:-2, 1:-1] - gray[2:, 1:-1] - gray[1:-1, :-2] - gray[1:-1, 2:]
+        tiles = [laplacian[y:y + 64, x:x + 64].var() for y in range(0, laplacian.shape[0] - 64, 64) for x in range(0, laplacian.shape[1] - 64, 64)]
+        return round(sum(1 for value in tiles if value > 20) / len(tiles), 2)
+    except (ImportError, OSError, ValueError, ZeroDivisionError):
+        return None
+
+
 def defects(path: Path, others: dict[str, tuple[int, list[int]]]) -> tuple[list[dict[str, object]], dict[str, object]]:
     """The defects of one picture and what was measured. `others` maps the scene of every picture already kept to its fingerprint."""
     found: list[dict[str, object]] = []
@@ -117,7 +131,7 @@ def defects(path: Path, others: dict[str, tuple[int, list[int]]]) -> tuple[list[
         return [{"defect": "unreadable-image"}], {"ocr": "not-made", "drawn_words": [], "nearest_picture": None}
     words = drawn_words(path)
     stacked = stacked_frames(path)
-    measured: dict[str, object] = {"ocr": "unavailable" if words is None else "made", "drawn_words": words or [], "stacked_frames_distance": round(stacked, 1)}
+    measured: dict[str, object] = {"ocr": "unavailable" if words is None else "made", "drawn_words": words or [], "stacked_frames_distance": round(stacked, 1), "detail_share": detail_share(path)}
     if stacked <= STACKED_FRAMES:
         found.append({"defect": "stacked-frames", "distance": round(stacked, 1)})
     if words is not None and len(words) > MAXIMUM_DRAWN_WORDS:
