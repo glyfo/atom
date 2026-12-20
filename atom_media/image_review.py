@@ -15,6 +15,8 @@ import time
 from pathlib import Path
 from typing import Any
 
+from atom_media import claude_cli
+
 PROMPT = """Read the image file at the path I give you and judge it as a frame of a premium vertical video. Answer ONLY with a JSON object:
 {"single_photograph": true|false, "words_in_image": true|false, "flat_opaque_block": true|false, "subject_visible": true|false, "in_focus": true|false, "defects": ["..."]}
 single_photograph is false when the frame is two or more photographs one over the other (or a collage, poster or split panel).
@@ -30,6 +32,7 @@ Be strict: a viewer reads the on-screen sentence while this picture is behind it
 Judge only the link between the picture and the sentence. Whether the picture follows the image prompt (a hand missing, another object than asked) is not your question and never makes it false. A sentence about a statistic, a forecast or a rule of abstract things (agents, enterprises, models, governance) cannot be photographed itself: a calm setting of its domain (an orderly hall or archive, an office desk, a rack room, a workbench) supports it, and you must not ask for the statistic, the approval or the learning to be visible.
 Do NOT flag an abstract or atmospheric picture (soft light, empty space, haze, a calm industrial or office setting) that is plausible for the sentence; false is for a picture that points at something else."""
 TIMEOUT_SECONDS = 180
+JUDGE_SYSTEM = "You are the picture editor of a premium video. You look at the pictures that you are told to read and you answer only with the JSON object that the user asks for."
 
 
 def scene_text(scene: dict[str, Any] | None) -> str:
@@ -45,41 +48,14 @@ def available() -> bool:
     return os.environ.get("ATOM_IMAGE_REVIEW", "off").lower() == "on" and shutil.which("claude") is not None
 
 
-def _accounting(document: dict[str, Any], started: float) -> dict[str, Any]:
-    """What one `claude -p` call spent, as the CLI says it: cost, tokens (the cache is counted apart), model and seconds."""
-    usage = document.get("usage") or {}
-    detail = {"input": int(usage.get("input_tokens", 0)), "cache_creation": int(usage.get("cache_creation_input_tokens", 0)), "cache_read": int(usage.get("cache_read_input_tokens", 0)), "output": int(usage.get("output_tokens", 0))}
-    return {"cost_usd": float(document.get("total_cost_usd") or 0.0), "tokens": {"input": detail["input"] + detail["cache_creation"] + detail["cache_read"], "output": detail["output"]},
-            "token_detail": detail, "model": ", ".join(sorted(document.get("modelUsage") or {})) or "default", "seconds": round(time.monotonic() - started, 1)}
-
-
-def _run(command: list[str], cwd: Path) -> tuple[dict[str, Any], dict[str, Any] | None]:
-    """The answer of the CLI and what it spent. A call whose answer cannot be read still cost money: its accounting comes back with the error."""
-    started = time.monotonic()
-    try:
-        process = subprocess.run(command, capture_output=True, text=True, timeout=TIMEOUT_SECONDS, cwd=cwd, check=False)
-    except (subprocess.TimeoutExpired, OSError) as error:
-        return {"unavailable": f"{type(error).__name__}: {error}", "seconds": round(time.monotonic() - started, 1)}, None
-    try:
-        document = json.loads(process.stdout)
-        account = _accounting(document, started)
-        verdict = json.loads(re.search(r"\{.*\}", str(document["result"]), re.DOTALL).group(0))  # type: ignore[union-attr]
-        return account, verdict
-    except (ValueError, KeyError, AttributeError, TypeError) as error:
-        spent = _accounting(document, started) if "document" in locals() and isinstance(document, dict) else {}
-        return {**spent, "unavailable": f"{type(error).__name__}: {error}"}, None
-
-
 def review(path: Path, scene: dict[str, Any] | None = None) -> dict[str, Any]:
     """The judgment of one picture, with what it cost, in ONE call. With the scene (on_screen_text, narration, image_prompt) it also says whether the picture supports the message.
     `{"unavailable": reason}` when it could not be made: that is never a pass."""
     if not available():
         return {"unavailable": "the review is off or the claude CLI is not available"}
     about = scene_text(scene)
-    command = ["claude", "-p", PROMPT + (MESSAGE_PROMPT.format(scene=about) if about else "") + "\n\nPath: " + str(path.resolve()), "--allowedTools", "Read", "--output-format", "json"]
-    if os.environ.get("ATOM_IMAGE_REVIEW_MODEL"):
-        command += ["--model", os.environ["ATOM_IMAGE_REVIEW_MODEL"]]
-    account, verdict = _run(command, path.parent)
+    command = claude_cli.command(PROMPT + (MESSAGE_PROMPT.format(scene=about) if about else "") + "\n\nPath: " + str(path.resolve()), tools=("Read",), system=JUDGE_SYSTEM)
+    account, verdict = claude_cli.run_json(command, path.parent, TIMEOUT_SECONDS)
     if verdict is None:
         return account
     try:
@@ -104,10 +80,8 @@ def repeated(first: Path, second: Path) -> dict[str, Any]:
     """Whether two pictures of one video repeat each other. The cheap measures only propose the pair: a dark hall and a dark conveyor are close for them and different for a person."""
     if not available():
         return {"unavailable": "the review is off or the claude CLI is not available"}
-    command = ["claude", "-p", REPEAT_PROMPT + f"\n\nFirst: {first.resolve()}\nSecond: {second.resolve()}", "--allowedTools", "Read", "--output-format", "json"]
-    if os.environ.get("ATOM_IMAGE_REVIEW_MODEL"):
-        command += ["--model", os.environ["ATOM_IMAGE_REVIEW_MODEL"]]
-    account, verdict = _run(command, first.parent)
+    command = claude_cli.command(REPEAT_PROMPT + f"\n\nFirst: {first.resolve()}\nSecond: {second.resolve()}", tools=("Read",), system=JUDGE_SYSTEM)
+    account, verdict = claude_cli.run_json(command, first.parent, TIMEOUT_SECONDS)
     if verdict is None:
         return account
     try:
