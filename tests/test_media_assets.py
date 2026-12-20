@@ -217,6 +217,27 @@ class AssetTests(unittest.TestCase):
         self.assertEqual(2, len([event for event in events if event["name"] == "image.attempt"]))  # no event of one thread was lost by the other
         self.assertTrue(result["verdicts"]["images-are-clean"]["passed"], result["verdicts"])
 
+    def test_a_subject_that_gets_words_even_after_the_judges_own_proposals_is_replaced_by_one_that_cannot(self) -> None:
+        from unittest import mock
+        from atom_media.assets import SAFE_SUBJECTS
+        prompts: list[str] = []
+
+        def generator(prompt: str, path: Path, width: int, height: int, steps: int, seed: int | None = None) -> dict:
+            prompts.append(prompt)
+            self.noise(path, width, height, seed or 0)
+            return {"profile": "fake-model"}
+
+        def judge(path: Path, scene: dict | None = None) -> dict:
+            return {"single_photograph": True, "words_in_image": len(prompts) < 5, "flat_opaque_block": False, "subject_visible": True, "better_subject": "a hall full of machines with screens", "notes": [],
+                    "cost_usd": 0.05, "tokens": {"input": 10, "output": 5}, "seconds": 1.0}
+
+        with mock.patch("atom_media.image_review.review", side_effect=judge), mock.patch("atom_media.image_review.available", return_value=True):
+            result, work = self.produce(self.with_image(), generator)
+        self.assertEqual(5, len(prompts))
+        self.assertTrue(any(subject in prompts[4] for subject in SAFE_SUBJECTS), prompts[4][:200])
+        self.assertNotIn("machines with screens", prompts[4])
+        self.assertTrue(result["verdicts"]["images-are-clean"]["passed"], result["verdicts"])
+
     def test_a_picture_made_ahead_of_time_is_taken_by_the_stage_and_not_drawn_again(self) -> None:
         import shutil
         import tempfile

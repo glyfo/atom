@@ -28,6 +28,9 @@ class SceneAssetError(ValueError):
     pass
 
 
+WRITTEN_BEFORE_FALLBACK = 4  # pictures with words before the subject is one that cannot carry them
+SAFE_SUBJECTS = ("a long empty concrete hall with tall skylights and a clean polished floor and no machines", "a single brass lamp on a bare wooden desk against a plain wall",
+                 "a coil of smooth steel cable lying on a bare concrete floor", "a stack of plain white blank paper on a dark wooden table")
 OFF_MESSAGE_ATTEMPTS = 2  # pictures that the judge calls off-message before the next one is kept with the doubt on record
 _EVENTS_LOCK = threading.Lock()  # the events of the pictures are written by the thread that made them
 MAXIMUM_IMAGE_ATTEMPTS = 5  # pictures made for one scene before the Line stops: a scene that is hard for the model gets more tries, not a dead production
@@ -325,9 +328,12 @@ def build_scene_assets(project_dir: Path, *, generate_missing: bool, scene_ids: 
             attempt_prompt = full_prompt + (SIMPLER if len(tries) + 1 >= SIMPLER_FROM_ATTEMPT else "")
             ahead = None
             name = None
+            waited_ahead = 0.0
             if seed is not None and not tries and not force:
                 name = image_cache.key(attempt_prompt, width, height, steps, seed)
+                waiting = time.monotonic()
                 ahead = image_cache.wait_for(name)
+                waited_ahead = round(time.monotonic() - waiting, 1)
                 if ahead is not None:
                     shutil.copyfile(ahead, target)
             if ahead is not None:
@@ -377,7 +383,7 @@ def build_scene_assets(project_dir: Path, *, generate_missing: bool, scene_ids: 
                 image_cache.discard(name)
             event = {"name": "image.attempt", "attributes": {"scene": scene_id, "attempt": len(tries), "seed": tries[-1]["seed"], "elapsed_ms": elapsed,
                                                                          "sha256": tries[-1]["sha256"], "defects": ", ".join(str(item["defect"]) for item in found) or "none",
-                                                                         "made_ahead": generated.get("profile") == "made ahead of time", "node_seconds_ahead": generated.get("node_seconds_ahead") or 0.0, "node_seconds": generated.get("node_seconds") or 0.0,
+                                                                         "job": generated.get("job") or "", "waited_for_ahead_s": waited_ahead, "made_ahead": generated.get("profile") == "made ahead of time", "node_seconds_ahead": generated.get("node_seconds_ahead") or 0.0, "node_seconds": generated.get("node_seconds") or 0.0,
                                                                          "ocr": measured["ocr"], "vision": measured.get("vision", "not-made"), "vision_cost_usd": tries[-1]["vision_cost_usd"]}}
             with _EVENTS_LOCK:
                 trace_events.append(event)
@@ -393,6 +399,9 @@ def build_scene_assets(project_dir: Path, *, generate_missing: bool, scene_ids: 
             if not found or len(tries) >= MAXIMUM_IMAGE_ATTEMPTS or not can_seed:
                 break
             written = sum(1 for item in tries if any(d["defect"] == "text-in-image" for d in item["defects"]))
+            if written >= WRITTEN_BEFORE_FALLBACK and any(item["defect"] == "text-in-image" for item in found):
+                fallback = SAFE_SUBJECTS[int(hashlib.sha256(scene_id.encode()).hexdigest(), 16) % len(SAFE_SUBJECTS)]  # the judge's own subjects also got letters: one that cannot have them
+                found = [{**item, "better_subject": fallback} if item["defect"] == "text-in-image" else item for item in found]
             off_message = next((item for item in found if item.get("better_subject") and (item["defect"] == "off-message" or (item["defect"] == "text-in-image" and written >= 2))), None)
             if off_message:  # a new seed would draw the same wrong subject again (or a document that always gets writing): the subject the judge proposes replaces the old one
                 full_prompt = _prompt_for_subject(prompt, str(off_message["better_subject"]), full_prompt)

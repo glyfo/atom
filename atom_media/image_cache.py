@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any, Mapping, Sequence
 
 REPOSITORY = Path(__file__).resolve().parents[1]
-WAIT_SECONDS = 1500.0  # a picture in the making is waited for this long (the node takes 156 s each, the five pictures of a video queue behind each other)
+WAIT_SECONDS = 900.0  # a picture in the making is waited for this long (the node takes 156 s each, the five pictures of a video queue behind each other)
 STALE_SECONDS = 1800.0
 
 
@@ -81,12 +81,26 @@ def discard(name: str) -> None:
         picture(name).unlink(missing_ok=True)
 
 
+def _alive(process: int) -> bool:
+    try:
+        os.kill(process, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
 def in_the_making(name: str) -> bool:
+    """A picture is in the making when a worker claimed it recently and the worker is still there: a marker of a worker that died is not waited for."""
     if off():
         return False
     marker = pending(name)
     try:
-        return marker.is_file() and time.time() - marker.stat().st_mtime < STALE_SECONDS
+        if not marker.is_file() or time.time() - marker.stat().st_mtime >= STALE_SECONDS:
+            return False
+        owner = marker.read_text(encoding="utf-8").strip()
+        return not owner.isdigit() or int(owner) == os.getpid() or _alive(int(owner))
     except OSError:
         return False
 
@@ -120,8 +134,11 @@ def start(items: Sequence[Mapping[str, Any]], log: Path | None = None) -> subpro
     spec.write_text(json.dumps(wanted), encoding="utf-8")
     sink = open(log or directory() / "prefetch.log", "ab")
     try:
-        return subprocess.Popen([sys.executable, "-m", "atom_media.image_cache", str(spec)], stdin=subprocess.DEVNULL, stdout=sink, stderr=sink, start_new_session=True, close_fds=True,
+        worker = subprocess.Popen([sys.executable, "-m", "atom_media.image_cache", str(spec)], stdin=subprocess.DEVNULL, stdout=sink, stderr=sink, start_new_session=True, close_fds=True,
                                 cwd=str(REPOSITORY), env={**os.environ, "PYTHONPATH": str(REPOSITORY)})
+        for item in wanted:
+            pending(item["name"]).write_text(str(worker.pid), encoding="utf-8")  # the marker says which process is making the picture
+        return worker
     finally:
         sink.close()  # the worker has its own copy of the descriptor
 
