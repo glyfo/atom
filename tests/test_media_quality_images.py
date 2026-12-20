@@ -146,6 +146,21 @@ class MessageSupportTest(unittest.TestCase):
         found = image_review.defects_of(judgment)
         self.assertEqual([("off-message", "vision", "an empty chair")], [(item["defect"], item["source"], item["better_subject"]) for item in found])
 
+    def test_a_call_whose_answer_cannot_be_read_still_reports_what_it_spent_with_the_cache_apart(self) -> None:
+        import json
+        import os
+        from unittest import mock
+        from atom_media import image_review
+        document = json.dumps({"result": "I cannot tell.", "total_cost_usd": 0.11, "modelUsage": {"claude-test": {}},
+                               "usage": {"input_tokens": 3, "cache_creation_input_tokens": 1000, "cache_read_input_tokens": 200, "output_tokens": 9}})
+        with mock.patch.dict(os.environ, {"ATOM_IMAGE_REVIEW": "on"}), mock.patch.object(image_review.shutil, "which", return_value="/bin/claude"), \
+                mock.patch.object(image_review.subprocess, "run", return_value=mock.Mock(stdout=document)):
+            judgment = image_review.review(Path("x.png"))
+        self.assertIn("unavailable", judgment)
+        self.assertEqual(0.11, judgment["cost_usd"])
+        self.assertEqual({"input": 3, "cache_creation": 1000, "cache_read": 200, "output": 9}, judgment["token_detail"])
+        self.assertEqual("claude-test", judgment["model"])
+
     def test_without_a_scene_or_an_answer_nothing_is_claimed_about_the_message(self) -> None:
         from atom_media import image_review
         self.assertEqual("", image_review.scene_text({"image_prompt": "only a prompt"}))

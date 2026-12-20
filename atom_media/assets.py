@@ -102,6 +102,15 @@ def _message_scene(storyboard: dict[str, Any], scene: dict[str, Any]) -> dict[st
     return {key: value for key, value in text.items() if value}
 
 
+def _note_call(events: list[dict[str, Any]], purpose: str, scene_id: str, attempt: int, answer: dict[str, Any]) -> None:
+    """One call of the `claude` CLI that a Skill made, as an event with what it spent. It is written as it happens, so a Skill that is stopped still leaves what it spent."""
+    if "cost_usd" not in answer and "token_detail" not in answer:
+        return
+    events.append({"name": "claude.call", "attributes": {"purpose": purpose, "scene": scene_id, "attempt": attempt, "model": answer.get("model", "default"), "cost_usd": answer.get("cost_usd", 0.0),
+                                                         "seconds": answer.get("seconds", 0.0), **{f"tokens_{name}": value for name, value in (answer.get("token_detail") or {}).items()},
+                                                         "answered": "unavailable" not in answer}})
+
+
 def _prompt_for_subject(prompt: str, subject: str, full_prompt: str) -> str:
     """The prompt again with another subject: the framing, light and negative space of the original brief stay (what follows its first comma), and so do the rules appended to it."""
     subject = subject.strip().rstrip(".")
@@ -295,6 +304,7 @@ def build_scene_assets(project_dir: Path, *, generate_missing: bool, scene_ids: 
                     other = next((project / item["path"] for item in plan["assets"] if item.get("scene_id") == candidate["of"] and item.get("path")), None)
                     verdict = image_review.repeated(target, other) if other is not None else {"unavailable": "the other picture is not there"}
                     repeat_cost += float(verdict.get("cost_usd") or 0.0)
+                    _note_call(trace_events, "image.repeat-review", scene_id, len(tries) + 1, verdict)
                     repeat_tokens = {name: repeat_tokens[name] + int((verdict.get("tokens") or {}).get(name, 0)) for name in repeat_tokens}
                     measured.setdefault("repeat_review", []).append({"of": candidate["of"], **{key: verdict[key] for key in ("repeated", "why", "unavailable") if key in verdict}})  # type: ignore[union-attr]
                     if verdict.get("repeated") is False:
@@ -309,6 +319,7 @@ def build_scene_assets(project_dir: Path, *, generate_missing: bool, scene_ids: 
             if not found:  # the review costs money: it looks only at a picture that the cheap checks passed
                 judgment = image_review.review(target, message_scene)
                 measured["vision"] = "unavailable" if "unavailable" in judgment else "made"
+                _note_call(trace_events, "image.review", scene_id, len(tries) + 1, judgment)
                 found = image_review.defects_of(judgment)
             tries.append({"attempt": len(tries) + 1, "seed": seed if seed is not None else generated.get("resolved_seed", generated.get("seed")), "elapsed_ms": elapsed, "sha256": _digest(target),
                           "defects": found, "measured": measured, "vision_cost_usd": round((judgment or {}).get("cost_usd", 0.0) + repeat_cost, 6),

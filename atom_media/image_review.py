@@ -44,6 +44,31 @@ def available() -> bool:
     return os.environ.get("ATOM_IMAGE_REVIEW", "off").lower() == "on" and shutil.which("claude") is not None
 
 
+def _accounting(document: dict[str, Any], started: float) -> dict[str, Any]:
+    """What one `claude -p` call spent, as the CLI says it: cost, tokens (the cache is counted apart), model and seconds."""
+    usage = document.get("usage") or {}
+    detail = {"input": int(usage.get("input_tokens", 0)), "cache_creation": int(usage.get("cache_creation_input_tokens", 0)), "cache_read": int(usage.get("cache_read_input_tokens", 0)), "output": int(usage.get("output_tokens", 0))}
+    return {"cost_usd": float(document.get("total_cost_usd") or 0.0), "tokens": {"input": detail["input"] + detail["cache_creation"] + detail["cache_read"], "output": detail["output"]},
+            "token_detail": detail, "model": ", ".join(sorted(document.get("modelUsage") or {})) or "default", "seconds": round(time.monotonic() - started, 1)}
+
+
+def _run(command: list[str], cwd: Path) -> tuple[dict[str, Any], dict[str, Any] | None]:
+    """The answer of the CLI and what it spent. A call whose answer cannot be read still cost money: its accounting comes back with the error."""
+    started = time.monotonic()
+    try:
+        process = subprocess.run(command, capture_output=True, text=True, timeout=TIMEOUT_SECONDS, cwd=cwd, check=False)
+    except (subprocess.TimeoutExpired, OSError) as error:
+        return {"unavailable": f"{type(error).__name__}: {error}", "seconds": round(time.monotonic() - started, 1)}, None
+    try:
+        document = json.loads(process.stdout)
+        account = _accounting(document, started)
+        verdict = json.loads(re.search(r"\{.*\}", str(document["result"]), re.DOTALL).group(0))  # type: ignore[union-attr]
+        return account, verdict
+    except (ValueError, KeyError, AttributeError, TypeError) as error:
+        spent = _accounting(document, started) if "document" in locals() and isinstance(document, dict) else {}
+        return {**spent, "unavailable": f"{type(error).__name__}: {error}"}, None
+
+
 def review(path: Path, scene: dict[str, Any] | None = None) -> dict[str, Any]:
     """The judgment of one picture, with what it cost, in ONE call. With the scene (on_screen_text, narration, image_prompt) it also says whether the picture supports the message.
     `{"unavailable": reason}` when it could not be made: that is never a pass."""
@@ -53,23 +78,19 @@ def review(path: Path, scene: dict[str, Any] | None = None) -> dict[str, Any]:
     command = ["claude", "-p", PROMPT + (MESSAGE_PROMPT.format(scene=about) if about else "") + "\n\nPath: " + str(path.resolve()), "--allowedTools", "Read", "--output-format", "json"]
     if os.environ.get("ATOM_IMAGE_REVIEW_MODEL"):
         command += ["--model", os.environ["ATOM_IMAGE_REVIEW_MODEL"]]
-    started = time.monotonic()
+    account, verdict = _run(command, path.parent)
+    if verdict is None:
+        return account
     try:
-        process = subprocess.run(command, capture_output=True, text=True, timeout=TIMEOUT_SECONDS, cwd=path.parent, check=False)
-        document = json.loads(process.stdout)
-        verdict = json.loads(re.search(r"\{.*\}", str(document["result"]), re.DOTALL).group(0))  # type: ignore[union-attr]
-        usage = document.get("usage") or {}
         extra: dict[str, Any] = {}
         if about and isinstance(verdict.get("supports_message"), bool):  # a missing answer claims nothing
             extra = {"supports_message": verdict["supports_message"], "better_subject": str(verdict.get("better_subject") or "").strip()[:200]}
         return {
-            **extra, "single_photograph": bool(verdict["single_photograph"]), "words_in_image": bool(verdict["words_in_image"]), "flat_opaque_block": bool(verdict["flat_opaque_block"]), "subject_visible": bool(verdict.get("subject_visible", True)),
-            "notes": [str(item) for item in verdict.get("defects", [])][:5], "cost_usd": float(document.get("total_cost_usd") or 0.0),
-            "tokens": {"input": int(usage.get("input_tokens", 0)) + int(usage.get("cache_creation_input_tokens", 0)) + int(usage.get("cache_read_input_tokens", 0)), "output": int(usage.get("output_tokens", 0))},
-            "seconds": round(time.monotonic() - started, 1),
+            **account, **extra, "single_photograph": bool(verdict["single_photograph"]), "words_in_image": bool(verdict["words_in_image"]), "flat_opaque_block": bool(verdict["flat_opaque_block"]), "subject_visible": bool(verdict.get("subject_visible", True)),
+            "notes": [str(item) for item in verdict.get("defects", [])][:5],
         }
-    except (subprocess.TimeoutExpired, OSError, ValueError, KeyError, AttributeError, TypeError) as error:
-        return {"unavailable": f"{type(error).__name__}: {error}"}
+    except (KeyError, TypeError, ValueError) as error:
+        return {**account, "unavailable": f"{type(error).__name__}: {error}"}
 
 
 REPEAT_PROMPT = """Read the two image files at the paths I give you. They are two frames of the same short video. Answer ONLY with a JSON object:
@@ -85,17 +106,13 @@ def repeated(first: Path, second: Path) -> dict[str, Any]:
     command = ["claude", "-p", REPEAT_PROMPT + f"\n\nFirst: {first.resolve()}\nSecond: {second.resolve()}", "--allowedTools", "Read", "--output-format", "json"]
     if os.environ.get("ATOM_IMAGE_REVIEW_MODEL"):
         command += ["--model", os.environ["ATOM_IMAGE_REVIEW_MODEL"]]
-    started = time.monotonic()
+    account, verdict = _run(command, first.parent)
+    if verdict is None:
+        return account
     try:
-        process = subprocess.run(command, capture_output=True, text=True, timeout=TIMEOUT_SECONDS, cwd=first.parent, check=False)
-        document = json.loads(process.stdout)
-        verdict = json.loads(re.search(r"\{.*\}", str(document["result"]), re.DOTALL).group(0))  # type: ignore[union-attr]
-        usage = document.get("usage") or {}
-        return {"repeated": bool(verdict["repeated"]), "why": str(verdict.get("why", ""))[:300], "cost_usd": float(document.get("total_cost_usd") or 0.0),
-                "tokens": {"input": int(usage.get("input_tokens", 0)) + int(usage.get("cache_creation_input_tokens", 0)) + int(usage.get("cache_read_input_tokens", 0)), "output": int(usage.get("output_tokens", 0))},
-                "seconds": round(time.monotonic() - started, 1)}
-    except (subprocess.TimeoutExpired, OSError, ValueError, KeyError, AttributeError, TypeError) as error:
-        return {"unavailable": f"{type(error).__name__}: {error}"}
+        return {**account, "repeated": bool(verdict["repeated"]), "why": str(verdict.get("why", ""))[:300]}
+    except (KeyError, TypeError, ValueError) as error:
+        return {**account, "unavailable": f"{type(error).__name__}: {error}"}
 
 
 def defects_of(judgment: dict[str, Any]) -> list[dict[str, object]]:

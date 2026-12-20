@@ -407,6 +407,7 @@ class Workbench:
         stages: list[dict[str, object]] = []
         total, tokens, unknown = 0.0, {"input": 0, "output": 0}, 0
         currencies: set[str] = set()
+        calls: list[Mapping[str, Any]] = []
         # Everything that was spent counts, also in a Run that a revision replaced: a revision makes the work again, it does not make the first cost disappear.
         replaced = [LineStateOf(str(item["previous_run"]), str(item["line"])) for item in production.revisions(self.id)]
         for state in [*production.advance_free(self.id), *replaced]:
@@ -416,7 +417,12 @@ class Workbench:
                 for attempt in records.attempts(state.run, stage_id):
                     item: dict[str, object] = {"line": state.line, "run": state.run, "stage": stage_id, "attempt": attempt["number"], "outcome": attempt["outcome"], "seconds": _seconds(attempt)}
                     item.update(routing.get((state.run, stage_id, attempt["number"]), {}))
+                    heard = _calls_of(self.directory / "records", state.run, stage_id, int(attempt["number"]))
+                    calls.extend(heard)
                     cost = attempt.get("cost")
+                    if cost is None and heard:  # a Skill that failed or was stopped reports nothing, but the calls of `claude` that it made were written as they happened
+                        cost = {"amount": round(sum(float(call.get("cost_usd") or 0.0) for call in heard), 6), "currency": "USD"}
+                        item["cost_from_events"] = True
                     if cost is not None:
                         item["cost"] = cost
                         total += float(cost["amount"])
@@ -427,12 +433,36 @@ class Workbench:
                         item["tokens"] = attempt["tokens"]
                         tokens = {name: tokens[name] + attempt["tokens"][name] for name in tokens}
                     stages.append(item)
-        report: dict[str, object] = {"stages": stages, "tokens": tokens, "attempts_without_cost": unknown, "complete": unknown == 0}
+        report: dict[str, object] = {"stages": stages, "tokens": tokens, "attempts_without_cost": unknown, "complete": unknown == 0, "claude_cli_calls": _summary_of(calls)}
         if len(currencies) <= 1:
             report["total"] = {"amount": round(total, 6), "currency": next(iter(currencies), "USD")}
         else:
             report["total"] = None
         return report
+
+
+def _calls_of(records_root: Path, run: str, stage: str, attempt: int) -> list[Mapping[str, Any]]:
+    """The calls of the `claude` CLI that a Skill made in one attempt (`claude.call` events: purpose, model, cost, tokens with the cache apart)."""
+    try:
+        events = json.loads((records_root / run / "events" / stage / f"{attempt:03d}.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    return [{**item["attributes"], "run": run, "stage": stage} for item in events if isinstance(item, dict) and item.get("name") == "claude.call" and isinstance(item.get("attributes"), dict)]
+
+
+def _summary_of(calls: Sequence[Mapping[str, Any]]) -> dict[str, object]:
+    """What the calls of `claude` that Skills made spent, by purpose. The cost of an accepted Stage already counts them; this says where it went."""
+    by_purpose: dict[str, dict[str, float]] = {}
+    tokens = {"input": 0, "cache_creation": 0, "cache_read": 0, "output": 0}
+    for call in calls:
+        row = by_purpose.setdefault(str(call.get("purpose")), {"calls": 0, "cost_usd": 0.0, "seconds": 0.0, "unanswered": 0})
+        row["calls"] += 1
+        row["cost_usd"] = round(row["cost_usd"] + float(call.get("cost_usd") or 0.0), 6)
+        row["seconds"] = round(row["seconds"] + float(call.get("seconds") or 0.0), 1)
+        row["unanswered"] += 0 if call.get("answered", True) else 1
+        for name in tokens:
+            tokens[name] += int(call.get(f"tokens_{name}") or 0)
+    return {"calls": len(calls), "cost": {"amount": round(sum(row["cost_usd"] for row in by_purpose.values()), 6), "currency": "USD"}, "tokens": tokens, "by_purpose": by_purpose}
 
 
 def _seconds(attempt: Mapping[str, object]) -> int | None:

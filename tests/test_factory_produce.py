@@ -248,6 +248,27 @@ class ProduceTests(unittest.TestCase):
         self.assertEqual(2, cost["attempts_without_cost"])
         self.assertEqual(0.0, cost["total"]["amount"])
 
+    def test_the_calls_of_claude_that_a_skill_made_are_counted_even_when_the_skill_reported_nothing(self) -> None:
+        """A Skill that was stopped reports no cost, but each call of the `claude` CLI was written as it happened."""
+        bench = Workbench(self.root / "productions", "p4", lambda snapshot, artifacts, gate: Executors(logic=StandIn(snapshot), agent=StandIn(snapshot), human=gate))  # type: ignore[arg-type]
+        state = bench.produce("short-video", "short-video", self.inputs, {"source": "faceless"})
+        silent = next(item for item in state["cost"]["stages"] if "cost" not in item)
+        events = bench.directory / "records" / silent["run"] / "events" / silent["stage"]
+        events.mkdir(parents=True)
+        (events / f"{silent['attempt']:03d}.json").write_text(json.dumps([
+            {"name": "claude.call", "attributes": {"purpose": "review", "scene": "s1", "attempt": 1, "model": "m", "cost_usd": 0.07, "seconds": 5.0, "tokens_input": 3, "tokens_cache_creation": 1000, "tokens_cache_read": 0, "tokens_output": 9, "answered": True}},
+            {"name": "claude.call", "attributes": {"purpose": "review", "scene": "s2", "attempt": 1, "model": "m", "cost_usd": 0.05, "seconds": 4.0, "tokens_input": 3, "tokens_cache_creation": 0, "tokens_cache_read": 1000, "tokens_output": 9, "answered": False}},
+        ]))
+        cost = bench.cost()
+        counted = next(item for item in cost["stages"] if item["run"] == silent["run"] and item["stage"] == silent["stage"])
+        self.assertEqual({"amount": 0.12, "currency": "USD"}, counted["cost"])
+        self.assertTrue(counted["cost_from_events"])
+        self.assertAlmostEqual(0.12, cost["total"]["amount"], places=6)
+        calls = cost["claude_cli_calls"]
+        self.assertEqual(2, calls["calls"])
+        self.assertEqual({"input": 6, "cache_creation": 1000, "cache_read": 1000, "output": 18}, calls["tokens"])
+        self.assertEqual(1, calls["by_purpose"]["review"]["unanswered"])
+
     def test_pairs_and_definition_sets_are_checked(self) -> None:
         self.assertEqual({"a": "1", "b": "x=y"}, parse_pairs(["a=1", "b=x=y"], "input"))
         for bad in (["a"], ["=1"], ["a="], ["a=1", "a=2"]):
