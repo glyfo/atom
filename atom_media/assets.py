@@ -30,7 +30,7 @@ class SceneAssetError(ValueError):
 
 WRITTEN_BEFORE_FALLBACK = 4  # pictures with words before the subject is one that cannot carry them
 SAFE_SUBJECTS = ("a long empty concrete hall with tall skylights and a clean polished floor and no machines", "a single brass lamp on a bare wooden desk against a plain wall",
-                 "a coil of smooth steel cable lying on a bare concrete floor", "a stack of plain white blank paper on a dark wooden table")
+                 "a coil of smooth steel cable lying on a bare concrete floor", "a long steel footbridge over a quiet river at dawn")
 OFF_MESSAGE_ATTEMPTS = 2  # pictures that the judge calls off-message before the next one is kept with the doubt on record
 _EVENTS_LOCK = threading.Lock()  # the events of the pictures are written by the thread that made them
 MAXIMUM_IMAGE_ATTEMPTS = 5  # pictures made for one scene before the Line stops: a scene that is hard for the model gets more tries, not a dead production
