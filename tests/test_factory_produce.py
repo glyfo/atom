@@ -179,7 +179,7 @@ class ProduceTests(unittest.TestCase):
             for name in ("ATOM_RENDER_PROVIDER", "ATOM_IMAGE_REVIEW"):
                 os.environ.pop(name, None)
             declared = skill_environment(media)
-            self.assertEqual({"ATOM_RENDER_PROVIDER": "remote.gpu", "ATOM_IMAGE_REVIEW": "on"}, declared)  # premium is drawn on the GPU of the node and its pictures are looked at
+            self.assertEqual({"ATOM_RENDER_PROVIDER": "remote.gpu", "ATOM_IMAGE_REVIEW": "on", "ATOM_VIDEO_CRITIQUE": "on"}, declared)  # premium is drawn on the GPU of the node, its pictures are looked at and so is the finished video
             os.environ["ATOM_RENDER_PROVIDER"] = "local.cpu"
             self.assertEqual("local.cpu", skill_environment(media)["ATOM_RENDER_PROVIDER"])  # the person wins over the file
         self.assertEqual({}, skill_environment(DEFINITION_SETS["short-video"]))  # a set that declares nothing runs with nothing
