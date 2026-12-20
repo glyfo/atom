@@ -31,7 +31,7 @@ MAXIMUM_HEARD_SECONDS = 6.7  # the same limit measured with the voice itself: it
 # A subject whose nature is writing gets writing from the image model, picture after picture (a real production failed five attempts in a row on "a signed paper document").
 WRITING_SUBJECT = re.compile(r"(?<!blank )(?<!closed )(?<!plain )(?<!clean )(?<!empty )(?<!unmarked )(?<!erased )\b(documents?|signed|signature|logbooks?|ledgers?|contracts?|invoices?|newspapers?|certificates?|checklists?|clipboards?|forms?|letters?|labels?|signs?|posters?|screens?|monitors?|whiteboards?)\b", re.I)
 # Objects that the image model labels even when the prompt says closed, plain and unlabeled (a real production drew pseudo-text on the label holders of "plain archive boxes" three times).
-LABELLED_OBJECT = re.compile(r"\b(archives?|archived|binders?|folders?|files?|filing|books?|bookshel(?:f|ves)|libraries|library|notebooks? (?:full|filled)|cardboard boxes|storage boxes|index cards?|spines?)\b", re.I)
+LABELLED_OBJECT = re.compile(r"\b(archives?|archived|binders?|folders?|files?|filing|books?|bookshel(?:f|ves)|libraries|library|notebooks? (?:full|filled)|cardboard boxes|storage boxes|index cards?|spines?|machines?|machinery|equipment|devices?|pencils?|pens?|laptops?|computers?|servers?|keyboards?|packag\w+|bottles?|gauges?|dials?|control panels?|dashboards?)\b", re.I)
 OTHER_PICTURE = re.compile(r"different from|different to|like the scene|same as|scene[- ]?\d|story (?:image|still)|other (?:picture|image)|another (?:picture|image)|previous (?:picture|image)|as the (?:hook|cta)", re.I)
 
 
@@ -96,7 +96,7 @@ def blueprint_problems(blueprint: Mapping[str, object], brief: Mapping[str, obje
         subject = str(scene.get("image_prompt", "")).split(",", 1)[0]
         found_writing = WRITING_SUBJECT.search(subject) or LABELLED_OBJECT.search(subject)
         if found_writing:
-            problems.append(f"{scene.get('id') or f'scene-{number}'}: the subject of the `image_prompt` is \"{found_writing.group(0)}\", something that carries writing, and the image model draws letters on it every time. Choose an object or a place with no writing on it (a tool, a machine, an empty hall, a lamp over an empty desk, a stack of blank paper).")
+            problems.append(f"{scene.get('id') or f'scene-{number}'}: the subject of the `image_prompt` is \"{found_writing.group(0)}\", something that carries writing, and the image model draws letters on it every time. Choose an object or a place with nothing on its surfaces (an empty hall, a desk, a chair, a lamp, a window, stairs, raw steel or wood, a stack of blank paper).")
     bookends = blueprint.get("bookend_assets")
     scene_prompts = {str(scene.get("image_prompt", "")).strip() for scene in scenes if scene.get("image_prompt")}
     for key in ("hook", "cta"):

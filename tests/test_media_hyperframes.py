@@ -60,11 +60,11 @@ class HyperFramesProjectTest(unittest.TestCase):
             pale, dark = Path(directory) / "pale.png", Path(directory) / "dark.png"
             Image.new("RGB", (100, 200), (225, 225, 225)).save(pale)
             Image.new("RGB", (100, 200), (20, 30, 25)).save(dark)
-            self.assertEqual((0.24, 0.88), text_zone_scrim(dark))  # a dark picture keeps the usual veil
+            self.assertEqual((0.34, 0.9), text_zone_scrim(dark))  # a dark picture keeps the usual veil
             middle, end = text_zone_scrim(pale)
             self.assertGreater(middle, 0.55)
             self.assertGreater(end, 0.9)
-            self.assertEqual((0.24, 0.88), text_zone_scrim(Path(directory) / "missing.png"))
+            self.assertEqual((0.34, 0.9), text_zone_scrim(Path(directory) / "missing.png"))
 
     def test_layout_and_metric_display(self):
         from atom_media.hyperframes import _display_qualifiers_removed, _repeats_figure

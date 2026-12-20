@@ -137,9 +137,9 @@ def text_zone_scrim(picture: Path) -> tuple[float, float]:
             width, height = gray.size
             brightness = ImageStat.Stat(gray.crop((0, int(height * 0.45), width, height)).resize((64, 64))).mean[0] / 255
     except (OSError, ValueError, ImportError):
-        return 0.24, 0.88
-    extra = max(0.0, min(0.5, (brightness - 0.32) * 1.4))
-    return round(0.24 + extra, 2), round(min(0.95, 0.88 + extra / 4), 2)
+        return 0.34, 0.9
+    extra = max(0.0, min(0.5, (brightness - 0.25) * 1.6))
+    return round(0.34 + extra, 2), round(min(0.95, 0.9 + extra / 4), 2)
 
 
 def build_hyperframes_project(bundle_dir: Path, *, quality_scope: str | None = None) -> Path:
@@ -290,7 +290,7 @@ def build_hyperframes_project(bundle_dir: Path, *, quality_scope: str | None = N
         body_html = f'<p class="body">{body}</p>' if body and layout not in {"process-flow", "metric-highlight", "evidence-card"} else ""
         image = image_paths.get(scene_id)
         background = f"<img class=\"scene-image\" src=\"{html.escape(image, quote=True)}\" alt=\"\">" if image else ""
-        scrim = text_zone_scrim(root / image) if image and (root / image).is_file() else (0.24, 0.88)
+        scrim = text_zone_scrim(root / image) if image and (root / image).is_file() else (0.34, 0.9)
         scrim_style = f' style="--scrim-mid:{scrim[0]};--scrim-end:{scrim[1]}"'
         eyebrow = html.escape(str(scene.get("section_label") or ""))
         metric = scene.get("metric") if isinstance(scene.get("metric"), dict) else {}
@@ -416,7 +416,7 @@ def build_hyperframes_project(bundle_dir: Path, *, quality_scope: str | None = N
 .hero-image .content,.closing-frame .content{{justify-content:flex-end}}.hero-image .content,.closing-frame .content{{padding-bottom:560px}}.evidence-card.no-metric .content{{justify-content:flex-end;padding-bottom:560px}}
 .metric-highlight .content,.process-flow .content{{justify-content:center}}.eyebrow{{font-family:var(--font-label);font-size:var(--type-label);line-height:var(--source-line-height);font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--accent);margin:0 0 18px;min-height:0}}
 .headline{{font-family:var(--font-headline);font-size:var(--type-title);line-height:var(--headline-line-height);letter-spacing:-.045em;font-weight:var(--headline-weight);max-width:min(904px,var(--headline-width));margin:0;text-wrap:balance;overflow-wrap:anywhere}}.headline.is-repeat{{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}}
-.hero-image .headline,.closing-frame .headline{{font-size:var(--type-hook)}}
+.hero-image .headline,.closing-frame .headline{{font-size:var(--type-hook)}}.hero-image .headline,.closing-frame .headline,.evidence-card.no-metric .headline{{text-shadow:0 2px 22px rgba(0,0,0,.6),0 0 2px rgba(0,0,0,.5)}}
 .body{{font-size:var(--type-body);line-height:var(--body-line-height);font-weight:var(--body-weight);color:var(--muted);max-width:850px;margin:0}}
 .metric{{display:flex;flex-direction:column;gap:36px;width:100%;padding:80px 64px;border:1px solid color-mix(in srgb,var(--accent),transparent 36%);border-radius:36px;background:color-mix(in srgb,var(--panel),transparent 6%)}}
 .metric strong{{font-family:var(--font-metric);font-size:max(var(--type-metric),300px);line-height:1;font-variant-numeric:tabular-nums;color:var(--accent)}}.metric span{{font-size:max(var(--type-support),56px);line-height:1.2;font-weight:650}}
