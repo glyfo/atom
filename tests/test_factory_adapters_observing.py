@@ -78,15 +78,16 @@ class RecordingAgentTests(unittest.TestCase):
             source = root / "outline.json"
             source.write_text(json.dumps({"sections": ["a"]}), encoding="utf-8")
             ref = store.put("run-1", "outline", "1.0.0", source, {"kind": "imported", "source": "test"}, "passed")
-            kept: list[tuple[str, str, int]] = []
+            kept: list[tuple[str, str, int, dict]] = []
             executor = RecordingAgentExecutor(ClaudeCodeCli([PYTHON, str(script(root, "claude.py", FAKE_CLAUDE))]), store,
-                                              on_transcript=lambda request, prompt, stdout, stderr, code: kept.append((prompt, stdout, code)))
+                                              on_transcript=lambda request, prompt, stdout, stderr, code, timing: kept.append((prompt, stdout, code, timing)))
             result = executor.execute(make_request(root / "w", (ref,)), "# Compose\n\nWrite one paragraph for each section.", ("draft.compose",))
             self.assertEqual("written by the fake agent", json.loads(result.outputs["draft"].read_text(encoding="utf-8"))["text"])  # Core's executor works as it did
             self.assertEqual(1, len(kept))
             self.assertIn("Write one paragraph for each section.", kept[0][0])
             self.assertEqual(0, kept[0][2])
             self.assertTrue(kept[0][1])
+            self.assertGreaterEqual(kept[0][3]["wall_seconds"], kept[0][3]["answered_after_seconds"])  # the time before the CLI answered is part of the time of the attempt
 
 
 class RevisionNotesTests(unittest.TestCase):
