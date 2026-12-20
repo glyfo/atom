@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -139,6 +140,10 @@ def main(argv: Optional[list[str]] = None) -> int:
     connect = sub.add_parser("connect"); connect.add_argument("name", nargs="?"); connect.add_argument("--url"); connect.add_argument("--host"); connect.add_argument("--port", type=int, default=DEFAULT_PORT); connect.add_argument("--code")
     status = sub.add_parser("status"); status.add_argument("name", nargs="?"); status.add_argument("--details", action="store_true")
     node = sub.add_parser("node", help="What the Atom Server offers, what the Lines take from it, and how busy it is, in words"); node.add_argument("name", nargs="?")
+    definitions = sub.add_parser("definitions", help="Take a set of definitions to tune it without releasing Atom: its instructions, its profiles and its rules are files")
+    definitions_sub = definitions.add_subparsers(dest="definitions_command", required=True)
+    export = definitions_sub.add_parser("export", help="Copy a set of definitions (for example newsletter-video) into a folder, to edit it and use it with `atom factory produce --definitions FOLDER`")
+    export.add_argument("name"); export.add_argument("destination", type=Path)
     voice = sub.add_parser("voice", help="Install and inspect local voice models")
     voice_sub = voice.add_subparsers(dest="voice_command", required=True)
     voice_sub.add_parser("install", help="Install local CPU narration and transcription models")
@@ -579,6 +584,15 @@ def main(argv: Optional[list[str]] = None) -> int:
                 output = skills_status(client_for(args.name))
             except AtomClientError:
                 output = {"server": "not connected", "skills": local_skills_status()}
+        elif args.command == "definitions":
+            from factory_adapters.produce import DEFINITION_SETS
+            if args.name not in DEFINITION_SETS:
+                raise AtomClientError(f"'{args.name}' is not a set of definitions of this Atom: {', '.join(sorted(DEFINITION_SETS))}")
+            if args.destination.exists():
+                raise AtomClientError(f"{args.destination} exists: choose a folder that does not")
+            shutil.copytree(DEFINITION_SETS[args.name], args.destination, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+            print(f"Copied {args.name} to {args.destination}. Edit its SKILL.md files and the profiles of its examples, then: atom factory produce ID --definitions {args.destination} ...")
+            return 0
         elif args.command == "test" and args.target == "cpu":
             if args.runs != 1:
                 raise AtomClientError("The local CPU media check runs once; omit --runs or use --runs 1")

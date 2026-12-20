@@ -1,0 +1,7 @@
+id: video.critique
+version: 1.0.0
+name: Video critique
+description: What a critic looks for in the frames of a finished video, laid in contact sheets.
+implementation:
+  type: instructional
+  entrypoint: SKILL.md

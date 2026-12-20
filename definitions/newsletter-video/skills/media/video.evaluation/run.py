@@ -12,6 +12,7 @@ from atom_skill import verdict
 import os
 
 from atom_media import video_critique
+from atom_skill.instructions import sections_of
 from atom_media.frames import blank_runs
 from atom_media.tools import duration_of
 from atom_media.review import scene_review
@@ -28,6 +29,7 @@ def handle(request: Mapping[str, object], workspace: Path) -> dict[str, object]:
     critique_made = True
     if os.environ.get("ATOM_VIDEO_CRITIQUE", "off").lower() == "on":  # a reviewer that looks at the frames; its findings are advisory until several rounds show how often it is wrong
         video = input_path(request, "captioned-video")
+        video_critique.use_prompts(sections_of(__file__, "video.critique"))
         result = video_critique.critique(video, duration_of(video))
         (review).mkdir(parents=True, exist_ok=True)
         video_critique.write(result, review)

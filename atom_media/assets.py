@@ -211,7 +211,7 @@ def _require_premium_dimensions(width: int, height: int) -> None:
         )
 
 
-def build_scene_assets(project_dir: Path, *, generate_missing: bool, scene_ids: list[str] | None, force: bool, generate: Callable[[str, Path, int, int, int], dict[str, Any]] | None, style_prompt_rules: list[str] | None = None, style_id: str | None = None, width: int = 1024, height: int = 576, steps: int = 12) -> dict[str, Any]:
+def build_scene_assets(project_dir: Path, *, generate_missing: bool, scene_ids: list[str] | None, force: bool, generate: Callable[[str, Path, int, int, int], dict[str, Any]] | None, style_prompt_rules: list[str] | None = None, style_id: str | None = None, width: int = 1024, height: int = 576, steps: int = 12, policy: dict[str, Any] | None = None) -> dict[str, Any]:
     project = project_dir.expanduser().resolve()
     story_path = project / "storyboard.json"
     if not story_path.is_file():
@@ -290,6 +290,10 @@ def build_scene_assets(project_dir: Path, *, generate_missing: bool, scene_ids: 
     trace_path = project / "trace-events.json"
     trace_events: list[dict[str, Any]] = json.loads(trace_path.read_text(encoding="utf-8")) if trace_path.is_file() else []
     guard = threading.RLock()
+    rules = policy or {}  # the `imagery` of the composition profile that the production was given; the constants of this module are the default
+    safe_subjects = tuple(rules.get("safe_subjects") or SAFE_SUBJECTS)
+    written_before_fallback = int(rules.get("words_before_safe_subject") or WRITTEN_BEFORE_FALLBACK)
+    off_message_limit = int(rules.get("off_message_before_keeping") or OFF_MESSAGE_ATTEMPTS)
 
     def make_scene(scene: dict[str, Any]) -> None:
         scene_id = str(scene["id"])
@@ -387,7 +391,7 @@ def build_scene_assets(project_dir: Path, *, generate_missing: bool, scene_ids: 
                                                                          "ocr": measured["ocr"], "vision": measured.get("vision", "not-made"), "vision_cost_usd": tries[-1]["vision_cost_usd"]}}
             with _EVENTS_LOCK:
                 trace_events.append(event)
-            if found and all(item["defect"] == "off-message" for item in found) and sum(1 for item in tries if any(d["defect"] == "off-message" for d in item["defects"])) >= OFF_MESSAGE_ATTEMPTS:
+            if found and all(item["defect"] == "off-message" for item in found) and sum(1 for item in tries if any(d["defect"] == "off-message" for d in item["defects"])) >= off_message_limit:
                 # The judge has asked for another subject twice. A third picture would only be a third opinion, and a good picture of the domain is better than a failed Line: it is kept, with the doubt in the record.
                 measured["advisory"] = [{"defect": "off-message", "notes": item.get("notes", []), "better_subject": item.get("better_subject", "")} for item in found]
                 tries[-1]["defects"] = []
@@ -399,8 +403,8 @@ def build_scene_assets(project_dir: Path, *, generate_missing: bool, scene_ids: 
             if not found or len(tries) >= MAXIMUM_IMAGE_ATTEMPTS or not can_seed:
                 break
             written = sum(1 for item in tries if any(d["defect"] == "text-in-image" for d in item["defects"]))
-            if written >= WRITTEN_BEFORE_FALLBACK and any(item["defect"] == "text-in-image" for item in found):
-                fallback = SAFE_SUBJECTS[int(hashlib.sha256(scene_id.encode()).hexdigest(), 16) % len(SAFE_SUBJECTS)]  # the judge's own subjects also got letters: one that cannot have them
+            if written >= written_before_fallback and any(item["defect"] == "text-in-image" for item in found):
+                fallback = safe_subjects[int(hashlib.sha256(scene_id.encode()).hexdigest(), 16) % len(safe_subjects)]  # the judge's own subjects also got letters: one that cannot have them
                 found = [{**item, "better_subject": fallback} if item["defect"] == "text-in-image" else item for item in found]
             off_message = next((item for item in found if item.get("better_subject") and (item["defect"] == "off-message" or (item["defect"] == "text-in-image" and written >= 2))), None)
             if off_message:  # a new seed would draw the same wrong subject again (or a document that always gets writing): the subject the judge proposes replaces the old one

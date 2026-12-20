@@ -23,7 +23,7 @@ from atom_skill import input_path
 from atom_skill import local, serve
 from atom_skill import verdict
 
-MIN_SCENES, MAX_SCENES = 4, 6
+MIN_SCENES, MAX_SCENES = 4, 6  # the defaults; the quality policy of the profile says the ones that count
 MIN_WORDS, MAX_WORDS = 10, 15
 MAXIMUM_SPOKEN_SECONDS = 6.5  # the premium policy allows 7 s a scene; the estimate is a little conservative
 MAXIMUM_HEARD_SECONDS = 6.7  # the same limit measured with the voice itself: its pauses count, and the scene begins 0.2 s before its sentence
@@ -32,6 +32,22 @@ MAXIMUM_HEARD_SECONDS = 6.7  # the same limit measured with the voice itself: it
 WRITING_SUBJECT = re.compile(r"(?<!blank )(?<!closed )(?<!plain )(?<!clean )(?<!empty )(?<!unmarked )(?<!erased )\b(documents?|signed|signature|logbooks?|ledgers?|contracts?|invoices?|newspapers?|certificates?|checklists?|clipboards?|forms?|letters?|labels?|signs?|posters?|screens?|monitors?|whiteboards?)\b", re.I)
 # Objects that the image model labels even when the prompt says closed, plain and unlabeled (a real production drew pseudo-text on the label holders of "plain archive boxes" three times).
 LABELLED_OBJECT = re.compile(r"\b(archives?|archived|binders?|folders?|files?|filing|books?|bookshel(?:f|ves)|libraries|library|notebooks? (?:full|filled)|cardboard boxes|storage boxes|index cards?|spines?|machines?|machinery|equipment|devices?|pencils?|pens?|laptops?|computers?|servers?|keyboards?|packag\w+|bottles?|gauges?|dials?|control panels?|dashboards?)\b|\b(?:blank|empty|white|plain) (?:sheets?|pages?|paper)\b|\b(?:sheets?|stacks?|piles?|reams?) of (?:blank |white |plain )?paper\b", re.I)
+def _limits(profile: Mapping[str, object]) -> dict[str, float]:
+    """The numbers of the rules, from the quality policy of the profile that the production was given (`quality_policy`: edit the profile, not Atom); the constants above are the default."""
+    declared = profile.get("quality_policy") if isinstance(profile.get("quality_policy"), dict) else {}
+    return {"minimum_scenes": int(declared.get("blueprint_minimum_scenes", MIN_SCENES)), "maximum_scenes": int(declared.get("blueprint_maximum_scenes", MAX_SCENES)),  # type: ignore[union-attr]
+            "minimum_words": int(declared.get("blueprint_minimum_words", MIN_WORDS)), "maximum_words": int(declared.get("blueprint_maximum_words", MAX_WORDS)),  # type: ignore[union-attr]
+            "maximum_estimated_seconds": float(declared.get("blueprint_maximum_estimated_seconds", MAXIMUM_SPOKEN_SECONDS)), "maximum_heard_seconds": float(declared.get("blueprint_maximum_heard_seconds", MAXIMUM_HEARD_SECONDS))}  # type: ignore[union-attr]
+
+
+def _subject_rules(profile: Mapping[str, object]) -> tuple[re.Pattern[str], ...]:
+    """The patterns of subjects that are refused, from the `imagery` of the composition profile (`refuse_subject_patterns`); the two above are the default for a profile that has none."""
+    imagery = profile.get("imagery") if isinstance(profile.get("imagery"), dict) else {}
+    declared = imagery.get("refuse_subject_patterns") or []  # type: ignore[union-attr]
+    rules = [re.compile(str(item), re.I) for item in declared if isinstance(item, str) and item]
+    return tuple(rules or (WRITING_SUBJECT, LABELLED_OBJECT))
+
+
 OTHER_PICTURE = re.compile(r"different from|different to|like the scene|same as|scene[- ]?\d|story (?:image|still)|other (?:picture|image)|another (?:picture|image)|previous (?:picture|image)|as the (?:hook|cta)", re.I)
 
 
@@ -52,24 +68,25 @@ def _processes(brief: Mapping[str, object]) -> list[dict[str, object]]:
 
 def blueprint_problems(blueprint: Mapping[str, object], brief: Mapping[str, object], profile: Mapping[str, object], treatment: Mapping[str, object] | None = None, heard: list[float] | None = None) -> list[str]:
     """Every way in which the blueprint breaks the rules, each one a sentence that says what to change."""
+    limits = _limits(profile)
     problems: list[str] = []
     scenes = blueprint.get("scenes")
     if not isinstance(scenes, list) or not all(isinstance(scene, dict) for scene in scenes):
         return ["The blueprint has no `scenes` array of objects. Write `scenes`, 4 to 6 scene objects."]
-    if not MIN_SCENES <= len(scenes) <= MAX_SCENES:
-        problems.append(f"The blueprint has {len(scenes)} scenes: write {MIN_SCENES} to {MAX_SCENES} scenes (split an idea that needs more words into two scenes).")
+    if not limits['minimum_scenes'] <= len(scenes) <= limits['maximum_scenes']:
+        problems.append(f"The blueprint has {len(scenes)} scenes: write {limits['minimum_scenes']} to {limits['maximum_scenes']} scenes (split an idea that needs more words into two scenes).")
     for number, scene in enumerate(scenes, 1):
         name = str(scene.get("id") or f"scene-{number}")
         words = len(str(scene.get("narration", "")).split())
-        if not MIN_WORDS <= words <= MAX_WORDS:
-            problems.append(f"{name}: the narration has {words} words: write {MIN_WORDS} to {MAX_WORDS} words, about five to six seconds of speech" + (" (split it into two scenes)." if words > MAX_WORDS else " (add the evidence that the quote supports)."))
+        if not limits['minimum_words'] <= words <= limits['maximum_words']:
+            problems.append(f"{name}: the narration has {words} words: write {limits['minimum_words']} to {limits['maximum_words']} words, about five to six seconds of speech" + (" (split it into two scenes)." if words > limits['maximum_words'] else " (add the evidence that the quote supports)."))
         if heard is not None and len(heard) == len(scenes):  # the voice itself said it: that time is the one the scene will have
-            if heard[number - 1] > MAXIMUM_HEARD_SECONDS:
-                problems.append(f"{name}: the voice takes {heard[number - 1]:.1f} s to say its narration, and a scene lasts {MAXIMUM_HEARD_SECONDS:g} s at most (a figure takes the voice 1 to 2 s): shorten it, say the figure once, or split it into two scenes.")
+            if heard[number - 1] > limits['maximum_heard_seconds']:
+                problems.append(f"{name}: the voice takes {heard[number - 1]:.1f} s to say its narration, and a scene lasts {limits['maximum_heard_seconds']:g} s at most (a figure takes the voice 1 to 2 s): shorten it, say the figure once, or split it into two scenes.")
         else:
             seconds = estimate(str(scene.get("narration", "")))
-            if seconds > MAXIMUM_SPOKEN_SECONDS:
-                problems.append(f"{name}: the voice will take about {seconds:.1f} s to say its narration, and a scene lasts {MAXIMUM_SPOKEN_SECONDS:g} s at most (each figure takes the voice 2 s or more): shorten it, say the figure once, or split it into two scenes.")
+            if seconds > limits['maximum_estimated_seconds']:
+                problems.append(f"{name}: the voice will take about {seconds:.1f} s to say its narration, and a scene lasts {limits['maximum_estimated_seconds']:g} s at most (each figure takes the voice 2 s or more): shorten it, say the figure once, or split it into two scenes.")
         quotes = scene.get("source_quotes")
         if not isinstance(quotes, list) or not quotes or not all(isinstance(item, str) and item.strip() and item in str(brief.get("source_text", "")) for item in quotes):
             problems.append(f"{name}: `source_quotes` must have one or more sentences copied word for word from `source_text`; at least one is missing or is not in the newsletter.")
@@ -94,7 +111,7 @@ def blueprint_problems(blueprint: Mapping[str, object], brief: Mapping[str, obje
             problems.append("The content brief has figures and no scene shows one. Make one scene `visual_mode` \"data_graphic\" with a `metric` {\"value\", \"label\", \"source_quote\"} whose `value` is a value of the content brief and appears word for word in `source_quote` (for example " + options + ").")
     for number, scene in enumerate(scenes, 1):
         subject = str(scene.get("image_prompt", "")).split(",", 1)[0]
-        found_writing = WRITING_SUBJECT.search(subject) or LABELLED_OBJECT.search(subject)
+        found_writing = next((hit for hit in (rule.search(subject) for rule in _subject_rules(profile)) if hit), None)
         if found_writing:
             problems.append(f"{scene.get('id') or f'scene-{number}'}: the subject of the `image_prompt` is \"{found_writing.group(0)}\", something that carries writing, and the image model draws letters on it every time. Choose an object or a place with nothing on its surfaces (an empty hall, a desk, a chair, a lamp, a window, stairs, raw steel or wood, a road).")
     bookends = blueprint.get("bookend_assets")
@@ -126,9 +143,10 @@ def blueprint_problems(blueprint: Mapping[str, object], brief: Mapping[str, obje
 def handle(request: Mapping[str, object], workspace: Path) -> dict[str, object]:
     brief, profile = read_json(input_path(request, "content-brief")), read_json(input_path(request, "resolved-media-profile"))
     blueprint, treatment = read_json(input_path(request, "video-blueprint-draft")), read_json(input_path(request, "directorial-treatment"))
+    limits = _limits(profile)
     scenes = blueprint.get("scenes")
     heard = None
-    if isinstance(scenes, list) and MIN_SCENES <= len(scenes) <= MAX_SCENES and all(isinstance(scene, dict) for scene in scenes):
+    if isinstance(scenes, list) and limits['minimum_scenes'] <= len(scenes) <= limits['maximum_scenes'] and all(isinstance(scene, dict) for scene in scenes):
         pace = int((profile.get("voice") or {}).get("pace_wpm", 145)) if isinstance(profile.get("voice"), dict) else 145  # type: ignore[union-attr]
         heard = spoken_seconds([str(scene.get("narration", "")) for scene in scenes], workspace, pace=pace)
     problems = blueprint_problems(blueprint, brief, profile, treatment, heard)

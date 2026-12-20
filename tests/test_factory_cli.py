@@ -33,6 +33,20 @@ class FactoryCliTests(unittest.TestCase):
         self.assertEqual(2, code)
         self.assertIn("atom factory produce", err)
 
+    def test_a_set_of_definitions_is_exported_to_a_folder_that_a_production_can_use_and_an_existing_folder_is_refused(self) -> None:
+        from factory_adapters.produce import definitions_root
+        with TemporaryDirectory() as directory:
+            target = Path(directory) / "copy"
+            out = io.StringIO()
+            with redirect_stdout(out):
+                code = atom_cli.main.main(["definitions", "export", "newsletter-video", str(target)])
+            self.assertEqual(0, code)
+            self.assertEqual(target.resolve(), definitions_root(str(target)).resolve())  # `produce --definitions FOLDER` takes it
+            self.assertTrue((target / "skills" / "media" / "image.review" / "SKILL.md").is_file())
+            self.assertFalse(list(target.rglob("__pycache__")))
+            with redirect_stderr(io.StringIO()):
+                self.assertNotEqual(0, atom_cli.main.main(["definitions", "export", "newsletter-video", str(target)]))
+
     def test_media_profiles_are_independent_catalog_inputs(self) -> None:
         self.assertIn("editorial", atom_media.profiles.available_compositions())
         self.assertIn("linkedin-vertical", atom_media.profiles.available_formats())

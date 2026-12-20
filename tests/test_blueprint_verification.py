@@ -152,6 +152,21 @@ class BlueprintVerificationTests(unittest.TestCase):
         draft["scenes"][0]["image_prompt"] = "A long empty concrete hall with tall skylights and a polished floor, morning light"
         self.assertFalse(any("carries writing" in item for item in self.problems(draft)))
 
+    def test_the_limits_and_the_refused_subjects_are_those_of_the_profile_that_the_production_was_given(self) -> None:
+        """What the rules are is data of the profiles, not of Atom: another profile, other rules, and no release."""
+        draft = blueprint()
+        words = "word " * 18
+        draft["scenes"][0]["narration"] = words
+        profile = json.loads(self.profile.read_text())
+        found = self.skill.blueprint_problems(draft, brief(), profile, sample_treatment())
+        self.assertTrue(any("18 words" in item for item in found), found)
+        profile["quality_policy"] = {**(profile.get("quality_policy") or {}), "blueprint_maximum_words": 20}
+        self.assertFalse(any("18 words" in item for item in self.skill.blueprint_problems(draft, brief(), profile, sample_treatment())))
+        draft["scenes"][1]["image_prompt"] = "A tall lighthouse on a cliff, dusk"
+        self.assertFalse(any("carries writing" in item for item in self.skill.blueprint_problems(draft, brief(), profile, sample_treatment())))
+        profile["imagery"] = {**(profile.get("imagery") or {}), "refuse_subject_patterns": ["lighthouse"]}
+        self.assertTrue(any("carries writing" in item for item in self.skill.blueprint_problems(draft, brief(), profile, sample_treatment())))
+
     def test_evidence_and_bookends_are_checked(self) -> None:
         draft = blueprint()
         draft["scenes"][0]["source_quotes"] = ["The bakery lost half of its flour."]

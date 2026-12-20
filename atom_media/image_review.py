@@ -32,6 +32,15 @@ Be strict: a viewer reads the on-screen sentence while this picture is behind it
 Judge only the link between the picture and the sentence. Whether the picture follows the image prompt (a hand missing, another object than asked) is not your question and never makes it false. A sentence about a statistic, a forecast or a rule of abstract things (agents, enterprises, models, governance) cannot be photographed itself: a calm setting of its domain (an orderly hall or archive, an office desk, a rack room, a workbench) supports it, and you must not ask for the statistic, the approval or the learning to be visible.
 Do NOT flag an abstract or atmospheric picture (soft light, empty space, haze, a calm industrial or office setting) that is plausible for the sentence; false is for a picture that points at something else."""
 TIMEOUT_SECONDS = 180
+
+
+def use_prompts(sections: dict[str, str]) -> None:
+    """The prompts of the reviewer written in the policies of the set (`policies/image-judge.md`) replace the ones that this code was written with."""
+    global PROMPT, MESSAGE_PROMPT, REPEAT_PROMPT, JUDGE_SYSTEM
+    PROMPT = sections.get("technical") or PROMPT
+    MESSAGE_PROMPT = ("\n" + sections["message"]) if sections.get("message") else MESSAGE_PROMPT
+    REPEAT_PROMPT = sections.get("repeat") or REPEAT_PROMPT
+    JUDGE_SYSTEM = sections.get("system") or JUDGE_SYSTEM
 JUDGE_SYSTEM = "You are the picture editor of a premium video. You look at the pictures that you are told to read and you answer only with the JSON object that the user asks for."
 
 

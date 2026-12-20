@@ -22,6 +22,13 @@ FRAME_EVERY_SECONDS = 2.5
 PER_SHEET = 6
 THUMB_WIDTH, THUMB_HEIGHT = 300, 533
 TIMEOUT_SECONDS = 240
+
+
+def use_prompts(sections: dict[str, str]) -> None:
+    """The prompts of the critic written in the policies of the set (`policies/video-critic.md`) replace the ones that this code was written with."""
+    global SYSTEM, PROMPT
+    SYSTEM = sections.get("system") or SYSTEM
+    PROMPT = sections.get("prompt") or PROMPT
 KINDS = ("caption-overlaps-text", "text-clipped", "text-too-small", "low-contrast", "subject-blurred", "empty-area", "picture-off-message", "scenes-look-alike", "awkward-crop", "other")
 
 SYSTEM = "You are the creative director who signs off a premium vertical video for LinkedIn. You are demanding and concrete, and you answer only with the JSON object that is asked."

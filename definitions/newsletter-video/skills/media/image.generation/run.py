@@ -8,7 +8,8 @@ import shutil
 from pathlib import Path
 from typing import Mapping
 
-from atom_media import images
+from atom_media import image_review, images
+from atom_skill.instructions import sections_of
 from atom_media.animation import Animator, animate_assets
 from atom_media.images import Generator
 from atom_media.project import Scratch
@@ -23,6 +24,7 @@ from atom_media.assets import build_scene_assets
 
 
 def handle(request: Mapping[str, object], workspace: Path, generate: Generator | None = None, animator: Animator | None = None) -> dict[str, object]:
+    image_review.use_prompts(sections_of(__file__, "image.review"))  # what a picture must be is written in the instructions of the Factory, not in the code of Atom
     storyboard, plan = read_json(input_path(request, "approved-storyboard")), read_json(input_path(request, "scene-plan"))
     profile = read_json(input_path(request, "resolved-media-profile"))
     project = Scratch(workspace)
@@ -41,7 +43,7 @@ def handle(request: Mapping[str, object], workspace: Path, generate: Generator |
             build_scene_assets(
                 project.root, generate_missing=True, scene_ids=None, force=False, generate=generate or images.server_generator(),
                 style_prompt_rules=(profile.get("imagery") or {}).get("prompt_rules", []),  # type: ignore[union-attr]
-                style_id="cinematic-premium-v2" if (profile.get("quality") or {}).get("id") == "premium" else None,  # type: ignore[union-attr]
+                style_id="cinematic-premium-v2" if (profile.get("quality") or {}).get("id") == "premium" else None, policy=profile.get("imagery") if isinstance(profile.get("imagery"), dict) else None,  # type: ignore[union-attr]
             )
         except SceneAssetError as error:
             raise AtomSkillError(str(error)) from error

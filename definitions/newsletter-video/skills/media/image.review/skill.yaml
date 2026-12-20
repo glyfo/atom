@@ -1,0 +1,7 @@
+id: image.review
+version: 1.0.0
+name: Image review
+description: What a reviewer looks for in a picture that was generated for a scene, and in two pictures of one video.
+implementation:
+  type: instructional
+  entrypoint: SKILL.md
