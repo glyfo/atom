@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Mapping
 
 from atom_media import images
+from atom_media.animation import Animator, animate_assets
 from atom_media.images import Generator
 from atom_media.project import Scratch
 from atom_media.project import put_profile
@@ -21,7 +22,7 @@ from atom_media.assets import SceneAssetError
 from atom_media.assets import build_scene_assets
 
 
-def handle(request: Mapping[str, object], workspace: Path, generate: Generator | None = None) -> dict[str, object]:
+def handle(request: Mapping[str, object], workspace: Path, generate: Generator | None = None, animator: Animator | None = None) -> dict[str, object]:
     storyboard, plan = read_json(input_path(request, "approved-storyboard")), read_json(input_path(request, "scene-plan"))
     profile = read_json(input_path(request, "resolved-media-profile"))
     project = Scratch(workspace)
@@ -47,7 +48,13 @@ def handle(request: Mapping[str, object], workspace: Path, generate: Generator |
     elif not plan_path.is_file():
         project.write_json("asset-plan.json", {"schema": "atom.scene-assets/v1", "blueprint": "video-blueprint.json", "assets": [], "review_status": "needs_review",
                                                "scene_plan_sha256": hashlib.sha256(project.path("scene-plan.json").read_bytes()).hexdigest()})
-    assets = read_json(plan_path)["assets"]
+    # The opening and the closing picture move (a camera move drawn by the render); a failed animation leaves the still and says why.
+    asset_plan = read_json(plan_path)
+    if asset_plan.get("assets"):
+        trace_path = project.path("trace-events.json")
+        events = read_json(trace_path) if trace_path.is_file() else []
+        animate_assets(project.root, asset_plan, events, lambda: (project.write_json("asset-plan.json", asset_plan), project.write_json("trace-events.json", events)), animator)
+    assets = asset_plan["assets"]
     out = workspace / "asset-set"
     out.mkdir()
     for name in ("asset-plan.json", "storyboard.json", "asset-review.html", "trace-events.json"):
