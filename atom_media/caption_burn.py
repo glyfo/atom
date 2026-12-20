@@ -7,7 +7,7 @@ The installed ffmpeg of a Mac has no libass and no drawtext, so the text is draw
 (a page of words with one of them active), and ffmpeg lays that sequence over the video once, re-encoding the picture and copying the audio untouched.
 
 Where the caption goes: 64 px bold, centred, in the band at 1360-1560 px, above the 340 px at the bottom that the platform covers with its own interface.
-The layouts keep that band free: the headline, the cards and the steps of every scene end at 1360 px. A first version let the caption jump to an upper band
+The layouts keep that band free: the headline, the cards and the steps of every scene end at 1320 px. A first version let the caption jump to an upper band
 when the lower one was crowded, and in a real video it landed on the headlines and on the steps of the process; the band is now the same in every scene."""
 from __future__ import annotations
 
@@ -214,7 +214,7 @@ def choose_bottoms(video: Path, pages: Sequence[dict[str, Any]]) -> list[int]:
         lower = _hard_edges(frame, LOWER_BOTTOM - height, LOWER_BOTTOM)
         upper = _hard_edges(frame, UPPER_BOTTOM - height, UPPER_BOTTOM)
         page["hard_edges"] = {"lower": round(lower, 4), "upper": round(upper, 4)}
-        chosen.append(LOWER_BOTTOM)  # the layouts keep this band free (their text and cards end at 1360 px); the edges are measured to report a layout that does not
+        chosen.append(LOWER_BOTTOM)  # the layouts keep this band free (their text and cards end at 1320 px); the edges are measured to report a layout that does not
     return chosen
 
 
