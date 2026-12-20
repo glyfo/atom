@@ -6,10 +6,9 @@ On LinkedIn most people watch without sound, and a separate .srt is not seen by 
 The installed ffmpeg of a Mac has no libass and no drawtext, so the text is drawn with PIL, one transparent full-frame PNG per state of the caption
 (a page of words with one of them active), and ffmpeg lays that sequence over the video once, re-encoding the picture and copying the audio untouched.
 
-Where the caption goes: 64 px bold, centred, in one of two bands above the 340 px at the bottom that the platform covers with its own interface.
-In the frames of a real production the headline of a scene is in the top or the middle of the frame, except in the first and the last scene where it
-sits at 1420-1600 px, and cards end at 1300 px. So there is no band that is free in every scene: each page takes the lower band (bottom edge 1560 px)
-unless its frames have much more hard edges there than in the upper band (bottom edge 1360 px), where a headline or a card is."""
+Where the caption goes: 64 px bold, centred, in the band at 1360-1560 px, above the 340 px at the bottom that the platform covers with its own interface.
+The layouts keep that band free: the headline, the cards and the steps of every scene end at 1360 px. A first version let the caption jump to an upper band
+when the lower one was crowded, and in a real video it landed on the headlines and on the steps of the process; the band is now the same in every scene."""
 from __future__ import annotations
 
 import hashlib
@@ -176,7 +175,7 @@ def _hard_edges(frame: bytes, top: int, bottom: int, width: int = 270, height: i
 
 
 def choose_bottoms(video: Path, pages: Sequence[dict[str, Any]]) -> list[int]:
-    """For each page, the bottom edge of its text: the lower band, or the upper one when the lower is crowded by a headline or a card in the picture."""
+    """For each page, the bottom edge of its text: always the lower band, the one that the layouts keep free. What is measured there goes in `hard_edges` of the page: a frame whose lower band is crowded is a layout that broke the rule."""
     chosen: list[int] = []
     for page in pages:
         height = int(page["size"] * LINE_HEIGHT) * len(page["lines"]) + 2 * STROKE
@@ -185,7 +184,7 @@ def choose_bottoms(video: Path, pages: Sequence[dict[str, Any]]) -> list[int]:
         lower = _hard_edges(frame, LOWER_BOTTOM - height, LOWER_BOTTOM)
         upper = _hard_edges(frame, UPPER_BOTTOM - height, UPPER_BOTTOM)
         page["hard_edges"] = {"lower": round(lower, 4), "upper": round(upper, 4)}
-        chosen.append(UPPER_BOTTOM if lower > upper + 0.02 else LOWER_BOTTOM)
+        chosen.append(LOWER_BOTTOM)  # the layouts keep this band free (their text and cards end at 1360 px); the edges are measured to report a layout that does not
     return chosen
 
 

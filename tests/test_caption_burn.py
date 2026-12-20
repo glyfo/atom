@@ -79,11 +79,12 @@ class BurnTests(unittest.TestCase):
         self.assertLessEqual(box[2], caption_burn.WIDTH - caption_burn.SIDE_MARGIN / 2)
         self.assertLessEqual(box[3], caption_burn.HEIGHT - caption_burn.PLATFORM_BOTTOM)
 
-    def test_a_busy_lower_band_moves_the_caption_up(self) -> None:
+    def test_the_caption_stays_in_the_band_that_the_layouts_keep_free_and_a_crowded_band_is_reported(self) -> None:
         busy = self.root / "busy.mp4"
         make_video(busy, 6.0, "geq=lum='if(between(Y,1300,1580),if(mod(floor(X/8),2),255,0),40)':cb=128:cr=128")
         pages = caption_burn.paginate(timed(WORDS))
-        self.assertEqual({caption_burn.UPPER_BOTTOM}, set(caption_burn.choose_bottoms(busy, pages)))
+        self.assertEqual({caption_burn.LOWER_BOTTOM}, set(caption_burn.choose_bottoms(busy, pages)))
+        self.assertGreater(pages[0]["hard_edges"]["lower"], 0.1)  # the layout that crowds the band is visible in the report
         self.assertEqual({caption_burn.LOWER_BOTTOM}, set(caption_burn.choose_bottoms(self.video, pages)))
 
     def test_a_video_whose_captions_did_not_change_it_does_not_pass(self) -> None:
