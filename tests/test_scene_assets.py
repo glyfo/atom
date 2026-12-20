@@ -70,7 +70,7 @@ class SceneAssetsTest(unittest.TestCase):
             result = build_scene_assets(project, generate_missing=True, scene_ids=None, force=False,
                                         generate=fake_image, style_id="cinematic-premium-v2")
             self.assertEqual(result["generated"], 1)
-            self.assertEqual(calls[0][1:], (1280, 1920, 16))  # premium: larger and with more sampling than the minimum
+            self.assertEqual(calls[0][1:], (1280, 1920, 28))  # premium: larger and with more sampling than the minimum
             asset = result["assets"][0]
             self.assertEqual((asset["width"], asset["height"]), (1280, 1920))
 

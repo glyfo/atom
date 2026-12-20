@@ -33,11 +33,12 @@ SIMPLER = "\nSimple composition: one single subject, one plain background, one p
 PREMIUM_STYLE_ID = "cinematic-premium-v2"
 PREMIUM_MINIMUM_WIDTH = 1024
 PREMIUM_MINIMUM_HEIGHT = 1536
+# Premium pictures are drawn with 28 steps (the node accepts up to 30): the same seed at 16 and at 28 gave a blobby gear and a part with crisp chamfers and its small holes, in 93 s and 156 s.
 # The node draws premium pictures larger and with more sampling than the minimum: at 1280 x 1920 and 16 steps the engraving of a tool and the grain of steel read, and at
 # 1024 x 1536 and 8 steps they do not (compared on one seed; the picture takes about 90 s instead of 30). The video is 1080 x 1920, so the picture is scaled down, never up.
 PREMIUM_WIDTH = 1280
 PREMIUM_HEIGHT = 1920
-PREMIUM_STEPS = 16
+PREMIUM_STEPS = 28
 
 
 def _digest(path: Path) -> str:

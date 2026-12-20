@@ -10,7 +10,7 @@ from atom_media.errors import MediaError
 Generator = Callable[[str, Path, int, int, int], dict]
 
 
-IMAGE_DEADLINE_SECONDS = 240.0
+IMAGE_DEADLINE_SECONDS = 900.0
 
 
 IMAGE_ATTEMPTS = 3
