@@ -50,6 +50,16 @@ def _to_png(data: bytes, width: int, height: int) -> bytes:
     return out.getvalue()
 
 
+def _node_seconds(state: dict[str, Any]) -> Optional[float]:
+    """How long the node worked on a job, from its own clock (when it began, when it ended): the wait in its queue is not in it. None when the server does not say."""
+    begin = state.get("started_at")
+    for name in ("finished_at", "ended_at", "completed_at"):
+        end = state.get(name)
+        if isinstance(begin, (int, float)) and isinstance(end, (int, float)) and end >= begin:
+            return round(float(end) - float(begin), 1)
+    return None
+
+
 class AtomServerImages:
     """The Atom Server. It uses the jobs API (submit, poll, download in parts, check the SHA-256) and falls back to the synchronous call."""
 
@@ -85,12 +95,13 @@ class AtomServerImages:
             except AtomClientError:
                 pass
             raise
+        node_seconds = _node_seconds(state)
         data = self.download(job_id)
         if not data.startswith(PNG):
             raise ProviderError("the Atom Server did not return a PNG")
         output.parent.mkdir(parents=True, exist_ok=True)
         output.write_bytes(data)
-        return {"result": "saved", "provider": self.name, "profile": state.get("profile") or (state.get("result") or {}).get("profile"), "file": str(output), "bytes": len(data), "cost_usd": 0.0, "job": job_id, "api": "jobs", **({"seed": (state.get("result") or {}).get("seed", seed)} if (state.get("result") or {}).get("seed", seed) is not None else {})}
+        return {"result": "saved", "provider": self.name, "profile": state.get("profile") or (state.get("result") or {}).get("profile"), "file": str(output), "bytes": len(data), "cost_usd": 0.0, "job": job_id, "api": "jobs", **({"node_seconds": node_seconds} if node_seconds is not None else {}), **({"seed": (state.get("result") or {}).get("seed", seed)} if (state.get("result") or {}).get("seed", seed) is not None else {})}
 
     def download(self, job_id: str) -> bytes:
         """Fetch the result in parts, resuming from the bytes that arrived, and check the digest the server announced."""

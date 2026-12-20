@@ -22,9 +22,10 @@ def usage(production: Path) -> dict[str, Any]:
             attributes = event.get("attributes", {})
             if event["name"] == "image.attempt":
                 row = node.setdefault(stage, {})
-                row["pictures"] = row.get("pictures", 0.0) + float(attributes.get("elapsed_ms", 0)) / 1000
-                if attributes.get("made_ahead"):  # drawn in the background before the Stage: the node worked, the Stage did not wait
+                if attributes.get("made_ahead"):  # drawn in the background before the Stage: the node worked, the Stage only took the picture
                     row["pictures made ahead"] = row.get("pictures made ahead", 0.0) + float(attributes.get("node_seconds_ahead") or 0.0)
+                else:  # the node's own seconds when it said them; the wall time of the request also holds the wait in its queue
+                    row["pictures"] = row.get("pictures", 0.0) + float(attributes.get("node_seconds") or float(attributes.get("elapsed_ms", 0)) / 1000)
             elif event["name"] == "render.provider" and attributes.get("provider") == "remote.gpu":
                 row = node.setdefault(stage, {})
                 what = f"render ({attributes.get('purpose', 'master')})"

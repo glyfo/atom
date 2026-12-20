@@ -136,8 +136,8 @@ def work(spec: Path) -> int:
         try:
             target = directory() / f"{name}.work.png"
             started = time.monotonic()
-            generate(item["prompt"], target, item["width"], item["height"], item["steps"], seed=item["seed"])
-            put(name, target, time.monotonic() - started)
+            made = generate(item["prompt"], target, item["width"], item["height"], item["steps"], seed=item["seed"])
+            put(name, target, float((made or {}).get("node_seconds") or time.monotonic() - started))
             target.unlink(missing_ok=True)
         except Exception as error:  # noqa: BLE001 - a picture that is not made ahead is simply made by the Stage
             print(f"{name}: {type(error).__name__}: {error}", flush=True)

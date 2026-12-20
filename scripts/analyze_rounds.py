@@ -81,7 +81,7 @@ def load(production: Path) -> dict[str, Any]:
             attributes = event.get("attributes", {})
             name = event["name"]
             if name == "image.attempt":
-                stage_node[events_file.parent.name] = stage_node.get(events_file.parent.name, 0.0) + float(attributes.get("elapsed_ms", 0)) / 1000
+                stage_node[events_file.parent.name] = stage_node.get(events_file.parent.name, 0.0) + picture_node_seconds(attributes)
             elif name == "render.provider":
                 stage_node[events_file.parent.name] = stage_node.get(events_file.parent.name, 0.0) + float(attributes.get("render_elapsed_ms", 0)) / 1000
             if name == "claude.call":
@@ -128,8 +128,15 @@ def describe(values: Sequence[float]) -> dict[str, float]:
     return {"n": len(values), "sum": sum(values), "mean": statistics.fmean(values), "p50": statistics.median(values), "p90": p90, "max": values[-1]}
 
 
+def picture_node_seconds(item: dict[str, Any]) -> float:
+    """What the node worked for a picture: made ahead, the seconds that the worker measured; drawn by the Stage, the node's own seconds when it said them and the wall time of the request when not."""
+    if item.get("made_ahead"):
+        return float(item.get("node_seconds_ahead") or 0.0)
+    return float(item.get("node_seconds") or float(item.get("elapsed_ms", 0)) / 1000)
+
+
 def node_seconds(production: dict[str, Any]) -> float:
-    return sum(float(item.get("elapsed_ms", 0)) / 1000 for item in production["images"]) + sum(float(item.get("render_elapsed_ms", 0)) / 1000 for item in production["server"])
+    return sum(picture_node_seconds(item) for item in production["images"]) + sum(float(item.get("render_elapsed_ms", 0)) / 1000 for item in production["server"])
 
 
 def summary(production: dict[str, Any]) -> dict[str, Any]:
@@ -146,7 +153,7 @@ def summary(production: dict[str, Any]) -> dict[str, Any]:
     return {"work": work, "waited": float(production["report"].get("human_wait_seconds") or 0.0), "cost": total_cost, "agent_cost": agent_cost, "judge_cost": judge_cost, "critic_cost": critic_cost,
             "other_cost": max(0.0, total_cost - agent_cost - judge_cost - critic_cost), "tokens_in": tokens.get("input", 0), "tokens_out": tokens.get("output", 0), "detail": detail,
             "failed": sum(1 for row in production["rows"] if row["outcome"] != "accepted"), "pictures": len(images), "remade": sum(1 for item in images if item.get("defects") not in ("none", None)),
-            "image_seconds": sum(float(item.get("elapsed_ms", 0)) / 1000 for item in images), "claude_calls": len(production["envelopes"]) + len(production["calls"]), "video": video,
+            "image_seconds": sum(picture_node_seconds(item) for item in images), "claude_calls": len(production["envelopes"]) + len(production["calls"]), "video": video,
             "cost_per_second": total_cost / video if video else None, "work_per_second": work / video if video else None, "revisions": len(production["revisions"]),
             "cache_read_share": detail["cache_read"] / max(1, detail["input"] + detail["cache_creation"] + detail["cache_read"]), "lufs": production["loudness"].get("lufs_after"), "node": node_seconds(production)}
 
@@ -450,7 +457,7 @@ def build(productions: list[dict[str, Any]]) -> str:
     gpu_table = table(["Stage", *names], [cells for node, cells in sorted(gpu_stage_rows, key=lambda item: not item[0])])
     wall_rows = []
     for name, production, total in zip(names, productions, sums):
-        gpu = {"images": sum(float(i.get("elapsed_ms", 0)) / 1000 for i in production["images"]), "final render": sum(float(s.get("render_elapsed_ms", 0)) / 1000 for s in production["server"])}
+        gpu = {"images": sum(picture_node_seconds(i) for i in production["images"]), "final render": sum(float(s.get("render_elapsed_ms", 0)) / 1000 for s in production["server"])}
         wall_rows.append((name, [("pictures", gpu["images"], "#4cc38a"), ("final render", gpu["final render"], "#56b6c2"), ("rest of the work (Mac and Claude)", max(0.0, total["work"] - total["node"]), "#6b7785")]))
     gpu_chart = stacked_h(wall_rows, unit=" s") + legend([("pictures (node)", "#4cc38a"), ("final render (node)", "#56b6c2"), ("rest of the work (Mac and Claude)", "#6b7785")])
     repairs = "".join(f"<li><b>{esc(n)}</b> · {esc(r['line'])}: {esc(r['reason'])}</li>" for n, p in zip(names, productions) for r in p["revisions"]) or "<li class='muted'>none</li>"

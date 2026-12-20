@@ -145,6 +145,8 @@ class BlueprintVerificationTests(unittest.TestCase):
         draft = blueprint()
         draft["scenes"][0]["image_prompt"] = "A single signed paper document on a dark table, lamp light, empty space above"
         self.assertTrue(any("carries writing" in item for item in self.problems(draft)))
+        draft["scenes"][0]["image_prompt"] = "A tall metal shelf of closed plain archive boxes in a quiet records room, daylight"
+        self.assertTrue(any("carries writing" in item for item in self.problems(draft)), "the boxes of an archive get pseudo-text on their labels even when they are closed and plain")
         draft["scenes"][0]["image_prompt"] = "A stack of blank paper on a dark table, lamp light, empty space above"
         self.assertFalse(any("carries writing" in item for item in self.problems(draft)))
 

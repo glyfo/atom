@@ -377,7 +377,7 @@ def build_scene_assets(project_dir: Path, *, generate_missing: bool, scene_ids: 
                 image_cache.discard(name)
             event = {"name": "image.attempt", "attributes": {"scene": scene_id, "attempt": len(tries), "seed": tries[-1]["seed"], "elapsed_ms": elapsed,
                                                                          "sha256": tries[-1]["sha256"], "defects": ", ".join(str(item["defect"]) for item in found) or "none",
-                                                                         "made_ahead": generated.get("profile") == "made ahead of time", "node_seconds_ahead": generated.get("node_seconds_ahead") or 0.0,
+                                                                         "made_ahead": generated.get("profile") == "made ahead of time", "node_seconds_ahead": generated.get("node_seconds_ahead") or 0.0, "node_seconds": generated.get("node_seconds") or 0.0,
                                                                          "ocr": measured["ocr"], "vision": measured.get("vision", "not-made"), "vision_cost_usd": tries[-1]["vision_cost_usd"]}}
             with _EVENTS_LOCK:
                 trace_events.append(event)
