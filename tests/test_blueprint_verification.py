@@ -140,6 +140,14 @@ class BlueprintVerificationTests(unittest.TestCase):
         self.assertTrue(any("the voice takes 7.2 s" in item for item in found), found)
         self.assertFalse(any("the voice takes" in item or "will take about" in item for item in heard_problems([5.0] * count)))
 
+    def test_a_picture_of_something_that_carries_writing_is_refused_before_any_picture_is_drawn(self) -> None:
+        """Five attempts in a row failed on "a single signed paper document": the image model writes on it every time."""
+        draft = blueprint()
+        draft["scenes"][0]["image_prompt"] = "A single signed paper document on a dark table, lamp light, empty space above"
+        self.assertTrue(any("carries writing" in item for item in self.problems(draft)))
+        draft["scenes"][0]["image_prompt"] = "A stack of blank paper on a dark table, lamp light, empty space above"
+        self.assertFalse(any("carries writing" in item for item in self.problems(draft)))
+
     def test_evidence_and_bookends_are_checked(self) -> None:
         draft = blueprint()
         draft["scenes"][0]["source_quotes"] = ["The bakery lost half of its flour."]

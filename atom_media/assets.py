@@ -338,10 +338,11 @@ def build_scene_assets(project_dir: Path, *, generate_missing: bool, scene_ids: 
             _write_json(trace_path, trace_events)  # at every attempt: a Skill that is stopped by its time limit still leaves what it measured
             if not found or len(tries) >= MAXIMUM_IMAGE_ATTEMPTS or not can_seed:
                 break
-            off_message = next((item for item in found if item["defect"] == "off-message" and item.get("better_subject")), None)
-            if off_message:  # a new seed would draw the same wrong subject again: the subject the judge proposes replaces the old one
+            written = sum(1 for item in tries if any(d["defect"] == "text-in-image" for d in item["defects"]))
+            off_message = next((item for item in found if item.get("better_subject") and (item["defect"] == "off-message" or (item["defect"] == "text-in-image" and written >= 2))), None)
+            if off_message:  # a new seed would draw the same wrong subject again (or a document that always gets writing): the subject the judge proposes replaces the old one
                 full_prompt = _prompt_for_subject(prompt, str(off_message["better_subject"]), full_prompt)
-                prompt_rewrite = {"reason": "off-message", "from_subject": prompt.split(",", 1)[0], "better_subject": off_message["better_subject"], "attempt": len(tries)}
+                prompt_rewrite = {"reason": off_message["defect"], "from_subject": prompt.split(",", 1)[0], "better_subject": off_message["better_subject"], "attempt": len(tries)}
             target.unlink(missing_ok=True)  # another picture of the same prompt: a new seed, since the same request returns the same picture
             seed = secrets.randbelow(2**31)
         record = {

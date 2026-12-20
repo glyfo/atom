@@ -209,6 +209,29 @@ class AssetTests(unittest.TestCase):
         self.assertEqual("off-message", record["attempts"][-1]["advisory"][0]["defect"])
         self.assertTrue(result["verdicts"]["images-are-clean"]["passed"])
 
+    def test_a_subject_that_gets_writing_twice_is_replaced_by_the_one_the_judge_proposes(self) -> None:
+        from unittest import mock
+        prompts: list[str] = []
+
+        def generator(prompt: str, path: Path, width: int, height: int, steps: int, seed: int | None = None) -> dict:
+            prompts.append(prompt)
+            self.noise(path, width, height, seed or 0)
+            return {"profile": "fake-model"}
+
+        def judge(path: Path, scene: dict | None = None) -> dict:
+            written = len(prompts) < 3  # the third picture is of the new subject and has no words
+            return {"single_photograph": True, "words_in_image": written, "flat_opaque_block": False, "subject_visible": True, "better_subject": "a brass lamp over an empty desk", "notes": [],
+                    "cost_usd": 0.05, "tokens": {"input": 10, "output": 5}, "seconds": 1.0}
+
+        with mock.patch("atom_media.image_review.review", side_effect=judge), mock.patch("atom_media.image_review.available", return_value=True):
+            result, work = self.produce(self.with_image(), generator)
+        record = json.loads((work / result["outputs"]["asset-set"] / "asset-plan.json").read_text())["assets"][0]
+        self.assertEqual(3, len(prompts))
+        self.assertNotIn("brass lamp", prompts[1])  # the first time it is only a new seed
+        self.assertIn("a brass lamp over an empty desk", prompts[2])
+        self.assertEqual("text-in-image", record["prompt_rewrite"]["reason"])
+        self.assertEqual([], record["defects"])
+
     def test_a_picture_that_does_not_support_its_scene_is_made_again_from_the_subject_the_judge_proposes(self) -> None:
         """The judge reads the scene (on-screen sentence, narration): a brass key over a sentence about agents is off-message, and a new seed would draw a key again, so the prompt changes."""
         from unittest import mock

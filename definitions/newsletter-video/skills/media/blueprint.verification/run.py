@@ -26,6 +26,8 @@ MIN_WORDS, MAX_WORDS = 10, 15
 MAXIMUM_SPOKEN_SECONDS = 6.5  # the premium policy allows 7 s a scene; the estimate is a little conservative
 MAXIMUM_HEARD_SECONDS = 6.7  # the same limit measured with the voice itself: its pauses count, and the scene begins 0.2 s before its sentence
 # A bookend prompt that talks about another picture makes the image model draw both, one over the other.
+# A subject whose nature is writing gets writing from the image model, picture after picture (a real production failed five attempts in a row on "a signed paper document").
+WRITING_SUBJECT = re.compile(r"(?<!blank )(?<!closed )(?<!plain )(?<!clean )(?<!empty )(?<!unmarked )(?<!erased )\b(documents?|signed|signature|logbooks?|ledgers?|contracts?|invoices?|newspapers?|certificates?|checklists?|clipboards?|forms?|letters?|labels?|signs?|posters?|screens?|monitors?|whiteboards?)\b", re.I)
 OTHER_PICTURE = re.compile(r"different from|different to|like the scene|same as|scene[- ]?\d|story (?:image|still)|other (?:picture|image)|another (?:picture|image)|previous (?:picture|image)|as the (?:hook|cta)", re.I)
 
 
@@ -86,6 +88,10 @@ def blueprint_problems(blueprint: Mapping[str, object], brief: Mapping[str, obje
         if not any(isinstance(scene.get("metric"), dict) and _norm(scene["metric"].get("value")) in values for scene in graphics):  # type: ignore[union-attr]
             options = ", ".join(f"{item.get('value')} ({item.get('label')})" for item in metrics[:4])
             problems.append("The content brief has figures and no scene shows one. Make one scene `visual_mode` \"data_graphic\" with a `metric` {\"value\", \"label\", \"source_quote\"} whose `value` is a value of the content brief and appears word for word in `source_quote` (for example " + options + ").")
+    for number, scene in enumerate(scenes, 1):
+        found_writing = WRITING_SUBJECT.search(str(scene.get("image_prompt", "")).split(",", 1)[0])
+        if found_writing:
+            problems.append(f"{scene.get('id') or f'scene-{number}'}: the subject of the `image_prompt` is \"{found_writing.group(0)}\", something that carries writing, and the image model draws letters on it every time. Choose an object or a place with no writing on it (a tool, a hall, a shelf of closed boxes, a lamp over an empty desk).")
     bookends = blueprint.get("bookend_assets")
     scene_prompts = {str(scene.get("image_prompt", "")).strip() for scene in scenes if scene.get("image_prompt")}
     for key in ("hook", "cta"):

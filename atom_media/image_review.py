@@ -25,7 +25,7 @@ A soft shadow, a dark wall, an empty sky or haze (even a very smooth gradient) o
 MESSAGE_PROMPT = """
 Besides the technical judgment, judge whether the picture SUPPORTS THE MESSAGE of its scene. This is the scene it will be shown in:
 {scene}
-Add two fields to the JSON: "supports_message": true|false and "better_subject": "..." (one concrete photographable subject of at most 15 words, a single object or a single place with no writing, marks, screens or charts, never a comparison, a contrast or one item that differs from others around it (the picture model draws that as two stacked frames), that would stand for the idea of the sentence; always give it when supports_message is false, else ""). When it is false, say why in "defects".
+Add two fields to the JSON: "supports_message": true|false and "better_subject": "..." (one concrete photographable subject of at most 15 words, a single object or a single place with no writing, marks, screens or charts, never a comparison, a contrast or one item that differs from others around it (the picture model draws that as two stacked frames), that would stand for the idea of the sentence; always give it when supports_message is false or words_in_image is true, else ""). When it is false, say why in "defects".
 Be strict: a viewer reads the on-screen sentence while this picture is behind it. The picture may be a metaphor, but the viewer must see a plausible link between what is pictured and the sentence (the same activity or domain, or a clear symbol of the idea, such as accumulation for 'a pile grows', blank paper for 'forgets a rule', an empty orderly hall for 'the factory'). If the viewer would think "why is that there" it is false: a generic object that only looks nice or shares the mood (a key, gloves, a hard hat, a plant, a lamp) is false when nothing in the sentence is about it, and a sentence about a statistic, a decision or a question is not served by an arbitrary object. Do not be fooled by the image prompt: judge what is actually seen against the sentence.
 Judge only the link between the picture and the sentence. Whether the picture follows the image prompt (a hand missing, another object than asked) is not your question and never makes it false. A sentence about a statistic, a forecast or a rule of abstract things (agents, enterprises, models, governance) cannot be photographed itself: a calm setting of its domain (an orderly hall or archive, an office desk, a rack room, a workbench) supports it, and you must not ask for the statistic, the approval or the learning to be visible.
 Do NOT flag an abstract or atmospheric picture (soft light, empty space, haze, a calm industrial or office setting) that is plausible for the sentence; false is for a picture that points at something else."""
@@ -122,7 +122,7 @@ def defects_of(judgment: dict[str, Any]) -> list[dict[str, object]]:
     if judgment.get("single_photograph") is False:
         found.append({"defect": "stacked-frames", "source": "vision", "notes": notes})
     if judgment.get("words_in_image") is True:
-        found.append({"defect": "text-in-image", "source": "vision", "notes": notes})
+        found.append({"defect": "text-in-image", "source": "vision", "notes": notes, "better_subject": judgment.get("better_subject", "")})
     if judgment.get("subject_visible") is False or judgment.get("in_focus") is False:
         found.append({"defect": "weak-subject", "source": "vision", "notes": notes})
     if judgment.get("supports_message") is False:
