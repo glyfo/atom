@@ -24,6 +24,7 @@ class SceneAssetError(ValueError):
     pass
 
 
+OFF_MESSAGE_ATTEMPTS = 2  # pictures that the judge calls off-message before the next one is kept with the doubt on record
 MAXIMUM_IMAGE_ATTEMPTS = 5  # pictures made for one scene before the Line stops: a scene that is hard for the model gets more tries, not a dead production
 SIMPLER_FROM_ATTEMPT = 3  # from here the prompt asks for less: what the model fails at is usually a crowded frame
 SIMPLER = "\nSimple composition: one single subject, one plain background, one photograph, no secondary objects."
@@ -298,6 +299,12 @@ def build_scene_assets(project_dir: Path, *, generate_missing: bool, scene_ids: 
                     measured.setdefault("repeat_review", []).append({"of": candidate["of"], **{key: verdict[key] for key in ("repeated", "why", "unavailable") if key in verdict}})  # type: ignore[union-attr]
                     if verdict.get("repeated") is False:
                         found = [item for item in found if item is not candidate]
+            if image_review.available():
+                # The cut of the cheap measure also fires on a hall, a shelf or a table that has one long straight edge (real runs: three good pictures in a row refused). The model that looks at the picture says if it is stacked.
+                candidates = [item for item in found if item["defect"] == "stacked-frames" and "source" not in item]
+                if candidates:
+                    measured["stacked_candidate"] = candidates[0].get("distance")
+                    found = [item for item in found if item not in candidates]
             judgment: dict[str, Any] | None = None
             if not found:  # the review costs money: it looks only at a picture that the cheap checks passed
                 judgment = image_review.review(target, message_scene)
@@ -310,6 +317,13 @@ def build_scene_assets(project_dir: Path, *, generate_missing: bool, scene_ids: 
             trace_events.append({"name": "image.attempt", "attributes": {"scene": scene_id, "attempt": len(tries), "seed": tries[-1]["seed"], "elapsed_ms": elapsed,
                                                                          "sha256": tries[-1]["sha256"], "defects": ", ".join(str(item["defect"]) for item in found) or "none",
                                                                          "ocr": measured["ocr"], "vision": measured.get("vision", "not-made"), "vision_cost_usd": tries[-1]["vision_cost_usd"]}})
+            if found and all(item["defect"] == "off-message" for item in found) and sum(1 for item in tries if any(d["defect"] == "off-message" for d in item["defects"])) >= OFF_MESSAGE_ATTEMPTS:
+                # The judge has asked for another subject twice. A third picture would only be a third opinion, and a good picture of the domain is better than a failed Line: it is kept, with the doubt in the record.
+                measured["advisory"] = [{"defect": "off-message", "notes": item.get("notes", []), "better_subject": item.get("better_subject", "")} for item in found]
+                tries[-1]["defects"] = []
+                tries[-1]["advisory"] = measured["advisory"]
+                trace_events[-1]["attributes"]["defects"] = "off-message (kept: the judge asked twice)"
+                found = []
             _write_json(trace_path, trace_events)  # at every attempt: a Skill that is stopped by its time limit still leaves what it measured
             if not found or len(tries) >= MAXIMUM_IMAGE_ATTEMPTS or not can_seed:
                 break

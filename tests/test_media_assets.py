@@ -165,6 +165,50 @@ class AssetTests(unittest.TestCase):
         self.assertEqual({"amount": 0.14, "currency": "USD"}, result["cost"])
         self.assertEqual({"input": 2000, "output": 200}, result["tokens"])
 
+    def test_the_cut_of_the_cheap_measure_only_proposes_and_the_model_that_looks_at_the_picture_decides(self) -> None:
+        """Real runs refused good pictures of a hall, a shelf and a desk because they have one long straight edge: three attempts each, and the Line failed."""
+        from PIL import Image
+        from unittest import mock
+        calls: list[int] = []
+
+        def generator(prompt: str, path: Path, width: int, height: int, steps: int, seed: int | None = None) -> dict:
+            calls.append(1)
+            self.noise(path, width, height, seed or 0)
+            with Image.open(path) as picture:
+                top = picture.crop((0, 0, width, height // 2))
+                halves = picture.copy()
+                halves.paste(top, (0, height // 2))  # both halves alike: the measure says "stacked"
+                halves.save(path)
+            return {"profile": "fake-model"}
+
+        judge = {"single_photograph": True, "words_in_image": False, "flat_opaque_block": False, "subject_visible": True, "notes": [], "cost_usd": 0.05, "tokens": {"input": 10, "output": 5}, "seconds": 1.0}
+        with mock.patch("atom_media.image_review.review", return_value=judge), mock.patch("atom_media.image_review.available", return_value=True):
+            result, work = self.produce(self.with_image(), generator)
+        record = json.loads((work / result["outputs"]["asset-set"] / "asset-plan.json").read_text())["assets"][0]
+        self.assertEqual(1, len(calls))
+        self.assertEqual([], record["defects"])
+        self.assertIn("stacked_candidate", record["attempts"][0]["measured"])
+
+    def test_a_picture_that_the_judge_calls_off_message_twice_is_kept_with_the_doubt_on_record(self) -> None:
+        """A sentence about a statistic cannot be photographed: nl-20 made five pictures of a shelf for it and failed the Line."""
+        from unittest import mock
+        calls: list[int] = []
+
+        def generator(prompt: str, path: Path, width: int, height: int, steps: int, seed: int | None = None) -> dict:
+            calls.append(1)
+            self.noise(path, width, height, seed or 0)
+            return {"profile": "fake-model"}
+
+        judge = {"single_photograph": True, "words_in_image": False, "flat_opaque_block": False, "subject_visible": True, "supports_message": False, "better_subject": "an empty hall", "notes": ["no link"],
+                 "cost_usd": 0.05, "tokens": {"input": 10, "output": 5}, "seconds": 1.0}
+        with mock.patch("atom_media.image_review.review", return_value=judge), mock.patch("atom_media.image_review.available", return_value=True):
+            result, work = self.produce(self.with_image(), generator)
+        record = json.loads((work / result["outputs"]["asset-set"] / "asset-plan.json").read_text())["assets"][0]
+        self.assertEqual(2, len(calls))
+        self.assertEqual([], record["defects"])
+        self.assertEqual("off-message", record["attempts"][-1]["advisory"][0]["defect"])
+        self.assertTrue(result["verdicts"]["images-are-clean"]["passed"])
+
     def test_a_picture_that_does_not_support_its_scene_is_made_again_from_the_subject_the_judge_proposes(self) -> None:
         """The judge reads the scene (on-screen sentence, narration): a brass key over a sentence about agents is off-message, and a new seed would draw a key again, so the prompt changes."""
         from unittest import mock
