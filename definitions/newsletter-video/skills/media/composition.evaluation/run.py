@@ -7,6 +7,7 @@ from typing import Mapping
 
 from atom_media.motion import MOTION_SKILLS
 from atom_media.project import read_json
+from atom_media import render_events
 from atom_media.render import render_project
 from atom_media.tools import duration_of
 from atom_skill import local, serve
@@ -27,7 +28,8 @@ def handle(request: Mapping[str, object], workspace: Path) -> dict[str, object]:
     )
     synchronized = bool(tracks) and all(track.get("synchronization") for track in tracks)  # type: ignore[union-attr]
     preview = workspace / "sequence-preview.mp4"
-    render_project(project, preview, "draft")
+    rendered = render_project(project, preview, "draft")
+    render_events.write(workspace, "evaluation", rendered)
     plays = duration_of(preview) > 0 and abs(duration_of(preview) - sum(float(scene["duration_seconds"]) for scene in timeline["scenes"])) <= 1.0  # type: ignore[index,union-attr]
     return {"outputs": {"motion-plan": str((project / "motion-plan.json").relative_to(workspace)), "timeline": str(project.relative_to(workspace)), "sequence-preview": preview.name}, "verdicts": {
         "quality-policy-passes": verdict(report.get("result") in ("passed", "not_applicable"), "passed" if not failed else "failed: " + ", ".join(failed)),

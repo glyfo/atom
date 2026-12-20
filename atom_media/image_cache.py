@@ -55,13 +55,30 @@ def get(name: str) -> Path | None:
     return found if found.is_file() and found.stat().st_size > 0 else None
 
 
-def put(name: str, source: Path) -> None:
+def seconds_of(name: str) -> float | None:
+    """How long the node took to draw a picture that was made ahead (written by the worker beside the picture)."""
+    try:
+        return float(json.loads(picture(name).with_suffix(".json").read_text(encoding="utf-8"))["seconds"])
+    except (OSError, ValueError, KeyError):
+        return None
+
+
+def put(name: str, source: Path, seconds: float | None = None) -> None:
     if off():
         return
+    if seconds is not None:
+        directory().mkdir(parents=True, exist_ok=True)
+        picture(name).with_suffix(".json").write_text(json.dumps({"seconds": round(seconds, 1)}), encoding="utf-8")
     directory().mkdir(parents=True, exist_ok=True)
     partial = directory() / f"{name}.partial"
     shutil.copyfile(source, partial)
     partial.replace(picture(name))  # the picture appears whole or not at all
+
+
+def discard(name: str) -> None:
+    """A picture that the review refused is not kept: the next production of the same prompt would be given it again."""
+    if not off():
+        picture(name).unlink(missing_ok=True)
 
 
 def in_the_making(name: str) -> bool:
@@ -115,8 +132,9 @@ def work(spec: Path) -> int:
         name = item["name"]
         try:
             target = directory() / f"{name}.work.png"
+            started = time.monotonic()
             generate(item["prompt"], target, item["width"], item["height"], item["steps"], seed=item["seed"])
-            put(name, target)
+            put(name, target, time.monotonic() - started)
             target.unlink(missing_ok=True)
         except Exception as error:  # noqa: BLE001 - a picture that is not made ahead is simply made by the Stage
             print(f"{name}: {type(error).__name__}: {error}", flush=True)

@@ -90,6 +90,23 @@ class RecordingAgentTests(unittest.TestCase):
             self.assertGreaterEqual(kept[0][3]["wall_seconds"], kept[0][3]["answered_after_seconds"])  # the time before the CLI answered is part of the time of the attempt
 
 
+class LeanAgentTests(unittest.TestCase):
+    def test_an_agent_is_given_the_tools_it_uses_and_not_the_whole_of_claude_code(self) -> None:
+        import os
+        from unittest import mock
+        from factory_adapters.agents import CLIS
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            schema = root / "schema.json"
+            schema.write_text("{}")
+            lean = CLIS["claude"]().command(root, schema, root / "last")
+            for flag in ("--strict-mcp-config", "--disable-slash-commands", "--setting-sources"):
+                self.assertIn(flag, lean)
+            self.assertEqual("Read,Write", lean[lean.index("--tools") + 1])
+            with mock.patch.dict(os.environ, {"ATOM_AGENT_LEAN": "off"}):
+                self.assertNotIn("--tools", CLIS["claude"]().command(root, schema, root / "last"))
+
+
 class RevisionNotesTests(unittest.TestCase):
     def test_the_agent_that_makes_a_rejected_line_again_is_told_why_it_was_rejected(self) -> None:
         with TemporaryDirectory() as directory:

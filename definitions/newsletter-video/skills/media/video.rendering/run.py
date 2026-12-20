@@ -8,6 +8,7 @@ from typing import Mapping
 
 from atom_media.project import bring_project
 from atom_media.project import read_json
+from atom_media import render_events
 from atom_media.render import render_project
 from atom_skill import AtomSkillError
 from atom_skill import input_path
@@ -23,7 +24,7 @@ def handle(request: Mapping[str, object], workspace: Path) -> dict[str, object]:
     video = workspace / "rendered-video.mp4"
     rendered = render_project(project, video)
     # What the runtime puts in the trace of the attempt: who drew the video, how long it took and how much travelled to the node and back.
-    (workspace / "trace-events.json").write_text(json.dumps([{"name": "render.provider", "attributes": {key: value if not isinstance(value, dict) else json.dumps(value) for key, value in rendered.items() if value is not None}}]), encoding="utf-8")
+    render_events.write(workspace, "master", rendered)
     canvas = (read_json(input_path(request, "resolved-media-profile")).get("format_rules") or {}).get("canvas") or {}  # type: ignore[union-attr]
     try:
         report = validate_video(video)

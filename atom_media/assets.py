@@ -316,13 +316,14 @@ def build_scene_assets(project_dir: Path, *, generate_missing: bool, scene_ids: 
             started = time.monotonic()
             attempt_prompt = full_prompt + (SIMPLER if len(tries) + 1 >= SIMPLER_FROM_ATTEMPT else "")
             ahead = None
+            name = None
             if seed is not None and not tries and not force:
                 name = image_cache.key(attempt_prompt, width, height, steps, seed)
                 ahead = image_cache.wait_for(name)
                 if ahead is not None:
                     shutil.copyfile(ahead, target)
             if ahead is not None:
-                generated = {"profile": "made ahead of time", "provider": "image cache", "seed": seed}
+                generated = {"profile": "made ahead of time", "provider": "image cache", "seed": seed, "node_seconds_ahead": image_cache.seconds_of(name)}
             else:
                 generated = generate(attempt_prompt, target, width, height, steps, seed=seed) if seed is not None else generate(attempt_prompt, target, width, height, steps)  # type: ignore[misc]
                 if seed is not None and not tries and not force and target.is_file():
@@ -364,8 +365,11 @@ def build_scene_assets(project_dir: Path, *, generate_missing: bool, scene_ids: 
                           "defects": found, "measured": measured, "vision_cost_usd": round((judgment or {}).get("cost_usd", 0.0) + repeat_cost, 6),
                           "vision_tokens": {name: int(((judgment or {}).get("tokens") or {}).get(name, 0)) + repeat_tokens[name] for name in repeat_tokens},
                           "vision_notes": (judgment or {}).get("notes", []), "vision_unavailable": (judgment or {}).get("unavailable")})
+            if name is not None and found:
+                image_cache.discard(name)
             trace_events.append({"name": "image.attempt", "attributes": {"scene": scene_id, "attempt": len(tries), "seed": tries[-1]["seed"], "elapsed_ms": elapsed,
                                                                          "sha256": tries[-1]["sha256"], "defects": ", ".join(str(item["defect"]) for item in found) or "none",
+                                                                         "made_ahead": generated.get("profile") == "made ahead of time", "node_seconds_ahead": generated.get("node_seconds_ahead") or 0.0,
                                                                          "ocr": measured["ocr"], "vision": measured.get("vision", "not-made"), "vision_cost_usd": tries[-1]["vision_cost_usd"]}})
             if found and all(item["defect"] == "off-message" for item in found) and sum(1 for item in tries if any(d["defect"] == "off-message" for d in item["defects"])) >= OFF_MESSAGE_ATTEMPTS:
                 # The judge has asked for another subject twice. A third picture would only be a third opinion, and a good picture of the domain is better than a failed Line: it is kept, with the doubt in the record.

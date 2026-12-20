@@ -8,6 +8,7 @@ from typing import Mapping
 
 from atom_media.project import bring_project
 from atom_media.project import read_json
+from atom_media import render_events
 from atom_media.render import render_project
 from atom_media.render import stills_of
 from atom_skill import AtomSkillError
@@ -28,10 +29,11 @@ def handle(request: Mapping[str, object], workspace: Path) -> dict[str, object]:
         apply_to_bundle(project, recipe=str(recipe))
     except MediaEffectsError as error:
         raise AtomSkillError(str(error)) from error
-    render_project(project, video, "draft")
+    rendered = render_project(project, video, "draft")
+    render_events.write(workspace, "preview", rendered)
     folder = workspace / "previews"
     records = stills_of(project, video, folder)
-    (folder / "manifest.json").write_text(json.dumps({"schema": "atom.scene-previews/v1", "provider": "local.cpu", "scenes": records}, indent=2), encoding="utf-8")
+    (folder / "manifest.json").write_text(json.dumps({"schema": "atom.scene-previews/v1", "provider": rendered.get("provider", "local.cpu"), "scenes": records}, indent=2), encoding="utf-8")
     stills = list(folder.glob("scene-*.png"))
     planned = len(read_json(project / "scene.json")["scenes"])  # type: ignore[arg-type]
     return {"outputs": {"scene-previews": "previews"}, "verdicts": {"every-scene-built": verdict(len(stills) == planned and all(path.stat().st_size > 0 for path in stills), f"{len(stills)} stills for {planned} scenes")}}

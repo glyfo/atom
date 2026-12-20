@@ -26,7 +26,19 @@ from factory_adapters.observing import RecordingAgentExecutor
 from factory_core.executors.agent import AgentCli, ClaudeCodeCli, CodexCli, HeadlessAgentExecutor, RoutedAgentExecutor
 from factory_core.ports import ArtifactStore, SkillRequest
 
-CLIS: Mapping[str, Callable[..., AgentCli]] = {"claude": ClaudeCodeCli, "codex": CodexCli}
+class LeanClaudeCodeCli(ClaudeCodeCli):
+    """`claude -p` without what an agent of a Stage does not use. By default Claude Code sends twenty tool definitions, the settings, the slash commands and the MCP servers of the person
+    with every turn (about 23 k tokens each, re-read at each of the 5 to 10 turns of an agent). The agent of a Stage reads and writes files: it is given those tools and nothing else.
+    `ATOM_AGENT_LEAN=off` goes back to the plain command."""
+
+    def command(self, workspace: Path, schema: Path, last_message: Path) -> list[str]:
+        argv = super().command(workspace, schema, last_message)
+        if os.environ.get("ATOM_AGENT_LEAN", "on").lower() == "off":
+            return argv
+        return [*argv, "--strict-mcp-config", "--disable-slash-commands", "--setting-sources", "", "--tools", ",".join(self.allowed_tools)]
+
+
+CLIS: Mapping[str, Callable[..., AgentCli]] = {"claude": LeanClaudeCodeCli, "codex": CodexCli}
 ROUTE_KEYS = ("cli", "model")
 TOP_KEYS = ("default", "stages")
 FILE_NAME = "agents.yaml"

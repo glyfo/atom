@@ -138,6 +138,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     hyperframes_parser.add_argument("arguments", nargs=argparse.REMAINDER, help="HyperFrames command and options")
     connect = sub.add_parser("connect"); connect.add_argument("name", nargs="?"); connect.add_argument("--url"); connect.add_argument("--host"); connect.add_argument("--port", type=int, default=DEFAULT_PORT); connect.add_argument("--code")
     status = sub.add_parser("status"); status.add_argument("name", nargs="?"); status.add_argument("--details", action="store_true")
+    node = sub.add_parser("node", help="What the Atom Server offers, what the Lines take from it, and how busy it is, in words"); node.add_argument("name", nargs="?")
     voice = sub.add_parser("voice", help="Install and inspect local voice models")
     voice_sub = voice.add_subparsers(dest="voice_command", required=True)
     voice_sub.add_parser("install", help="Install local CPU narration and transcription models")
@@ -185,6 +186,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     revise.add_argument("production_id")
     revise.add_argument("--line", help="The Line to make again, when more than one failed")
     revise.add_argument("--reason", default="", help="Why; by default, the reason of the rejection")
+    usage = factory_sub.add_parser("usage", help="How much of the Atom Server a production used and what it asked of Claude, stage by stage"); usage.add_argument("production_id"); usage.add_argument("--productions-dir", type=Path); usage.add_argument("--json", action="store_true")
     rate = factory_sub.add_parser("rate", help="Say what you think of a finished video: five scores from 1 to 5 (hook, clarity, pacing, imagery, brand)")
     rate.add_argument("production_id")
     for criterion in ("hook", "clarity", "pacing", "imagery", "brand"):
@@ -484,6 +486,14 @@ def main(argv: Optional[list[str]] = None) -> int:
                     "formats": catalog(FORMAT_DIR),
                     "quality": catalog(QUALITY_DIR),
                 }
+            elif args.factory_command == "usage":
+                from factory_adapters import usage as production_usage
+                folder = (args.productions_dir or factory_runs_root() / "productions") / args.production_id
+                if not (folder / "production.json").is_file():
+                    raise AtomClientError(f"There is no production '{args.production_id}'")
+                report_of = production_usage.usage(folder)
+                print(json.dumps(report_of, indent=2) if args.json else production_usage.render(report_of))
+                return 0
             elif args.factory_command == "report":
                 from factory_adapters import rating as production_rating
                 output = {"productions": production_rating.report(args.productions_dir or factory_runs_root() / "productions", args.production_ids or None)}
@@ -575,6 +585,10 @@ def main(argv: Optional[list[str]] = None) -> int:
             output = run_cpu_media_test(args.output_dir or Path("atom-cpu-test"), progress=print)
         else:
             client = client_for(args.name)
+            if args.command == "node":
+                from atom_cli import node_guide
+                print(node_guide.render(client.require("GET", "/status")))
+                return 0
             if args.command == "status": output = status_details(client) if args.details else client.require("GET", "/status")
             elif args.command == "skill": output = generate_image(client, args.prompt, args.output, args.width, args.height, args.steps)
             elif args.command == "test":
