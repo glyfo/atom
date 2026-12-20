@@ -4,6 +4,7 @@
 """Generate and review optional per-scene still images for a newsletter project."""
 from __future__ import annotations
 
+import concurrent.futures
 import hashlib
 import html
 import inspect
@@ -13,6 +14,7 @@ import re
 import shutil
 import secrets
 import tempfile
+import threading
 import time
 from pathlib import Path
 from typing import Any, Callable
@@ -27,6 +29,7 @@ class SceneAssetError(ValueError):
 
 
 OFF_MESSAGE_ATTEMPTS = 2  # pictures that the judge calls off-message before the next one is kept with the doubt on record
+_EVENTS_LOCK = threading.Lock()  # the events of the pictures are written by the thread that made them
 MAXIMUM_IMAGE_ATTEMPTS = 5  # pictures made for one scene before the Line stops: a scene that is hard for the model gets more tries, not a dead production
 SIMPLER_FROM_ATTEMPT = 3  # from here the prompt asks for less: what the model fails at is usually a crowded frame
 SIMPLER = "\nSimple composition: one single subject, one plain background, one photograph, no secondary objects."
@@ -109,9 +112,11 @@ def _note_call(events: list[dict[str, Any]], purpose: str, scene_id: str, attemp
     """One call of the `claude` CLI that a Skill made, as an event with what it spent. It is written as it happens, so a Skill that is stopped still leaves what it spent."""
     if "cost_usd" not in answer and "token_detail" not in answer:
         return
-    events.append({"name": "claude.call", "attributes": {"purpose": purpose, "scene": scene_id, "attempt": attempt, "model": answer.get("model", "default"), "cost_usd": answer.get("cost_usd", 0.0),
-                                                         "seconds": answer.get("seconds", 0.0), **{f"tokens_{name}": value for name, value in (answer.get("token_detail") or {}).items()},
-                                                         "answered": "unavailable" not in answer}})
+    event = {"name": "claude.call", "attributes": {"purpose": purpose, "scene": scene_id, "attempt": attempt, "model": answer.get("model", "default"), "cost_usd": answer.get("cost_usd", 0.0),
+                                                   "seconds": answer.get("seconds", 0.0), **{f"tokens_{name}": value for name, value in (answer.get("token_detail") or {}).items()},
+                                                   "answered": "unavailable" not in answer}}
+    with _EVENTS_LOCK:
+        events.append(event)
 
 
 def full_prompt_of(prompt: str, style_prompt_rules: list[str] | None) -> str:
@@ -281,10 +286,12 @@ def build_scene_assets(project_dir: Path, *, generate_missing: bool, scene_ids: 
         plan["scene_plan_sha256"] = hashlib.sha256(scene_plan_path.read_bytes()).hexdigest()
     trace_path = project / "trace-events.json"
     trace_events: list[dict[str, Any]] = json.loads(trace_path.read_text(encoding="utf-8")) if trace_path.is_file() else []
-    for scene in eligible:
+    guard = threading.RLock()
+
+    def make_scene(scene: dict[str, Any]) -> None:
         scene_id = str(scene["id"])
         if scene.get("image_path") and not force:
-            continue
+            return
         prompt = str(scene.get("image_prompt", "")).strip()
         if not prompt:
             raise SceneAssetError(f"Scene {scene_id} needs an image_prompt before image generation")
@@ -303,9 +310,10 @@ def build_scene_assets(project_dir: Path, *, generate_missing: bool, scene_ids: 
             raise SceneAssetError(f"Refusing to overwrite {target}; use --force --scene {scene_id} to regenerate")
         full_prompt = full_prompt_of(prompt, style_prompt_rules)
         target.parent.mkdir(parents=True, exist_ok=True)
-        others = {str(item.get("scene_id")): hashed for item in plan["assets"]
-                  if item.get("scene_id") != scene_id and item.get("path") and (project / item["path"]).is_file()
-                  and (hashed := image_checks.fingerprint(project / item["path"])) is not None}
+        with guard:
+            others = {str(item.get("scene_id")): hashed for item in plan["assets"]
+                      if item.get("scene_id") != scene_id and item.get("path") and (project / item["path"]).is_file()
+                      and (hashed := image_checks.fingerprint(project / item["path"])) is not None}
         message_scene = _message_scene(storyboard, scene)
         tries: list[dict[str, Any]] = []
         can_seed = "seed" in inspect.signature(generate).parameters  # type: ignore[arg-type]
@@ -367,18 +375,21 @@ def build_scene_assets(project_dir: Path, *, generate_missing: bool, scene_ids: 
                           "vision_notes": (judgment or {}).get("notes", []), "vision_unavailable": (judgment or {}).get("unavailable")})
             if name is not None and found:
                 image_cache.discard(name)
-            trace_events.append({"name": "image.attempt", "attributes": {"scene": scene_id, "attempt": len(tries), "seed": tries[-1]["seed"], "elapsed_ms": elapsed,
+            event = {"name": "image.attempt", "attributes": {"scene": scene_id, "attempt": len(tries), "seed": tries[-1]["seed"], "elapsed_ms": elapsed,
                                                                          "sha256": tries[-1]["sha256"], "defects": ", ".join(str(item["defect"]) for item in found) or "none",
                                                                          "made_ahead": generated.get("profile") == "made ahead of time", "node_seconds_ahead": generated.get("node_seconds_ahead") or 0.0,
-                                                                         "ocr": measured["ocr"], "vision": measured.get("vision", "not-made"), "vision_cost_usd": tries[-1]["vision_cost_usd"]}})
+                                                                         "ocr": measured["ocr"], "vision": measured.get("vision", "not-made"), "vision_cost_usd": tries[-1]["vision_cost_usd"]}}
+            with _EVENTS_LOCK:
+                trace_events.append(event)
             if found and all(item["defect"] == "off-message" for item in found) and sum(1 for item in tries if any(d["defect"] == "off-message" for d in item["defects"])) >= OFF_MESSAGE_ATTEMPTS:
                 # The judge has asked for another subject twice. A third picture would only be a third opinion, and a good picture of the domain is better than a failed Line: it is kept, with the doubt in the record.
                 measured["advisory"] = [{"defect": "off-message", "notes": item.get("notes", []), "better_subject": item.get("better_subject", "")} for item in found]
                 tries[-1]["defects"] = []
                 tries[-1]["advisory"] = measured["advisory"]
-                trace_events[-1]["attributes"]["defects"] = "off-message (kept: the judge asked twice)"
+                event["attributes"]["defects"] = "off-message (kept: the judge asked twice)"
                 found = []
-            _write_json(trace_path, trace_events)  # at every attempt: a Skill that is stopped by its time limit still leaves what it measured
+            with _EVENTS_LOCK:
+                _write_json(trace_path, trace_events)  # at every attempt: a Skill that is stopped by its time limit still leaves what it measured
             if not found or len(tries) >= MAXIMUM_IMAGE_ATTEMPTS or not can_seed:
                 break
             written = sum(1 for item in tries if any(d["defect"] == "text-in-image" for d in item["defects"]))
@@ -408,16 +419,30 @@ def build_scene_assets(project_dir: Path, *, generate_missing: bool, scene_ids: 
             record["generation_execution"] = {
                 key: execution[key] for key in ("elapsed_ms", "backend", "gpu", "resource_policy") if key in execution
             }
-        plan["assets"] = [item for item in plan["assets"] if item.get("scene_id") != scene_id]
-        plan["assets"].append(record)
-        plan["review_status"] = "needs_review"
-        if scene_id in {"hook", "cta"} and isinstance(storyboard.get("bookend_assets"), dict):
-            storyboard["bookend_assets"][scene_id]["image_path"] = record["path"]
-        else:
-            scene["image_path"] = record["path"]
-        results.append(record)
-        _write_json(story_path, storyboard)
-        _write_json(plan_path, plan)
+        with guard:
+            plan["assets"] = [item for item in plan["assets"] if item.get("scene_id") != scene_id]
+            plan["assets"].append(record)
+            plan["review_status"] = "needs_review"
+            if scene_id in {"hook", "cta"} and isinstance(storyboard.get("bookend_assets"), dict):
+                storyboard["bookend_assets"][scene_id]["image_path"] = record["path"]
+            else:
+                scene["image_path"] = record["path"]
+            results.append(record)
+            _write_json(story_path, storyboard)
+            _write_json(plan_path, plan)
+
+    workers = max(1, min(len(eligible), int(os.environ.get("ATOM_IMAGE_WORKERS", "1") or 1)))
+    if workers == 1:
+        for scene in eligible:
+            make_scene(scene)
+    else:  # the node draws one picture at a time and keeps a queue: while one picture is looked at, the next ones are already waiting for the GPU
+        with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
+            errors = [future.exception() for future in [pool.submit(make_scene, scene) for scene in eligible]]
+        failed = next((error for error in errors if error is not None), None)
+        if failed is not None:
+            raise failed
+        ids = [str(item.get("id")) for item in eligible]
+        results.sort(key=lambda record: ids.index(str(record["scene_id"])) if str(record["scene_id"]) in ids else len(ids))
     all_assets = [item for item in plan["assets"] if item.get("path") and (project / item["path"]).is_file()]
     _write_json(trace_path, trace_events)
     latest = {str(item.get("scene_id")): item for item in all_assets}

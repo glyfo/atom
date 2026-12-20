@@ -9,6 +9,7 @@ import json
 import os
 from pathlib import Path
 
+from atom_media import speech_cache
 from atom_media.errors import MediaError
 from atom_media.voice import VoiceRuntimeError, status as models_status, synthesize, transcribe as run_transcription
 
@@ -24,19 +25,30 @@ def narration_text(document: dict) -> str:  # type: ignore[type-arg]
 
 def speak(text: str, output: Path, *, language: str = "en", rate: int = 180) -> dict[str, object]:
     """Write the speech of `text` to a WAV at `output` and return what the voice model reports."""
+    key = speech_cache.speech_key(text, language, rate)
+    if speech_cache.take_speech(key, output):  # the same words at the same rate were spoken before in this or another production
+        return {"cache": "hit"}
     home = client_home()
     try:
         if not models_status(home)["ready"]:
             raise MediaError("The local voice models are not installed. Run `atom voice install` first.")
-        return synthesize(home, text, output, voice=None, language=language, rate=rate)
+        report = synthesize(home, text, output, voice=None, language=language, rate=rate)
     except VoiceRuntimeError as error:
         raise MediaError(str(error)) from error
+    speech_cache.keep_speech(key, output)
+    return report
 
 
 def transcribe(source: Path, output: Path) -> dict[str, object]:
     """Write timed subtitles (SRT) to `output` and the words with their times to its `.json`, and return the language and the segments."""
+    key = speech_cache.audio_key(source) if not speech_cache.off() else ""
+    heard = speech_cache.take_hearing(key, output) if key else None
+    if heard is not None:  # the recognizer heard this very audio before
+        return heard
     try:
         run_transcription(client_home(), source, output, language=None)
     except VoiceRuntimeError as error:
         raise MediaError(str(error)) from error
+    if key:
+        speech_cache.keep_hearing(key, output)
     return json.loads(output.with_suffix(".json").read_text(encoding="utf-8"))

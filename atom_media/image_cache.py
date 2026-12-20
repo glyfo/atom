@@ -119,8 +119,11 @@ def start(items: Sequence[Mapping[str, Any]], log: Path | None = None) -> subpro
     spec = directory() / f"spec-{wanted[0]['name']}.json"
     spec.write_text(json.dumps(wanted), encoding="utf-8")
     sink = open(log or directory() / "prefetch.log", "ab")
-    return subprocess.Popen([sys.executable, "-m", "atom_media.image_cache", str(spec)], stdin=subprocess.DEVNULL, stdout=sink, stderr=sink, start_new_session=True, close_fds=True,
-                            cwd=str(REPOSITORY), env={**os.environ, "PYTHONPATH": str(REPOSITORY)})
+    try:
+        return subprocess.Popen([sys.executable, "-m", "atom_media.image_cache", str(spec)], stdin=subprocess.DEVNULL, stdout=sink, stderr=sink, start_new_session=True, close_fds=True,
+                                cwd=str(REPOSITORY), env={**os.environ, "PYTHONPATH": str(REPOSITORY)})
+    finally:
+        sink.close()  # the worker has its own copy of the descriptor
 
 
 def work(spec: Path) -> int:

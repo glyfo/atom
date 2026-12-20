@@ -190,6 +190,33 @@ class AssetTests(unittest.TestCase):
         self.assertEqual([], record["defects"])
         self.assertIn("stacked_candidate", record["attempts"][0]["measured"])
 
+    def test_the_pictures_of_several_scenes_are_asked_at_once_and_the_record_keeps_every_one_in_order(self) -> None:
+        """The node keeps a queue: the scenes are asked for together, so that the GPU never waits for a picture to be looked at."""
+        import threading
+        from unittest import mock
+        running, peak, lock = [0], [0], threading.Lock()
+
+        def generator(prompt: str, path: Path, width: int, height: int, steps: int, seed: int | None = None) -> dict:
+            with lock:
+                running[0] += 1
+                peak[0] = max(peak[0], running[0])
+            __import__("time").sleep(0.3)
+            self.noise(path, width, height, seed or 0)
+            with lock:
+                running[0] -= 1
+            return {"profile": "fake-model"}
+
+        with mock.patch.dict(os.environ, {"ATOM_IMAGE_WORKERS": "2"}):
+            result, work = self.produce(self.two_images(), generator)
+        folder = work / result["outputs"]["asset-set"]
+        records = json.loads((folder / "asset-plan.json").read_text())["assets"]
+        self.assertEqual(2, peak[0])  # both pictures were being asked for at the same time
+        self.assertEqual({"scene-1", "scene-2"}, {item["scene_id"] for item in records})
+        self.assertTrue(all((folder / item["path"]).is_file() for item in records))
+        events = json.loads((folder / "trace-events.json").read_text())
+        self.assertEqual(2, len([event for event in events if event["name"] == "image.attempt"]))  # no event of one thread was lost by the other
+        self.assertTrue(result["verdicts"]["images-are-clean"]["passed"], result["verdicts"])
+
     def test_a_picture_made_ahead_of_time_is_taken_by_the_stage_and_not_drawn_again(self) -> None:
         import shutil
         import tempfile
