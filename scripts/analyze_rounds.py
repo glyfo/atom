@@ -75,10 +75,15 @@ def load(production: Path) -> dict[str, Any]:
     images: list[dict[str, Any]] = []
     server: list[dict[str, Any]] = []
     loudness: dict[str, Any] = {}
+    stage_node: dict[str, float] = {}  # seconds that the GPU node worked for a stage (images, render), as the Skill measured them
     for events_file in sorted(production.glob("records/*/events/*/*.json")):
         for event in json.loads(events_file.read_text(encoding="utf-8")):
             attributes = event.get("attributes", {})
             name = event["name"]
+            if name == "image.attempt":
+                stage_node[events_file.parent.name] = stage_node.get(events_file.parent.name, 0.0) + float(attributes.get("elapsed_ms", 0)) / 1000
+            elif name == "render.provider":
+                stage_node[events_file.parent.name] = stage_node.get(events_file.parent.name, 0.0) + float(attributes.get("render_elapsed_ms", 0)) / 1000
             if name == "claude.call":
                 calls.append(attributes)
             elif name == "image.attempt":
@@ -106,7 +111,7 @@ def load(production: Path) -> dict[str, Any]:
         except ValueError:
             pass
     return {"id": production.name, "rows": rows, "cost": cost, "envelopes": envelopes, "calls": calls, "images": images, "server": server, "loudness": loudness, "critique": critique,
-            "report": report, "revisions": reasons, "video_seconds": video_seconds, "status": "delivered" if video_seconds else "not delivered"}
+            "report": report, "revisions": reasons, "video_seconds": video_seconds, "stage_node": stage_node, "status": "delivered" if video_seconds else "not delivered"}
 
 
 # ---------------------------------------------------------------- numbers
@@ -258,11 +263,14 @@ def gantt(production: dict[str, Any], width: int = 1000) -> str:
         body.append(f"<line x1='{x:.1f}' y1='16' x2='{x:.1f}' y2='{height - 14}' stroke='#1d2530'/><text x='{x:.1f}' y='11' fill='#8b98a5' text-anchor='middle'>{tick // 60} min</text>")
     for index, (row, begin, end) in enumerate(placed):
         y = 22 + index * row_height
+        gpu = min(row["seconds"], production.get("stage_node", {}).get(row["stage"], 0.0)) if row["kind"] == "skill" else 0.0
         body.append(f"<text x='{label_width - 8}' y='{y + 12}' text-anchor='end' fill='#9fb3c8'>{esc(row['stage'])}</text><rect x='{label_width + begin * scale:.1f}' y='{y}' width='{max(2.0, (end - begin) * scale):.1f}' height='{row_height - 5}' rx='3' fill='{KIND_COLOURS[row['kind']]}'>"
                     f"<title>{esc(row['stage'])} ({esc(row['line'])}): {row['seconds']:.0f} s, USD {row['cost']:.3f}</title></rect>")
+        if gpu > 0:  # the part of the stage in which the GPU node worked, drawn over the stage
+            body.append(f"<rect x='{label_width + begin * scale:.1f}' y='{y + 3}' width='{max(2.0, gpu * scale):.1f}' height='{row_height - 11}' rx='2' fill='#4cc38a'><title>{gpu:.0f} s of the GPU node in this stage</title></rect>")
         if (end - begin) * scale > 38:
             body.append(f"<text x='{label_width + begin * scale + 4:.1f}' y='{y + 11}' fill='#0f1419' font-weight='600'>{row['seconds']:.0f}s</text>")
-    return svg(width, height, "".join(body)) + legend([("agent (claude -p)", KIND_COLOURS["agent"]), ("skill (python / GPU node)", KIND_COLOURS["skill"])])
+    return svg(width, height, "".join(body)) + legend([("agent (claude -p)", KIND_COLOURS["agent"]), ("skill on the Mac (python)", KIND_COLOURS["skill"]), ("time that the GPU node worked inside a stage", "#4cc38a")])
 
 
 def table(headers: Sequence[str], body: Sequence[Sequence[Any]], cls: str = "") -> str:
@@ -291,12 +299,18 @@ def delta(current: float, base: float) -> str:
 def build(productions: list[dict[str, Any]]) -> str:
     sums = [summary(item) for item in productions]
     names = [item["id"].replace("ai-factory-", "") for item in productions]
-    base = sums[0]
+    expected = max([len([row for row in item["rows"] if row["outcome"] == "accepted"]) for item in productions] + [1])
+    for item, total in zip(productions, sums):
+        total["stages_done"] = len({(row["line"], row["stage"]) for row in item["rows"] if row["outcome"] == "accepted"})
+        total["partial"] = item["status"] != "delivered"
+    base = next((total for total in sums if not total["partial"]), sums[0])
     cards = []
     for index, (name, production, total) in enumerate(zip(names, productions, sums)):
-        cards.append(f"<div class='card kpi'><h3>{esc(name)} <span class='tag {'ok' if production['status'] == 'delivered' else 'ko'}'>{production['status']}</span></h3><div class='big'>{minutes(total['work'])}<small>work</small></div>"
-                     f"<div class='big'>USD {money(total['cost'])}{delta(total['cost'], base['cost']) if index else ''}<small>cost</small></div>"
-                     f"<div class='mini'>tokens in {total['tokens_in']:,} · out {total['tokens_out']:,}<br>claude calls {total['claude_calls']} · pictures {total['pictures']} ({total['remade']} remade)<br>"
+        partial = f"<div class='warn'>INCOMPLETE round: {total['stages_done']} stages done, it never delivered a video. Its time, cost and tokens are those of the part that ran; do not compare them with a delivered round.</div>" if total["partial"] else ""
+        detail = total["detail"]
+        cards.append(f"<div class='card kpi'><h3>{esc(name)} <span class='tag {'ok' if production['status'] == 'delivered' else 'ko'}'>{production['status']}</span></h3>{partial}<div class='big'>{minutes(total['work'])}<small>work</small></div>"
+                     f"<div class='big'>USD {money(total['cost'])}{delta(total['cost'], base['cost']) if (index and not total['partial'] and base is not total) else ''}<small>cost</small></div>"
+                     f"<div class='mini'>tokens: new input {detail['input']:,} · cache created {detail['cache_creation']:,} · cache re-read {detail['cache_read']:,} · output {detail['output']:,}<br>claude calls {total['claude_calls']} · pictures {total['pictures']} ({total['remade']} remade)<br>"
                      f"auto repairs {total['revisions']} · failed attempts {total['failed']}<br>video {total['video']:.1f} s · loudness {total['lufs'] if total['lufs'] is not None else '–'} LUFS</div></div>")
 
     kind_rows = []
@@ -402,6 +416,43 @@ def build(productions: list[dict[str, Any]]) -> str:
         ["Integrated loudness (LUFS)", *[t["lufs"] if t["lufs"] is not None else "–" for t in sums]],
     ], "kpi")
 
+    purposes: list[str] = []
+    for production in productions:
+        for call in production["calls"]:
+            if str(call.get("purpose")) not in purposes:
+                purposes.append(str(call.get("purpose")))
+    call_rows = []
+    for purpose in ["agent: source.extract", "agent: treatment.design (director)", *purposes]:
+        row: list[Any] = [purpose]
+        for production in productions:
+            if purpose.startswith("agent: source"):
+                items = [e for e in production["envelopes"] if "source.extract" in e["call"]]
+                row.append(f"{len(items)} calls · USD {sum(e['cost'] for e in items):.3f} · {sum(e['turns'] for e in items)} turns" if items else "0")
+            elif purpose.startswith("agent: treatment"):
+                items = [e for e in production["envelopes"] if "treatment.design" in e["call"]]
+                row.append(f"{len(items)} calls · USD {sum(e['cost'] for e in items):.3f} · {sum(e['turns'] for e in items)} turns" if items else "0")
+            else:
+                items = [c for c in production["calls"] if str(c.get("purpose")) == purpose]
+                row.append(f"{len(items)} calls · USD {sum(float(c.get('cost_usd') or 0) for c in items):.3f}" if items else "0")
+        call_rows.append(row)
+    calls_table = table(["Why claude is called", *names], call_rows) + "<p class='muted'>An image judge call happens once per picture attempt: more attempts, more calls. The director and the extraction are the only agents of a production.</p>"
+    gpu_stage_rows = []
+    for stage in sorted({row["stage"] for production in productions for row in work_rows(production)}):
+        cells: list[Any] = [stage]
+        any_node = False
+        for production in productions:
+            rows = [row for row in work_rows(production) if row["stage"] == stage]
+            seconds = sum(row["seconds"] for row in rows)
+            node = production.get("stage_node", {}).get(stage, 0.0)
+            any_node = any_node or node > 0
+            cells.append(f"{seconds:.0f} s" + (f" · <b class='good'>{node:.0f} s on the GPU node</b>" if node else "") if rows else "–")
+        gpu_stage_rows.append((any_node, cells))
+    gpu_table = table(["Stage", *names], [cells for node, cells in sorted(gpu_stage_rows, key=lambda item: not item[0])])
+    wall_rows = []
+    for name, production, total in zip(names, productions, sums):
+        gpu = {"images": sum(float(i.get("elapsed_ms", 0)) / 1000 for i in production["images"]), "final render": sum(float(s.get("render_elapsed_ms", 0)) / 1000 for s in production["server"])}
+        wall_rows.append((name, [("pictures", gpu["images"], "#4cc38a"), ("final render", gpu["final render"], "#56b6c2"), ("rest of the work (Mac and Claude)", max(0.0, total["work"] - total["node"]), "#6b7785")]))
+    gpu_chart = stacked_h(wall_rows, unit=" s") + legend([("pictures (node)", "#4cc38a"), ("final render (node)", "#56b6c2"), ("rest of the work (Mac and Claude)", "#6b7785")])
     repairs = "".join(f"<li><b>{esc(n)}</b> · {esc(r['line'])}: {esc(r['reason'])}</li>" for n, p in zip(names, productions) for r in p["revisions"]) or "<li class='muted'>none</li>"
 
     sections = []
@@ -423,7 +474,7 @@ def build(productions: list[dict[str, Any]]) -> str:
                     "%IMAGES%": "".join(image_blocks) + legend(list(DEFECT_COLOURS.items())) + "<h4>Attempts by defect</h4>" + defect_chart,
                     "%CRITIC%": "".join(critic_blocks) or "<p class='muted'>no critic ran in these rounds</p>",
                     "%SERVER%": table(["Round", "Provider", "Render on node", "Transfer", "Total", "Project up", "Video down", "Link speed"], server_rows) if server_rows else "<p class='muted'>no render</p>",
-                    "%STATS%": stats, "%REPAIRS%": repairs, "%SECTIONS%": "".join(sections)}
+                    "%STATS%": stats, "%CALLS%": calls_table, "%GPUTABLE%": gpu_table, "%GPUCHART%": gpu_chart, "%REPAIRS%": repairs, "%SECTIONS%": "".join(sections)}
     page = PAGE
     for key, value in replacements.items():
         page = page.replace(key, value)
@@ -444,7 +495,7 @@ table{border-collapse:collapse;width:100%;margin:8px 0 16px;font-size:12.5px}th{
 .legend{display:flex;flex-wrap:wrap;gap:14px;margin:4px 0 14px;font-size:12px;color:#9fb3c8}.legend i{display:inline-block;width:11px;height:11px;border-radius:2px;margin-right:5px;vertical-align:-1px}
 .donuts{display:flex;flex-wrap:wrap;gap:24px}.donutbox{text-align:center}.donutbox b{display:block;margin-top:4px}
 .flow{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0}.box{background:#151c25;border:1px solid #2a3340;border-radius:8px;padding:10px 12px;min-width:150px;flex:1;font-size:12.5px}.box b{display:block;color:#fff}.arrow{align-self:center;color:#8b98a5}
-.mac{border-color:#7aa2ff}.gpu{border-color:#4cc38a}.claude{border-color:#ff7757}code{background:#1d2530;padding:1px 5px;border-radius:4px}ol li{margin:6px 0}
+.warn{background:#4d3a1f;color:#e5c07b;border-radius:6px;padding:6px 10px;margin:6px 0;font-size:12px}.mac{border-color:#7aa2ff}.gpu{border-color:#4cc38a}.claude{border-color:#ff7757}code{background:#1d2530;padding:1px 5px;border-radius:4px}ol li{margin:6px 0}
 </style></head><body>
 <nav><a href="#kpi">Summary</a><a href="#time">Time</a><a href="#cost">Cost and tokens</a><a href="#images">Images</a><a href="#critic">Critic</a><a href="#server">GPU node</a><a href="#stats">Statistics</a><a href="#repairs">Repairs</a><a href="#detail">Detail</a><a href="#improve">Improve</a></nav>
 <main>
@@ -459,8 +510,8 @@ table{border-collapse:collapse;width:100%;margin:8px 0 16px;font-size:12.5px}th{
 <h2 id="cost">3. Cost and tokens</h3><h3>Where the money goes</h3>%DONUTS%<h3>Tokens of every call of <code>claude</code> (input, cache created, cache read, output)</h3>%TOKENS%<h3>Cost of every call of an image judge (USD)</h3>%JUDGE%
 <h2 id="images">4. Images</h2>%IMAGES%
 <h2 id="critic">5. Video critic</h2>%CRITIC%
-<h2 id="server">6. GPU node: render round trip</h2>%SERVER%
-<h2 id="stats">7. Statistics</h2>%STATS%
+<h2 id="server">6. GPU node: what it does and what it does not</h2><p class="muted">Only two stages send work to the node: the pictures (<code>assets.produce</code>) and the final render (<code>video.render</code>). The scene previews (<code>scenes.build</code>) and the evaluations render on the Mac with the CPU. A time here is what the Skill measured as the node working; a rendering that a stage reports as 160 s has 105 s of it on the node and the rest is upload and download.</p><h3>Seconds that the node worked, against the rest of the work</h3>%GPUCHART%<h3>Stage by stage: what ran on the node</h3>%GPUTABLE%<h3>Render round trip</h3>%SERVER%
+<h2 id="stats">7. Statistics</h2><h3>Why claude is called</h3>%CALLS%<h3>Distributions</h3>%STATS%
 <h2 id="repairs">8. Automatic repairs (a rule failed a Line and it was made again)</h2><ul>%REPAIRS%</ul>
 <h2 id="detail">9. Detail by round</h2>%SECTIONS%
 <h2 id="improve">10. What would improve it most</h2><ol>
