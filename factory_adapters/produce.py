@@ -230,9 +230,9 @@ class Workbench:
             production.revise(self.id, state.line, "Made again by itself because a rule failed it: " + reason, [{"gate": "automatic", "reason": reason, "findings": []}])
             production.advance(self.id)
 
-    def _record_transcript(self, request, prompt: str, stdout: str, stderr: str, returncode: int) -> None:  # type: ignore[no-untyped-def]
+    def _record_transcript(self, request, prompt: str, stdout: str, stderr: str, returncode: int, timing: dict | None = None) -> None:  # type: ignore[no-untyped-def]
         """What each agent was asked and what it answered, kept beside the production (agents/<run>--<stage>--<attempt>.*), to compare one prompt with another."""
-        write_transcript(self.directory / "agents", request, prompt, stdout, stderr, returncode)
+        write_transcript(self.directory / "agents", request, prompt, stdout, stderr, returncode, timing)
 
     def _executors(self, snapshot: Snapshot, artifacts: FileArtifactStore, gate: FileHumanGate, config: agent_routing.AgentsConfig) -> Executors:
         accepted = inspect.signature(self.executors_for).parameters

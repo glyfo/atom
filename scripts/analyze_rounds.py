@@ -1,236 +1,474 @@
 #!/usr/bin/env python3
-"""A self-contained HTML that compares rounds (productions) of Atom stage by stage: time, cost, tokens, who did the work (Claude CLI, a Skill, a person, the GPU node).
+"""A self-contained HTML (inline SVG, no libraries, works offline) that compares rounds (productions) of Atom: time, cost, tokens, images, judges, critic, GPU node.
 
     python3 scripts/analyze_rounds.py OUT.html PRODUCTION_DIR [PRODUCTION_DIR ...]
 
-It reads only what a production leaves on disk (`records/`, `agents/`, the events of the Skills), so rounds can be compared long after they ran.
+It reads only what a production leaves on disk (`records/`, `agents/`, the events of the Skills, the review report), so rounds can be compared long after they ran.
 It never writes in a production."""
 from __future__ import annotations
 
 import html
 import json
+import math
+import statistics
 import subprocess
 import sys
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Sequence
 
+PALETTE = ["#7aa2ff", "#ff7757", "#4cc38a", "#e5c07b", "#c678dd", "#56b6c2", "#e06c75", "#98c379"]
+KIND_COLOURS = {"agent": "#7aa2ff", "skill": "#ff7757", "gate": "#6b7785"}
+TOKEN_COLOURS = {"input": "#7aa2ff", "cache_creation": "#e5c07b", "cache_read": "#56b6c2", "output": "#ff7757"}
+DEFECT_COLOURS = {"none": "#4cc38a", "off-message": "#e5c07b", "text-in-image": "#e06c75", "stacked-frames": "#c678dd", "flat-block": "#ff7757", "weak-subject": "#d19a66", "near-duplicate": "#56b6c2"}
+
+
+# ---------------------------------------------------------------- reading
 
 def _time(value: str) -> datetime:
     return datetime.fromisoformat(value.replace("Z", "+00:00"))
 
 
-def _cost_report(production: Path) -> dict[str, Any]:
-    process = subprocess.run(["atom", "factory", "cost", production.name], capture_output=True, text=True, check=False)
+def _atom(*arguments: str) -> Any:
+    process = subprocess.run(["atom", *arguments], capture_output=True, text=True, check=False)
     try:
         return json.loads(process.stdout)
     except ValueError:
-        return {"stages": [], "tokens": {}, "total": None}
+        return {}
 
 
-def _executor_of(attempt: dict[str, Any]) -> tuple[str, str]:
+def _kind_of(attempt: dict[str, Any]) -> tuple[str, str]:
     first = (attempt.get("executors") or [{}])[0]
-    kind = {"logic": "Skill (Python on the Mac)", "agent": "Claude CLI (agent)", "human": "Person (gate)"}.get(str(first.get("executor")), str(first.get("executor")))
-    return kind, ", ".join(first.get("skills") or [])
+    return {"logic": "skill", "agent": "agent", "human": "gate"}.get(str(first.get("executor")), "skill"), ", ".join(first.get("skills") or [])
 
 
 def load(production: Path) -> dict[str, Any]:
-    """Everything the analysis needs from one production."""
-    cost = _cost_report(production)
-    rows: list[dict[str, Any]] = []
+    cost = _atom("factory", "cost", production.name)
     spend = {(item["run"], item["stage"], item["attempt"]): item for item in cost.get("stages", [])}
+    rows: list[dict[str, Any]] = []
     for attempt_file in sorted(production.glob("records/*/records/attempt/*/*.json")):
         attempt = json.loads(attempt_file.read_text(encoding="utf-8"))
         run, stage = str(attempt["run"]), str(attempt["stage"])
-        kind, skills = _executor_of(attempt)
+        kind, skills = _kind_of(attempt)
         counted = spend.get((run, stage, attempt["number"]), {})
-        seconds = (_time(attempt["ended_at"]) - _time(attempt["started_at"])).total_seconds() if attempt.get("ended_at") and attempt.get("started_at") else 0.0
-        rows.append({
-            "run": run.split("--", 1)[-1], "stage": stage, "attempt": attempt["number"], "kind": kind, "skills": skills, "outcome": attempt["outcome"], "seconds": seconds,
-            "started": attempt.get("started_at", ""), "cost": float((counted.get("cost") or {}).get("amount", 0.0)), "tokens": counted.get("tokens") or {},
-            "model": counted.get("agent_model", ""), "from_events": bool(counted.get("cost_from_events")),
-        })
-    rows.sort(key=lambda row: row["started"])
+        start = _time(attempt["started_at"]) if attempt.get("started_at") else None
+        end = _time(attempt["ended_at"]) if attempt.get("ended_at") else None
+        rows.append({"line": run.split("--", 1)[-1], "stage": stage, "attempt": attempt["number"], "kind": kind, "skills": skills, "outcome": attempt["outcome"],
+                     "start": start, "end": end, "seconds": (end - start).total_seconds() if start and end else 0.0,
+                     "cost": float((counted.get("cost") or {}).get("amount", 0.0)), "tokens": counted.get("tokens") or {}, "from_events": bool(counted.get("cost_from_events"))})
+    rows.sort(key=lambda row: (row["start"] is None, row["start"]))
     envelopes: list[dict[str, Any]] = []
     for response in sorted((production / "agents").glob("*.response.json")):
         try:
-            envelope = json.loads(json.loads(response.read_text(encoding="utf-8"))["stdout"])
+            record = json.loads(response.read_text(encoding="utf-8"))
+            envelope = json.loads(record["stdout"])
         except (ValueError, KeyError):
             continue
+        timing = record.get("timing") or {}
         prompt = response.with_name(response.name.replace(".response.json", ".prompt.txt"))
         usage = envelope.get("usage") or {}
-        envelopes.append({
-            "call": response.name.replace(".response.json", "").split("--", 1)[-1], "turns": envelope.get("num_turns"), "seconds": round((envelope.get("duration_ms") or 0) / 1000, 1),
-            "cost": float(envelope.get("total_cost_usd") or 0.0), "input": int(usage.get("input_tokens") or 0), "cache_creation": int(usage.get("cache_creation_input_tokens") or 0),
-            "cache_read": int(usage.get("cache_read_input_tokens") or 0), "output": int(usage.get("output_tokens") or 0), "thinking": int((usage.get("output_tokens_details") or {}).get("thinking_tokens") or 0),
-            "model": ", ".join((envelope.get("modelUsage") or {}).keys()), "prompt_words": len(prompt.read_text(encoding="utf-8").split()) if prompt.is_file() else 0,
-        })
+        envelopes.append({"call": response.name.replace(".response.json", "").split("--", 1)[-1].replace("--", " / "), "turns": envelope.get("num_turns") or 0, "seconds": round((envelope.get("duration_ms") or 0) / 1000, 1),
+                          "cost": float(envelope.get("total_cost_usd") or 0.0), "input": int(usage.get("input_tokens") or 0), "cache_creation": int(usage.get("cache_creation_input_tokens") or 0),
+                          "cache_read": int(usage.get("cache_read_input_tokens") or 0), "output": int(usage.get("output_tokens") or 0), "thinking": int((usage.get("output_tokens_details") or {}).get("thinking_tokens") or 0),
+                          "wall": timing.get("wall_seconds"), "answered_after": timing.get("answered_after_seconds"), "model": ", ".join((envelope.get("modelUsage") or {}).keys()), "prompt_words": len(prompt.read_text(encoding="utf-8").split()) if prompt.is_file() else 0})
     calls: list[dict[str, Any]] = []
     images: list[dict[str, Any]] = []
     server: list[dict[str, Any]] = []
+    loudness: dict[str, Any] = {}
     for events_file in sorted(production.glob("records/*/events/*/*.json")):
         for event in json.loads(events_file.read_text(encoding="utf-8")):
             attributes = event.get("attributes", {})
-            if event["name"] == "claude.call":
+            name = event["name"]
+            if name == "claude.call":
                 calls.append(attributes)
-            elif event["name"] == "image.attempt":
+            elif name == "image.attempt":
                 images.append(attributes)
-            elif event["name"] == "render.provider":
+            elif name == "render.provider":
                 server.append(attributes)
+            elif name == "audio.loudness":
+                loudness = attributes
     critique: dict[str, Any] = {}
     for found in sorted(production.glob("store/instances/review-report-*/data/**/critique.json")):
         try:
             critique = json.loads(found.read_text(encoding="utf-8"))
         except ValueError:
             pass
-    report = production.joinpath("trace.json").is_file()
-    waited = 0.0
-    process = subprocess.run(["atom", "factory", "report", production.name], capture_output=True, text=True, check=False)
-    try:
-        waited = float(json.loads(process.stdout)["productions"][0].get("human_wait_seconds") or 0.0)
-    except (ValueError, KeyError, IndexError):
-        pass
-    return {"critique": critique, "waited": waited, "id": production.name, "rows": rows, "cost": cost, "envelopes": envelopes, "calls": calls, "images": images, "server": server, "trace": report}
+    report = (_atom("factory", "report", production.name).get("productions") or [{}])[0]
+    reasons = []
+    for path in sorted(production.glob("records/productions/*.revisions/*.json")):
+        item = json.loads(path.read_text(encoding="utf-8"))
+        reasons.append({"line": item.get("line"), "reason": str(item.get("reason", ""))[:260]})
+    video_seconds = None
+    for video in production.glob("store/instances/approved-video-*/data/captioned-video.mp4"):
+        probe = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(video)], capture_output=True, text=True, check=False)
+        try:
+            video_seconds = float(probe.stdout.strip())
+        except ValueError:
+            pass
+    return {"id": production.name, "rows": rows, "cost": cost, "envelopes": envelopes, "calls": calls, "images": images, "server": server, "loudness": loudness, "critique": critique,
+            "report": report, "revisions": reasons, "video_seconds": video_seconds, "status": "delivered" if video_seconds else "not delivered"}
 
 
-def _money(value: float) -> str:
-    return f"{value:.3f}"
+# ---------------------------------------------------------------- numbers
+
+def work_rows(production: dict[str, Any]) -> list[dict[str, Any]]:
+    return [row for row in production["rows"] if row["kind"] != "gate"]
 
 
-def _minutes(seconds: float) -> str:
-    return f"{seconds / 60:.1f} min" if seconds >= 90 else f"{seconds:.0f} s"
+def describe(values: Sequence[float]) -> dict[str, float]:
+    values = sorted(values)
+    if not values:
+        return {"n": 0, "sum": 0.0, "mean": 0.0, "p50": 0.0, "p90": 0.0, "max": 0.0}
+    p90 = values[min(len(values) - 1, int(round(0.9 * (len(values) - 1))))]
+    return {"n": len(values), "sum": sum(values), "mean": statistics.fmean(values), "p50": statistics.median(values), "p90": p90, "max": values[-1]}
 
 
-def _table(headers: list[str], body: list[list[Any]], cls: str = "") -> str:
-    head = "".join(f"<th>{html.escape(str(item))}</th>" for item in headers)
-    lines = "".join("<tr>" + "".join(f"<td>{item if ('<span' in str(item) or str(item).startswith('<')) else html.escape(str(item))}</td>" for item in row) + "</tr>" for row in body)
-    return f"<table class='{cls}'><thead><tr>{head}</tr></thead><tbody>{lines}</tbody></table>"
-
-
-def _bar(value: float, maximum: float, colour: str = "#ff7757") -> str:
-    width = 0 if maximum <= 0 else max(1, round(100 * value / maximum))
-    return f"<span class='bar'><i style='width:{width}%;background:{colour}'></i></span>"
-
-
-COLOURS = {"Claude CLI (agent)": "#7aa2ff", "Skill (Python on the Mac)": "#ff7757", "Person (gate)": "#999"}
+def node_seconds(production: dict[str, Any]) -> float:
+    return sum(float(item.get("elapsed_ms", 0)) / 1000 for item in production["images"]) + sum(float(item.get("render_elapsed_ms", 0)) / 1000 for item in production["server"])
 
 
 def summary(production: dict[str, Any]) -> dict[str, Any]:
-    rows = [row for row in production["rows"] if row["kind"] != "Person (gate)"]
+    rows = work_rows(production)
     total_cost = float(((production["cost"].get("total") or {}).get("amount")) or 0.0)
-    agent = sum(row["cost"] for row in rows if row["kind"] == "Claude CLI (agent)")
-    judge = sum(float(call.get("cost_usd") or 0.0) for call in production["calls"])
     tokens = production["cost"].get("tokens") or {}
-    waited = float(production.get("waited") or 0.0)
-    return {"work": sum(row["seconds"] for row in rows), "waited": waited, "cost": total_cost, "agent_cost": agent, "judge_cost": judge, "tokens_in": tokens.get("input", 0), "tokens_out": tokens.get("output", 0),
-            "failed": sum(1 for row in production["rows"] if row["outcome"] != "accepted"), "pictures": len(production["images"]), "remade": sum(1 for item in production["images"] if item.get("defects") not in ("none", None)),
-            "claude_calls": len(production["envelopes"]) + len(production["calls"])}
+    agent_cost = sum(item["cost"] for item in production["envelopes"])
+    judge_cost = sum(float(call.get("cost_usd") or 0.0) for call in production["calls"] if str(call.get("purpose", "")).startswith("image"))
+    critic_cost = sum(float(call.get("cost_usd") or 0.0) for call in production["calls"] if call.get("purpose") == "video.critique")
+    images = production["images"]
+    detail = {name: sum(item[name] for item in production["envelopes"]) + sum(int(call.get(f"tokens_{name}") or 0) for call in production["calls"]) for name in ("input", "cache_creation", "cache_read", "output")}
+    work = sum(row["seconds"] for row in rows)
+    video = production.get("video_seconds") or 0.0
+    return {"work": work, "waited": float(production["report"].get("human_wait_seconds") or 0.0), "cost": total_cost, "agent_cost": agent_cost, "judge_cost": judge_cost, "critic_cost": critic_cost,
+            "other_cost": max(0.0, total_cost - agent_cost - judge_cost - critic_cost), "tokens_in": tokens.get("input", 0), "tokens_out": tokens.get("output", 0), "detail": detail,
+            "failed": sum(1 for row in production["rows"] if row["outcome"] != "accepted"), "pictures": len(images), "remade": sum(1 for item in images if item.get("defects") not in ("none", None)),
+            "image_seconds": sum(float(item.get("elapsed_ms", 0)) / 1000 for item in images), "claude_calls": len(production["envelopes"]) + len(production["calls"]), "video": video,
+            "cost_per_second": total_cost / video if video else None, "work_per_second": work / video if video else None, "revisions": len(production["revisions"]),
+            "cache_read_share": detail["cache_read"] / max(1, detail["input"] + detail["cache_creation"] + detail["cache_read"]), "lufs": production["loudness"].get("lufs_after"), "node": node_seconds(production)}
 
+
+# ---------------------------------------------------------------- svg
+
+def esc(value: Any) -> str:
+    return html.escape(str(value))
+
+
+def svg(width: int, height: int, body: str) -> str:
+    return f"<svg viewBox='0 0 {width} {height}' width='100%' style='max-width:{width}px' xmlns='http://www.w3.org/2000/svg' font-family='-apple-system,Segoe UI,sans-serif' font-size='11'>{body}</svg>"
+
+
+def legend(items: Sequence[tuple[str, str]]) -> str:
+    return "<div class='legend'>" + "".join(f"<span><i style='background:{colour}'></i>{esc(label)}</span>" for label, colour in items) + "</div>"
+
+
+def hbars(rows: Sequence[tuple[str, float, str]], unit: str = "", width: int = 760, label_width: int = 210, fmt: str = "{:.1f}") -> str:
+    if not rows:
+        return "<p class='muted'>no data</p>"
+    top = max(value for _, value, _ in rows) or 1.0
+    bar_height, gap = 18, 7
+    height = len(rows) * (bar_height + gap) + 10
+    body = []
+    for index, (label, value, colour) in enumerate(rows):
+        y = 5 + index * (bar_height + gap)
+        length = (width - label_width - 90) * value / top
+        body.append(f"<text x='{label_width - 8}' y='{y + 13}' text-anchor='end' fill='#9fb3c8'>{esc(label[:38])}</text><rect x='{label_width}' y='{y}' width='{max(1.5, length):.1f}' height='{bar_height}' rx='3' fill='{colour}'/>"
+                    f"<text x='{label_width + length + 6:.1f}' y='{y + 13}' fill='#e6e6e6'>{fmt.format(value)}{unit}</text>")
+    return svg(width, height, "".join(body))
+
+
+def grouped_bars(categories: Sequence[str], series: Sequence[tuple[str, Sequence[float]]], unit: str = "", width: int = 760, height: int = 260, fmt: str = "{:.1f}") -> str:
+    top = max([value for _, values in series for value in values] + [0.0001])
+    left, bottom = 46, 60
+    plot_w, plot_h = width - left - 10, height - bottom - 16
+    group_w = plot_w / max(1, len(categories))
+    bar_w = max(4, min(34, (group_w - 8) / max(1, len(series))))
+    body = [f"<line x1='{left}' y1='{height - bottom}' x2='{width - 6}' y2='{height - bottom}' stroke='#2a3340'/>"]
+    for tick in range(5):
+        y = height - bottom - plot_h * tick / 4
+        body.append(f"<line x1='{left}' y1='{y:.1f}' x2='{width - 6}' y2='{y:.1f}' stroke='#1d2530'/><text x='{left - 6}' y='{y + 4:.1f}' text-anchor='end' fill='#8b98a5'>{fmt.format(top * tick / 4)}</text>")
+    for index, category in enumerate(categories):
+        x0 = left + index * group_w + (group_w - bar_w * len(series)) / 2
+        for position, (label, values) in enumerate(series):
+            value = values[index] if index < len(values) else 0.0
+            h = plot_h * value / top
+            body.append(f"<rect x='{x0 + position * bar_w:.1f}' y='{height - bottom - h:.1f}' width='{bar_w - 2:.1f}' height='{h:.1f}' rx='2' fill='{PALETTE[position % len(PALETTE)]}'><title>{esc(label)}: {fmt.format(value)}{unit}</title></rect>")
+        cx = left + index * group_w + group_w / 2
+        body.append(f"<text x='{cx:.1f}' y='{height - bottom + 14}' text-anchor='end' transform='rotate(-30 {cx:.1f} {height - bottom + 14})' fill='#9fb3c8'>{esc(category[:22])}</text>")
+    return svg(width, height, "".join(body)) + legend([(name, PALETTE[i % len(PALETTE)]) for i, (name, _) in enumerate(series)])
+
+
+def stacked_h(rows: Sequence[tuple[str, Sequence[tuple[str, float, str]]]], width: int = 760, label_width: int = 150, unit: str = "") -> str:
+    if not rows:
+        return "<p class='muted'>no data</p>"
+    top = max([sum(value for _, value, _ in segments) for _, segments in rows] + [0.0001])
+    bar_height, gap = 26, 10
+    height = len(rows) * (bar_height + gap) + 10
+    body = []
+    for index, (label, segments) in enumerate(rows):
+        y = 5 + index * (bar_height + gap)
+        x = float(label_width)
+        body.append(f"<text x='{label_width - 8}' y='{y + 17}' text-anchor='end' fill='#9fb3c8'>{esc(label[:40])}</text>")
+        for name, value, colour in segments:
+            length = (width - label_width - 80) * value / top
+            body.append(f"<rect x='{x:.1f}' y='{y}' width='{max(0.0, length):.1f}' height='{bar_height}' fill='{colour}'><title>{esc(name)}: {value:,.1f}{unit}</title></rect>")
+            if length > 46:
+                body.append(f"<text x='{x + 4:.1f}' y='{y + 17}' fill='#0f1419' font-weight='600'>{value:,.0f}</text>")
+            x += length
+        body.append(f"<text x='{x + 6:.1f}' y='{y + 17}' fill='#e6e6e6'>{sum(v for _, v, _ in segments):,.1f}{unit}</text>")
+    return svg(width, height, "".join(body))
+
+
+def donut(parts: Sequence[tuple[str, float, str]], size: int = 190, centre: str = "") -> str:
+    total = sum(value for _, value, _ in parts) or 1.0
+    radius, inner, cx = size / 2 - 6, size / 2 - 38, size / 2
+    angle, body = -math.pi / 2, []
+    for name, value, colour in parts:
+        sweep = 2 * math.pi * value / total
+        if sweep <= 0:
+            continue
+        sweep = min(sweep, 2 * math.pi - 0.001)
+        x1, y1, x2, y2 = cx + radius * math.cos(angle), cx + radius * math.sin(angle), cx + radius * math.cos(angle + sweep), cx + radius * math.sin(angle + sweep)
+        x3, y3, x4, y4 = cx + inner * math.cos(angle + sweep), cx + inner * math.sin(angle + sweep), cx + inner * math.cos(angle), cx + inner * math.sin(angle)
+        large = 1 if sweep > math.pi else 0
+        body.append(f"<path d='M{x1:.1f},{y1:.1f} A{radius},{radius} 0 {large} 1 {x2:.1f},{y2:.1f} L{x3:.1f},{y3:.1f} A{inner},{inner} 0 {large} 0 {x4:.1f},{y4:.1f}Z' fill='{colour}'><title>{esc(name)}: {value:.3f} ({100 * value / total:.0f}%)</title></path>")
+        angle += sweep
+    body.append(f"<text x='{cx}' y='{cx + 5}' text-anchor='middle' fill='#e6e6e6' font-size='15' font-weight='700'>{esc(centre)}</text>")
+    return svg(size, size, "".join(body))
+
+
+def gantt(production: dict[str, Any], width: int = 1000) -> str:
+    """Work stages on one time axis; idle gaps longer than two minutes (people deciding) are squeezed to a few seconds."""
+    rows = [row for row in production["rows"] if row["start"] and row["end"] and row["kind"] != "gate"]
+    if not rows:
+        return "<p class='muted'>no data</p>"
+    t0, shift, last_end, placed = rows[0]["start"], 0.0, rows[0]["start"], []
+    for row in rows:
+        gap = (row["start"] - last_end).total_seconds()
+        if gap > 120:
+            shift += gap - 4
+        begin = (row["start"] - t0).total_seconds() - shift
+        placed.append((row, begin, begin + row["seconds"]))
+        last_end = max(last_end, row["end"])
+    horizon = max(end for _, _, end in placed) or 1.0
+    label_width, row_height = 230, 20
+    height = len(placed) * row_height + 40
+    scale = (width - label_width - 20) / horizon
+    body = []
+    for tick in range(0, int(horizon) + 1, 300 if horizon > 900 else 120):
+        x = label_width + tick * scale
+        body.append(f"<line x1='{x:.1f}' y1='16' x2='{x:.1f}' y2='{height - 14}' stroke='#1d2530'/><text x='{x:.1f}' y='11' fill='#8b98a5' text-anchor='middle'>{tick // 60} min</text>")
+    for index, (row, begin, end) in enumerate(placed):
+        y = 22 + index * row_height
+        body.append(f"<text x='{label_width - 8}' y='{y + 12}' text-anchor='end' fill='#9fb3c8'>{esc(row['stage'])}</text><rect x='{label_width + begin * scale:.1f}' y='{y}' width='{max(2.0, (end - begin) * scale):.1f}' height='{row_height - 5}' rx='3' fill='{KIND_COLOURS[row['kind']]}'>"
+                    f"<title>{esc(row['stage'])} ({esc(row['line'])}): {row['seconds']:.0f} s, USD {row['cost']:.3f}</title></rect>")
+        if (end - begin) * scale > 38:
+            body.append(f"<text x='{label_width + begin * scale + 4:.1f}' y='{y + 11}' fill='#0f1419' font-weight='600'>{row['seconds']:.0f}s</text>")
+    return svg(width, height, "".join(body)) + legend([("agent (claude -p)", KIND_COLOURS["agent"]), ("skill (python / GPU node)", KIND_COLOURS["skill"])])
+
+
+def table(headers: Sequence[str], body: Sequence[Sequence[Any]], cls: str = "") -> str:
+    head = "".join(f"<th>{esc(item)}</th>" for item in headers)
+    lines = "".join("<tr>" + "".join(f"<td>{item if str(item).startswith('<') else esc(item)}</td>" for item in row) + "</tr>" for row in body)
+    return f"<table class='{cls}'><thead><tr>{head}</tr></thead><tbody>{lines}</tbody></table>"
+
+
+def money(value: float) -> str:
+    return f"{value:.3f}"
+
+
+def minutes(seconds: float) -> str:
+    return f"{seconds / 60:.1f} min" if seconds >= 90 else f"{seconds:.0f} s"
+
+
+def delta(current: float, base: float) -> str:
+    if not base:
+        return ""
+    change = 100 * (current - base) / base
+    return f"<small class='{'good' if change <= 0 else 'bad'}'>{change:+.0f}% vs first</small>"
+
+
+# ---------------------------------------------------------------- page
 
 def build(productions: list[dict[str, Any]]) -> str:
     sums = [summary(item) for item in productions]
-    head = ["", *[item["id"] for item in productions]]
-    kpi = _table(head, [
-        ["Work time (without waiting for people)", *[_minutes(item["work"]) for item in sums]],
-        ["Waiting at gates (a person approves)", *[_minutes(item["waited"]) for item in sums]],
-        ["Cost USD (everything counted)", *[_money(item["cost"]) for item in sums]],
-        ["… of which agents (director, extraction)", *[_money(item["agent_cost"]) for item in sums]],
-        ["… of which Skill calls of Claude (image judge)", *[_money(item["judge_cost"]) for item in sums]],
-        ["Tokens in (cache counted)", *[f"{item['tokens_in']:,}" for item in sums]],
-        ["Tokens out", *[f"{item['tokens_out']:,}" for item in sums]],
-        ["Calls of the `claude` CLI", *[item["claude_calls"] for item in sums]],
-        ["Attempts that did not pass", *[item["failed"] for item in sums]],
-        ["Pictures generated (attempts) / made again", *[f"{item['pictures']} / {item['remade']}" for item in sums]],
+    names = [item["id"].replace("ai-factory-", "") for item in productions]
+    base = sums[0]
+    cards = []
+    for index, (name, production, total) in enumerate(zip(names, productions, sums)):
+        cards.append(f"<div class='card kpi'><h3>{esc(name)} <span class='tag {'ok' if production['status'] == 'delivered' else 'ko'}'>{production['status']}</span></h3><div class='big'>{minutes(total['work'])}<small>work</small></div>"
+                     f"<div class='big'>USD {money(total['cost'])}{delta(total['cost'], base['cost']) if index else ''}<small>cost</small></div>"
+                     f"<div class='mini'>tokens in {total['tokens_in']:,} · out {total['tokens_out']:,}<br>claude calls {total['claude_calls']} · pictures {total['pictures']} ({total['remade']} remade)<br>"
+                     f"auto repairs {total['revisions']} · failed attempts {total['failed']}<br>video {total['video']:.1f} s · loudness {total['lufs'] if total['lufs'] is not None else '–'} LUFS</div></div>")
+
+    kind_rows = []
+    for name, production, total in zip(names, productions, sums):
+        agent = sum(row["seconds"] for row in work_rows(production) if row["kind"] == "agent")
+        skill = sum(row["seconds"] for row in work_rows(production) if row["kind"] == "skill")
+        kind_rows.append((name, [("claude agents", agent, KIND_COLOURS["agent"]), ("GPU node (images + render)", total["node"], "#4cc38a"), ("local skills on the Mac", max(0.0, skill - total["node"]), KIND_COLOURS["skill"])]))
+    time_chart = stacked_h(kind_rows, unit=" s") + legend([("claude agents", KIND_COLOURS["agent"]), ("GPU node (images + render)", "#4cc38a"), ("local skills on the Mac", KIND_COLOURS["skill"])])
+
+    stage_names: list[str] = []
+    for production in productions:
+        for row in work_rows(production):
+            if row["stage"] not in stage_names and row["seconds"] >= 5:
+                stage_names.append(row["stage"])
+    stage_chart = grouped_bars(stage_names, [(name, [sum(row["seconds"] for row in work_rows(production) if row["stage"] == stage) for stage in stage_names]) for name, production in zip(names, productions)], " s", height=300, fmt="{:.0f}")
+
+    donuts = "".join(f"<div class='donutbox'>{donut([('agents (director, extraction)', t['agent_cost'], '#7aa2ff'), ('image judge', t['judge_cost'], '#ff7757'), ('video critic', t['critic_cost'], '#c678dd'), ('other', t['other_cost'], '#6b7785')], centre='$' + money(t['cost']))}<b>{esc(n)}</b></div>" for n, t in zip(names, sums))
+    cost_legend = legend([("agents (director, extraction)", "#7aa2ff"), ("image judge", "#ff7757"), ("video critic", "#c678dd"), ("other", "#6b7785")])
+
+    token_rows = []
+    for name, production in zip(names, productions):
+        for item in production["envelopes"]:
+            token_rows.append((f"{name} · {item['call'].split(' / ')[1] if ' / ' in item['call'] else item['call']}", [(label, float(item[label]), TOKEN_COLOURS[label]) for label in TOKEN_COLOURS]))
+        by_purpose: dict[str, dict[str, float]] = {}
+        for call in production["calls"]:
+            row = by_purpose.setdefault(str(call.get("purpose")), {"n": 0, "input": 0, "cache_creation": 0, "cache_read": 0, "output": 0})
+            row["n"] += 1
+            for label in TOKEN_COLOURS:
+                row[label] += int(call.get(f"tokens_{label}") or 0)
+        for purpose, row in by_purpose.items():
+            token_rows.append((f"{name} · {purpose} x{int(row['n'])}", [(label, float(row[label]), TOKEN_COLOURS[label]) for label in TOKEN_COLOURS]))
+    token_chart = stacked_h(token_rows, label_width=250, width=900) + legend(list(TOKEN_COLOURS.items()))
+
+    image_blocks = []
+    for name, production in zip(names, productions):
+        per_scene: dict[str, list[dict[str, Any]]] = {}
+        for item in production["images"]:
+            per_scene.setdefault(str(item.get("scene")), []).append(item)
+        rows = []
+        for scene, attempts in per_scene.items():
+            segments = []
+            for item in attempts:
+                defect = str(item.get("defects", "none")).split(",")[0].split(" ")[0] or "none"
+                segments.append((defect, float(item.get("elapsed_ms", 0)) / 1000, DEFECT_COLOURS.get(defect, "#6b7785")))
+            rows.append((scene, segments))
+        if rows:
+            image_blocks.append(f"<h4>{esc(name)}: seconds on the GPU node; one segment per attempt, coloured by the defect found</h4>" + stacked_h(rows, unit=" s", label_width=110))
+    defect_counts: dict[str, list[float]] = {}
+    for index, production in enumerate(productions):
+        for item in production["images"]:
+            defect = str(item.get("defects", "none")).split(",")[0].split(" ")[0] or "none"
+            defect_counts.setdefault(defect, [0.0] * len(productions))[index] += 1
+    defect_chart = grouped_bars(list(defect_counts), [(n, [defect_counts[d][i] for d in defect_counts]) for i, n in enumerate(names)], height=240, fmt="{:.0f}") if defect_counts else ""
+
+    judge_rows = [(f"{name} {call.get('purpose')} {call.get('scene')}#{call.get('attempt')}", float(call.get("cost_usd") or 0.0), PALETTE[index % len(PALETTE)])
+                  for index, (name, production) in enumerate(zip(names, productions)) for call in production["calls"]]
+    judge_chart = hbars(judge_rows[:40], " USD", fmt="{:.3f}", label_width=270)
+
+    critic_blocks = []
+    score_names = ["hook", "legibility", "imagery", "polish"]
+    scored = [(n, p["critique"]) for n, p in zip(names, productions) if p["critique"]]
+    if scored:
+        critic_blocks.append("<h4>Scores of the video critic (1 to 5)</h4>" + grouped_bars(score_names, [(n, [float((c.get("scores") or {}).get(s, 0)) for s in score_names]) for n, c in scored], width=620, height=230, fmt="{:.0f}"))
+        kinds: dict[str, list[float]] = {}
+        for index, (_, c) in enumerate(scored):
+            for finding in c.get("findings", []):
+                kinds.setdefault(finding["kind"], [0.0] * len(scored))[index] += 1
+        if kinds:
+            critic_blocks.append("<h4>Findings by kind</h4>" + grouped_bars(list(kinds), [(n, [kinds[k][i] for k in kinds]) for i, (n, _) in enumerate(scored)], height=240, fmt="{:.0f}"))
+        for n, c in scored:
+            critic_blocks.append(f"<h4>{esc(n)}: {esc(c.get('summary', ''))}</h4>" + table(["Second", "Kind", "Severity", "What is wrong"], [[f["second"], f["kind"], f["severity"], f["note"]] for f in c.get("findings", [])]))
+
+    server_rows = []
+    for name, production in zip(names, productions):
+        for item in production["server"]:
+            node, total = float(item.get("render_elapsed_ms", 0)) / 1000, float(item.get("elapsed_ms", 0)) / 1000
+            up, down = float(item.get("project_bytes", 0)) / 1e6, float(item.get("video_bytes", 0)) / 1e6
+            server_rows.append([name, item.get("provider"), f"{node:.0f} s", f"{max(0.0, total - node):.0f} s", f"{total:.0f} s", f"{up:.1f} MB", f"{down:.1f} MB", f"{(up + down) / max(0.1, total - node):.1f} MB/s"])
+
+    stat_rows = []
+    for name, production in zip(names, productions):
+        for label, values in (("stage seconds (work)", [row["seconds"] for row in work_rows(production)]), ("image generation s/attempt", [float(i.get("elapsed_ms", 0)) / 1000 for i in production["images"]]),
+                              ("claude call seconds", [float(c.get("seconds") or 0) for c in production["calls"]] + [e["seconds"] for e in production["envelopes"]]),
+                              ("claude call USD", [float(c.get("cost_usd") or 0) for c in production["calls"]] + [e["cost"] for e in production["envelopes"]]),
+                              ("tokens per claude call", [sum(int(c.get(f"tokens_{k}") or 0) for k in TOKEN_COLOURS) for c in production["calls"]] + [e["input"] + e["cache_creation"] + e["cache_read"] + e["output"] for e in production["envelopes"]])):
+            d = describe(values)
+            stat_rows.append([name, label, d["n"], f"{d['sum']:,.1f}", f"{d['mean']:,.2f}", f"{d['p50']:,.2f}", f"{d['p90']:,.2f}", f"{d['max']:,.2f}"])
+    stats = table(["Round", "Metric", "n", "sum", "mean", "p50", "p90", "max"], stat_rows, "stats")
+
+    efficiency = table(["Metric", *names], [
+        ["Work time (min)", *[f"{t['work'] / 60:.1f}" for t in sums]],
+        ["Waiting at gates (min)", *[f"{t['waited'] / 60:.1f}" for t in sums]],
+        ["Cost USD", *[money(t["cost"]) for t in sums]],
+        ["Cost per second of video (USD)", *[f"{t['cost_per_second']:.3f}" if t["cost_per_second"] else "–" for t in sums]],
+        ["Work seconds per second of video", *[f"{t['work_per_second']:.1f}" if t["work_per_second"] else "–" for t in sums]],
+        ["Share of the work on the GPU node", *[f"{100 * t['node'] / max(1, t['work']):.0f} %" for t in sums]],
+        ["Claude context tokens (cache read + created) share", *[f"{100 * (t['detail']['cache_read'] + t['detail']['cache_creation']) / max(1, sum(t['detail'].values())):.0f} %" for t in sums]],
+        ["Tokens in / out", *[f"{t['tokens_in']:,} / {t['tokens_out']:,}" for t in sums]],
+        ["Claude calls (agents + Skills)", *[t["claude_calls"] for t in sums]],
+        ["Pictures generated / remade", *[f"{t['pictures']} / {t['remade']}" for t in sums]],
+        ["Seconds of GPU on pictures", *[f"{t['image_seconds']:.0f}" for t in sums]],
+        ["Automatic repairs of a Line", *[t["revisions"] for t in sums]],
+        ["Integrated loudness (LUFS)", *[t["lufs"] if t["lufs"] is not None else "–" for t in sums]],
     ], "kpi")
+
+    repairs = "".join(f"<li><b>{esc(n)}</b> · {esc(r['line'])}: {esc(r['reason'])}</li>" for n, p in zip(names, productions) for r in p["revisions"]) or "<li class='muted'>none</li>"
+
     sections = []
-    for production, total in zip(productions, sums):
-        rows = production["rows"]
-        longest = max([row["seconds"] for row in rows if row["kind"] != "Person (gate)"] or [1])
-        biggest = max([row["cost"] for row in rows] or [0.0001])
-        body = []
-        for row in rows:
-            colour = COLOURS.get(row["kind"], "#999")
-            body.append([row["run"], row["stage"], f"<span class='chip' style='background:{colour}'>{html.escape(row['kind'])}</span>", row["skills"], row["attempt"], row["outcome"],
-                         f"{row['seconds']:.0f} s " + (_bar(row["seconds"], longest, colour) if row["kind"] != "Person (gate)" else ""), _money(row["cost"]) + (" *" if row["from_events"] else "") + " " + _bar(row["cost"], biggest, "#4cc38a"),
-                         f"{row['tokens'].get('input', 0):,} / {row['tokens'].get('output', 0):,}" if row["tokens"] else "–"])
-        stage_table = _table(["Line", "Stage", "Who works", "Skills", "Try", "Outcome", "Seconds", "USD", "Tokens in / out"], body, "stages")
-        envelopes = _table(["Call of the agent", "Model", "Turns", "Prompt words", "Seconds", "Input", "Cache created", "Cache read", "Output (thinking)", "USD"],
-                           [[item["call"], item["model"], item["turns"], item["prompt_words"], item["seconds"], item["input"], f"{item['cache_creation']:,}", f"{item['cache_read']:,}", f"{item['output']:,} ({item['thinking']:,})", _money(item["cost"])]
-                            for item in production["envelopes"]], "calls")
-        judge = _table(["Purpose", "Scene", "Try", "Model", "Seconds", "Input", "Cache created", "Cache read", "Output", "USD", "Answered"],
-                       [[call.get("purpose"), call.get("scene"), call.get("attempt"), call.get("model"), call.get("seconds"), call.get("tokens_input"), call.get("tokens_cache_creation"), call.get("tokens_cache_read"),
-                         call.get("tokens_output"), _money(float(call.get("cost_usd") or 0)), "yes" if call.get("answered", True) else "no"] for call in production["calls"]], "calls")
-        pictures = _table(["Scene", "Try", "Seconds on the GPU node", "Defects", "Judge"], [[item.get("scene"), item.get("attempt"), round(float(item.get("elapsed_ms", 0)) / 1000), item.get("defects"), item.get("vision")] for item in production["images"]], "calls")
-        render = _table(["Provider", "Why", "Server seconds", "Total seconds", "Project up (MB)", "Video down (MB)", "GPU"],
-                        [[item.get("provider"), item.get("reason"), round(float(item.get("render_elapsed_ms", 0)) / 1000), round(float(item.get("elapsed_ms", 0)) / 1000), round(float(item.get("project_bytes", 0)) / 1e6, 1),
-                          round(float(item.get("video_bytes", 0)) / 1e6, 1), str(item.get("gpu", ""))[:90]] for item in production["server"]], "calls")
-        critique = production.get("critique") or {}
-        critic = ""
-        if critique:
-            critic = ("<h3>Video critic (reads contact sheets of the finished video; advisory)</h3><p class='muted'>" + html.escape(str(critique.get("summary", ""))) + f" Scores (1-5): {html.escape(json.dumps(critique.get('scores', {})))}. Cost USD {_money(float(critique.get('cost_usd') or 0))}.</p>"
-                      + _table(["Second", "Kind", "Severity", "What is wrong"], [[item["second"], item["kind"], item["severity"], item["note"]] for item in critique.get("findings", [])], "calls"))
-        sections.append(f"<section><h2>{html.escape(production['id'])}</h2><p class='muted'>Work {_minutes(total['work'])}, cost USD {_money(total['cost'])}. "
-                        "* = the cost of an attempt that did not report it, recovered from the calls of `claude` it made.</p>"
-                        f"<h3>Stage by stage</h3>{stage_table}<h3>Agents (one `claude -p` each)</h3>{envelopes}"
-                        f"{critic}<h3>Calls of `claude -p` made by Skills (image judge)</h3>{judge or ''}<h3>Image model on the GPU node</h3>{pictures}<h3>Video render on the GPU node</h3>{render}</section>")
-    return PAGE.replace("%KPI%", kpi).replace("%SECTIONS%", "".join(sections)).replace("%GENERATED%", datetime.now().strftime("%Y-%m-%d %H:%M"))
+    for name, production in zip(names, productions):
+        body = [[row["line"], row["stage"], f"<span class='chip' style='background:{KIND_COLOURS[row['kind']]}'>{row['kind']}</span>", row["skills"][:70], row["attempt"], row["outcome"], f"{row['seconds']:.0f}",
+                 money(row["cost"]) + (" *" if row["from_events"] else ""), f"{row['tokens'].get('input', 0):,} / {row['tokens'].get('output', 0):,}" if row["tokens"] else "–"] for row in production["rows"]]
+        envelopes = table(["Agent call", "Turns", "Prompt words", "Model seconds", "Wall seconds (outside the model)", "Input", "Cache created", "Cache read", "Output (thinking)", "USD", "Context tokens per prompt word"],
+                          [[e["call"], e["turns"], e["prompt_words"], e["seconds"], (f"{e['wall']:.0f} ({e['wall'] - e['seconds']:.0f} outside)" if e.get("wall") is not None else "not recorded"), e["input"], f"{e['cache_creation']:,}", f"{e['cache_read']:,}", f"{e['output']:,} ({e['thinking']:,})", money(e["cost"]),
+                            f"{(e['input'] + e['cache_creation'] + e['cache_read']) / max(1, e['prompt_words']):.0f}"] for e in production["envelopes"]])
+        calls = table(["Purpose", "Scene", "Try", "Seconds", "Input", "Cache created", "Cache read", "Output", "USD", "Answered"],
+                      [[c.get("purpose"), c.get("scene"), c.get("attempt"), c.get("seconds"), c.get("tokens_input"), c.get("tokens_cache_creation"), c.get("tokens_cache_read"), c.get("tokens_output"), money(float(c.get("cost_usd") or 0)),
+                        "yes" if c.get("answered", True) else "no"] for c in production["calls"]])
+        sections.append(f"<h3>{esc(name)}: timeline of the work (idle gaps squeezed)</h3>{gantt(production)}<h4>Stage by stage</h4>"
+                        + table(["Line", "Stage", "Who", "Skills", "Try", "Outcome", "Seconds", "USD", "Tokens in / out"], body, "stages") + "<p class='muted'>* cost recovered from the claude calls of an attempt that reported none.</p>"
+                        + f"<h4>Agent calls (claude -p)</h4>{envelopes}<h4>Claude calls made by Skills</h4>{calls}")
+
+    replacements = {"%GENERATED%": datetime.now().strftime("%Y-%m-%d %H:%M"), "%CARDS%": "".join(cards), "%EFFICIENCY%": efficiency, "%TIME%": time_chart, "%STAGES%": stage_chart,
+                    "%DONUTS%": f"<div class='donuts'>{donuts}</div>{cost_legend}", "%TOKENS%": token_chart, "%JUDGE%": judge_chart,
+                    "%IMAGES%": "".join(image_blocks) + legend(list(DEFECT_COLOURS.items())) + "<h4>Attempts by defect</h4>" + defect_chart,
+                    "%CRITIC%": "".join(critic_blocks) or "<p class='muted'>no critic ran in these rounds</p>",
+                    "%SERVER%": table(["Round", "Provider", "Render on node", "Transfer", "Total", "Project up", "Video down", "Link speed"], server_rows) if server_rows else "<p class='muted'>no render</p>",
+                    "%STATS%": stats, "%REPAIRS%": repairs, "%SECTIONS%": "".join(sections)}
+    page = PAGE
+    for key, value in replacements.items():
+        page = page.replace(key, value)
+    return page
 
 
 PAGE = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Atom: rounds compared</title>
 <style>
 body{font:14px/1.5 -apple-system,Segoe UI,sans-serif;margin:0;background:#0f1419;color:#e6e6e6}
-main{max-width:1280px;margin:0 auto;padding:32px 28px 80px}
-h1{font-size:28px;margin:0 0 6px}h2{margin-top:48px;border-top:1px solid #2a3340;padding-top:24px}h3{margin:26px 0 8px;color:#9fb3c8}
-.muted{color:#8b98a5}table{border-collapse:collapse;width:100%;margin:8px 0 16px;font-size:12.5px}
-th{text-align:left;color:#9fb3c8;font-weight:600;border-bottom:1px solid #2a3340;padding:6px 8px;white-space:nowrap}
-td{border-bottom:1px solid #1d2530;padding:5px 8px;vertical-align:top}tr:hover td{background:#151c25}
-.kpi td:first-child{color:#9fb3c8}.chip{padding:1px 8px;border-radius:10px;color:#0f1419;font-size:11.5px;font-weight:600;white-space:nowrap}
-.bar{display:inline-block;width:90px;height:7px;background:#1d2530;border-radius:4px;vertical-align:middle;margin-left:6px}.bar i{display:block;height:100%;border-radius:4px}
-.card{background:#151c25;border:1px solid #2a3340;border-radius:10px;padding:16px 20px;margin:14px 0}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(360px,1fr));gap:14px}
-.flow{display:flex;flex-wrap:wrap;gap:8px;align-items:stretch;margin:14px 0}.box{background:#151c25;border:1px solid #2a3340;border-radius:8px;padding:10px 12px;min-width:150px;flex:1}
-.box b{display:block;color:#fff}.arrow{align-self:center;color:#8b98a5}.mac{border-color:#7aa2ff}.gpu{border-color:#4cc38a}.claude{border-color:#ff7757}
-code{background:#1d2530;padding:1px 5px;border-radius:4px}.good{color:#4cc38a}.bad{color:#ff7757}
-</style></head><body><main>
-<h1>Atom: rounds compared, stage by stage</h1><p class="muted">Generated %GENERATED% from what each production leaves on disk (records, agent envelopes, Skill events).</p>
+main{max-width:1180px;margin:0 auto;padding:28px 26px 80px}nav{position:sticky;top:0;background:#0f1419ee;padding:10px 26px;border-bottom:1px solid #2a3340;z-index:5;font-size:13px}nav a{color:#9fb3c8;margin-right:16px;text-decoration:none}
+h1{font-size:28px;margin:8px 0 4px}h2{margin-top:52px;border-top:1px solid #2a3340;padding-top:22px;font-size:21px}h3{margin:26px 0 8px;color:#9fb3c8;font-size:15px}h4{margin:20px 0 6px;color:#cbd5df;font-size:13px}
+.muted{color:#8b98a5}.good{color:#4cc38a}.bad{color:#ff7757}small{font-size:11px;color:#8b98a5;margin-left:6px}small.good{color:#4cc38a}small.bad{color:#ff7757}
+table{border-collapse:collapse;width:100%;margin:8px 0 16px;font-size:12.5px}th{text-align:left;color:#9fb3c8;font-weight:600;border-bottom:1px solid #2a3340;padding:6px 8px}td{border-bottom:1px solid #1d2530;padding:5px 8px;vertical-align:top}tr:hover td{background:#151c25}
+.kpi td:first-child{color:#9fb3c8}.chip{padding:1px 8px;border-radius:10px;color:#0f1419;font-size:11.5px;font-weight:600}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:14px;margin-bottom:14px}.card{background:#151c25;border:1px solid #2a3340;border-radius:10px;padding:14px 18px}
+.kpi h3{margin:0 0 6px;color:#fff;font-size:17px}.big{font-size:24px;font-weight:700;margin:4px 0}.big small{font-size:12px;font-weight:400}.mini{font-size:12px;color:#9fb3c8;margin-top:8px}
+.tag{font-size:11px;padding:1px 8px;border-radius:10px;margin-left:8px}.tag.ok{background:#1f4d38;color:#4cc38a}.tag.ko{background:#4d2a1f;color:#ff7757}
+.legend{display:flex;flex-wrap:wrap;gap:14px;margin:4px 0 14px;font-size:12px;color:#9fb3c8}.legend i{display:inline-block;width:11px;height:11px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+.donuts{display:flex;flex-wrap:wrap;gap:24px}.donutbox{text-align:center}.donutbox b{display:block;margin-top:4px}
+.flow{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0}.box{background:#151c25;border:1px solid #2a3340;border-radius:8px;padding:10px 12px;min-width:150px;flex:1;font-size:12.5px}.box b{display:block;color:#fff}.arrow{align-self:center;color:#8b98a5}
+.mac{border-color:#7aa2ff}.gpu{border-color:#4cc38a}.claude{border-color:#ff7757}code{background:#1d2530;padding:1px 5px;border-radius:4px}ol li{margin:6px 0}
+</style></head><body>
+<nav><a href="#kpi">Summary</a><a href="#time">Time</a><a href="#cost">Cost and tokens</a><a href="#images">Images</a><a href="#critic">Critic</a><a href="#server">GPU node</a><a href="#stats">Statistics</a><a href="#repairs">Repairs</a><a href="#detail">Detail</a><a href="#improve">Improve</a></nav>
+<main>
+<h1>Atom: rounds compared</h1><p class="muted">Generated %GENERATED% from what each production leaves on disk (records, agent envelopes, Skill events, review report). Hover a bar for its numbers.</p>
+<h2 id="kpi">1. Summary</h2><div class="cards">%CARDS%</div>%EFFICIENCY%
+<div class="flow"><div class="box mac"><b>atom CLI + Coordinator (Mac)</b>14 Lines, each a list of Stages; a Stage is done by an agent, a Skill or a person.</div><div class="arrow">→</div>
+<div class="box claude"><b>agent = <code>claude -p</code></b>director and extraction; Skills also call it as image judge and video critic.</div><div class="arrow">→</div>
+<div class="box mac"><b>Skills (Python, Mac)</b>storyboard, voice (TTS + Whisper), captions, loudness, music.</div><div class="arrow">→</div>
+<div class="box gpu"><b>Atom Server (Windows, RTX 5060)</b>port 9077: image model (stable-diffusion.cpp) and HyperFrames render (WebGL + NVENC).</div></div>
 
-<h2>1. How a production runs</h2>
-<div class="flow">
-<div class="box mac"><b>atom CLI (Mac)</b>`atom factory produce / decide`. Starts a Production of one Factory and writes records and a trace.</div><div class="arrow">→</div>
-<div class="box mac"><b>Coordinator (Core, generic)</b>Runs 14 Lines in order of their artifacts. Each Line is a list of Stages. A failed Run is final: a new Run is made by the adapter.</div><div class="arrow">→</div>
-<div class="box mac"><b>Stage</b>One of three executors: an <b>agent</b>, a <b>Skill</b> (Python) or a <b>person</b> at a gate. Its criteria decide if the attempt is accepted.</div>
-</div>
-<div class="flow">
-<div class="box claude"><b>Agent = <code>claude -p</code></b>One process per Stage: director (treatment.design), extraction. It reads inputs and writes its answer with tools (Read, Write) over several turns. Tokens and cost come from the JSON envelope.</div>
-<div class="box mac"><b>Skill = Python on the Mac</b>Storyboard checks, scene planning with the real voice (TTS + Whisper, local), captions, loudness, music, captions burn. Some Skills also call <code>claude -p</code> (the image judge).</div>
-<div class="box gpu"><b>Atom Server (Windows, RTX 5060)</b>HTTP API on port 9077. Image model (stable-diffusion.cpp, 1280×1920, 16 steps, ~93 s a picture), HyperFrames render with WebGL and NVENC (<code>remote.gpu</code>), the project goes up (≈18 MB) and the video comes down (≈53 MB). Its local text models are not used by the Lines.</div>
-</div>
-<h3>Rounds</h3>%KPI%
-
-<h2>2. Where the time and the tokens go</h2>
-<div class="grid">
-<div class="card"><b>The cost of context, measured</b> (same prompt, <code>claude -p</code>, today). A call of one word costs 24 k tokens by default: Claude Code sends its own system prompt, 20+ tool definitions, skills and settings every time.
-<table><thead><tr><th>Configuration</th><th>Tokens (create + read)</th><th>USD</th></tr></thead><tbody>
-<tr><td>default</td><td>24,181</td><td>0.0480</td></tr>
-<tr><td><code>--strict-mcp-config --disable-slash-commands --setting-sources ""</code></td><td>22,796</td><td>0.0385</td></tr>
-<tr><td>… plus <code>--tools ""</code></td><td>3,138</td><td>0.0201</td></tr>
-<tr><td>… plus <code>--system-prompt "…"</code></td><td class="good">575</td><td class="good">0.0047</td></tr></tbody></table></div>
-<div class="card"><b>The same for the image judge</b> (reads one 1280×1920 picture with <code>Read</code>).
-<table><thead><tr><th>Configuration</th><th>Tokens</th><th>USD</th></tr></thead><tbody>
-<tr><td>as in the Lines now</td><td>54,960</td><td>0.0700</td></tr>
-<tr><td><code>--tools "Read" --system-prompt … --setting-sources ""</code></td><td class="good">6,918</td><td class="good">0.0460</td></tr></tbody></table>
-<p class="muted">What is left is mostly the picture (the first call of the lean run created about 5 k tokens of cache with it): it can be sent smaller.</p></div>
-</div>
-
-<h2>3. What would improve it most</h2>
-<div class="card"><ol>
-<li><b>Lean <code>claude -p</code> for every call</b> (system prompt of the Stage instead of Claude Code's, no unused tools, no settings, no slash commands). The agents spend 130–205 k tokens per call, most of it Claude Code's own context re-read at every turn (about 23-25 k tokens a turn). Measured: ×10 fewer tokens on a trivial call, −34 % USD and −87 % tokens on the judge. It lives in the adapter (a subclass of the CLI wrapper), not in Core.</li>
-<li><b>Fewer turns per agent.</b> The director takes 9 turns and the extraction 5, each turn re-reading the whole context from cache. Giving the inputs in the prompt and asking for the structured answer directly (no Read/Write turns) makes it one turn.</li>
-<li><b>Judge with smaller pictures and one call per scene</b> (the technical judge and the message judge are one call already; the pair judge is a second one). A 640×960 copy keeps all that the judge looks at.</li>
-<li><b>Images are 45 % of the work time</b> (≈93 s a picture on the node). The node does one at a time: pictures of different scenes are independent and the image runtime could be asked for several while the judge reads the previous one (pipeline the judge and the next picture).</li>
-<li><b>Server round trip of the render</b>: 18 MB up and 53 MB down for a 35 s video; the render itself is ≈105 s of ≈118 s. The rest is transfer: send only the changed assets, or compress the video on the node before download.</li>
-<li><b>People at gates</b>: six approvals per production. They were 251 s in a round without sleep: not a cost, but each one is a place where a production can wait for hours. A gate policy (auto-approve when every criterion passed) would make a production run unattended.</li></ol></div>
-
-%SECTIONS%
+<h2 id="time">2. Where the time goes</h2><h3>Work time by who does it (seconds)</h3>%TIME%<h3>Seconds by stage (stages of 5 s or more)</h3>%STAGES%
+<h2 id="cost">3. Cost and tokens</h3><h3>Where the money goes</h3>%DONUTS%<h3>Tokens of every call of <code>claude</code> (input, cache created, cache read, output)</h3>%TOKENS%<h3>Cost of every call of an image judge (USD)</h3>%JUDGE%
+<h2 id="images">4. Images</h2>%IMAGES%
+<h2 id="critic">5. Video critic</h2>%CRITIC%
+<h2 id="server">6. GPU node: render round trip</h2>%SERVER%
+<h2 id="stats">7. Statistics</h2>%STATS%
+<h2 id="repairs">8. Automatic repairs (a rule failed a Line and it was made again)</h2><ul>%REPAIRS%</ul>
+<h2 id="detail">9. Detail by round</h2>%SECTIONS%
+<h2 id="improve">10. What would improve it most</h2><ol>
+<li><b>Lean <code>claude -p</code></b> (system prompt of the Stage, no unused tools, no settings): measured x10 fewer tokens on a trivial call and -34 % USD on the image judge. The agents re-read 23-25 k tokens of Claude Code context at every turn.</li>
+<li><b>Fewer turns per agent</b>: inputs in the prompt and the answer as structured output, one turn instead of 5 to 9.</li>
+<li><b>Images are the largest block of work time</b> (see the charts): the GPU node draws one picture at a time; a premium picture takes 93 s at 16 steps and 156 s at 28.</li>
+<li><b>Repairs</b>: every automatic repair of a Line costs a full run of it; the checks that run before (voice length, subjects with writing) are cheaper than the repair.</li>
+<li><b>Gates</b>: six approvals per production; an auto-approve policy when every criterion passes would let a production run unattended.</li></ol>
 </main></body></html>"""
 
 

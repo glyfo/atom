@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import shutil
+import time
 from pathlib import Path
 from typing import Any, Callable
 
@@ -53,10 +54,15 @@ class RecordingAgentExecutor(HeadlessAgentExecutor):
     def __init__(self, cli: AgentCli, artifacts: Any, *, on_transcript: Callable[..., None] | None = None, notes_for: Callable[[SkillRequest], str] | None = None, **limits: Any) -> None:
         self._on_transcript, self._notes_for = on_transcript, notes_for
         self._answer: tuple[str, str, int] | None = None
-        super().__init__(_ListeningCli(cli, lambda out, err, code: setattr(self, "_answer", (out, err, code))), artifacts, **limits)
+        self._answered_at: float | None = None
+        super().__init__(_ListeningCli(cli, self._listen), artifacts, **limits)
+
+    def _listen(self, out: str, err: str, code: int) -> None:
+        self._answer, self._answered_at = (out, err, code), time.monotonic()
 
     def execute(self, request: SkillRequest, instructions: str, allowed_skills: Any) -> SkillResult:
-        self._answer = None
+        self._answer, self._answered_at = None, None
+        started = time.monotonic()
         notes = self._notes_for(request) if self._notes_for else ""
         if notes:  # the Line is being made again because a person rejected it: the agent is told why
             instructions = f"{instructions}\n\n{notes}"
@@ -66,11 +72,13 @@ class RecordingAgentExecutor(HeadlessAgentExecutor):
         finally:
             if self._on_transcript:
                 stdout, stderr, code = self._answer or ("", "no answer from the agent CLI", -1)
-                self._on_transcript(request, prompt, stdout, stderr, code)
+                # Where the time of the attempt went: until the CLI answered (its own clock says how much of it was the model) and after (reading the answer, the criteria).
+                timing = {"wall_seconds": round(time.monotonic() - started, 1), "answered_after_seconds": round(self._answered_at - started, 1) if self._answered_at else None}
+                self._on_transcript(request, prompt, stdout, stderr, code, timing)
 
 
-def write_transcript(folder: Path, request: SkillRequest, prompt: str, stdout: str, stderr: str, returncode: int) -> None:
+def write_transcript(folder: Path, request: SkillRequest, prompt: str, stdout: str, stderr: str, returncode: int, timing: dict[str, Any] | None = None) -> None:
     folder.mkdir(parents=True, exist_ok=True)
     name = f"{request.run_id}--{request.stage_id}--{request.attempt}"
     (folder / f"{name}.prompt.txt").write_text(prompt, encoding="utf-8")
-    (folder / f"{name}.response.json").write_text(json.dumps({"returncode": returncode, "stdout": stdout, "stderr": stderr}, indent=1), encoding="utf-8")
+    (folder / f"{name}.response.json").write_text(json.dumps({"returncode": returncode, "stdout": stdout, "stderr": stderr, **({"timing": timing} if timing else {})}, indent=1), encoding="utf-8")
