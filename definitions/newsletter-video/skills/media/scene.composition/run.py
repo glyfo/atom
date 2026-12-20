@@ -46,6 +46,16 @@ def handle(request: Mapping[str, object], workspace: Path) -> dict[str, object]:
     except SceneAssetError as error:
         raise AtomSkillError(str(error)) from error
     compose_project(project, duration=_duration(profile), pattern=str((profile.get("composition_rules") or {}).get("pattern") or "hook-story-cta"), with_plan=True)  # type: ignore[union-attr]
+    # The plan is the one that says how long each scene lasts (the voice gave it its time); composing the project again starts from the estimate.
+    timeline = read_json(project.path("scene.json"))
+    planned = {str(scene["scene_id"]): scene for scene in plan["scenes"] if isinstance(scene, dict) and "scene_id" in scene}  # type: ignore[union-attr]
+    for scene in timeline.get("scenes", []):
+        match = planned.get(str(scene.get("id")))
+        if match is not None:
+            scene["duration_seconds"] = match["duration_seconds"]
+            if "start_seconds" in scene and "start_seconds" in match:
+                scene["start_seconds"] = match["start_seconds"]
+    project.write_json("scene.json", timeline)
     try:
         build_scene_components(project.root)
     except ValueError as error:

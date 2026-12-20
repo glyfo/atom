@@ -35,6 +35,21 @@ class SceneAssemblyTests(unittest.TestCase):
         self.assertEqual([], contract_problems(load_definitions(DEFINITIONS, "newsletter-video", "scene-assembly").artifacts["scene-components"], folder))
         self.assertEqual(5, len(json.loads((folder / "scene-components" / "manifest.json").read_text())["components"]))
 
+    def test_the_scenes_keep_the_time_that_the_plan_gave_them_when_the_voice_timed_it(self) -> None:
+        """The voice moved the hook to 2.7 s in the plan, and the scene component refused it: the project was composed again with the estimate."""
+        plan_path = self.pipeline.files["scene-plan"]
+        plan = json.loads(plan_path.read_text())
+        moved = json.loads(json.dumps(plan))
+        moved["scenes"][0]["duration_seconds"] -= 1.0
+        moved["scenes"][1]["duration_seconds"] += 1.0
+        moved["scenes"][1]["start_seconds"] -= 1.0
+        changed = self.pipeline.root / "scene-plan-moved.json"
+        changed.write_text(json.dumps(moved))
+        files = {name: self.pipeline.files[name] for name in ("approved-asset-set", "video-blueprint", "resolved-media-profile")}
+        files["scene-plan"] = changed
+        result = self.pipeline.run(skill("scene.composition").handle, "components-moved", files)
+        self.assertTrue(all(item["passed"] for item in result["verdicts"].values()), result)
+
     def test_a_still_of_every_scene_is_made_from_a_local_render(self) -> None:
         work = self.pipeline.root / "previews"
         work.mkdir()
