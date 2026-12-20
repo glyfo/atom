@@ -280,6 +280,82 @@ def gantt(production: dict[str, Any], width: int = 1000) -> str:
     return svg(width, height, "".join(body)) + legend([("agent (claude -p)", KIND_COLOURS["agent"]), ("skill on the Mac (python)", KIND_COLOURS["skill"]), ("time that the GPU node worked inside a stage", "#4cc38a")])
 
 
+def line_chart(categories: Sequence[str], series: Sequence[tuple[str, Sequence[float | None]]], width: int = 520, height: int = 230, fmt: str = "{:.1f}") -> str:
+    """Lines with a point for each round: how a number goes from round to round."""
+    values = [value for _, items in series for value in items if value is not None]
+    if not values:
+        return "<p class='muted'>no data</p>"
+    low, high = min(values + [0.0]), max(values)
+    high = high if high > low else low + 1
+    left, bottom, top = 48, 34, 14
+    plot_w, plot_h = width - left - 14, height - bottom - top
+    step = plot_w / max(1, len(categories) - 1)
+    body = []
+    for tick in range(5):
+        y = top + plot_h * (1 - tick / 4)
+        body.append(f"<line x1='{left}' y1='{y:.1f}' x2='{width - 10}' y2='{y:.1f}' stroke='#1d2530'/><text x='{left - 6}' y='{y + 4:.1f}' text-anchor='end' fill='#8b98a5'>{fmt.format(low + (high - low) * tick / 4)}</text>")
+    for index, category in enumerate(categories):
+        body.append(f"<text x='{left + index * step:.1f}' y='{height - 12}' text-anchor='middle' fill='#9fb3c8'>{esc(category)}</text>")
+    for position, (label, items) in enumerate(series):
+        points = [(left + index * step, top + plot_h * (1 - (value - low) / (high - low))) for index, value in enumerate(items) if value is not None]
+        colour = PALETTE[position % len(PALETTE)]
+        if len(points) > 1:
+            body.append(f"<polyline fill='none' stroke='{colour}' stroke-width='2.2' points='{' '.join(f'{x:.1f},{y:.1f}' for x, y in points)}'/>")
+        for index, value in enumerate(items):
+            if value is not None:
+                x, y = left + index * step, top + plot_h * (1 - (value - low) / (high - low))
+                body.append(f"<circle cx='{x:.1f}' cy='{y:.1f}' r='4' fill='{colour}'><title>{esc(label)} {esc(categories[index])}: {fmt.format(value)}</title></circle>")
+    return svg(width, height, "".join(body)) + legend([(name, PALETTE[i % len(PALETTE)]) for i, (name, _) in enumerate(series)])
+
+
+def diverging(rows: Sequence[tuple[str, float]], unit: str = "", width: int = 760, label_width: int = 190) -> str:
+    """Bars to the left (better, green) and to the right (worse, orange) of a centre line: what changed from the first round to the last."""
+    if not rows:
+        return "<p class='muted'>no data</p>"
+    top = max(abs(value) for _, value in rows) or 1.0
+    centre = label_width + (width - label_width - 60) / 2
+    half = (width - label_width - 60) / 2
+    bar_height, gap = 17, 7
+    height = len(rows) * (bar_height + gap) + 12
+    body = [f"<line x1='{centre:.1f}' y1='0' x2='{centre:.1f}' y2='{height}' stroke='#2a3340'/>"]
+    for index, (label, value) in enumerate(rows):
+        y = 6 + index * (bar_height + gap)
+        length = half * abs(value) / top
+        x = centre - length if value < 0 else centre
+        colour = "#4cc38a" if value < 0 else "#ff7757"
+        body.append(f"<text x='{label_width - 8}' y='{y + 13}' text-anchor='end' fill='#9fb3c8'>{esc(label[:30])}</text><rect x='{x:.1f}' y='{y}' width='{max(1.5, length):.1f}' height='{bar_height}' rx='3' fill='{colour}'/>"
+                    f"<text x='{(centre + length + 6) if value >= 0 else (centre - length - 6):.1f}' y='{y + 13}' text-anchor='{'start' if value >= 0 else 'end'}' fill='#e6e6e6'>{value:+.0f}{unit}</text>")
+    return svg(width, height, "".join(body)) + legend([("faster / cheaper / fewer (better)", "#4cc38a"), ("slower / dearer / more (worse)", "#ff7757")])
+
+
+def scatter(points: Sequence[tuple[float, float, str, str]], x_label: str, y_label: str, width: int = 620, height: int = 300) -> str:
+    """(x, y, colour, title) points: each call of Claude by its seconds and its cost."""
+    if not points:
+        return "<p class='muted'>no data</p>"
+    top_x, top_y = max(p[0] for p in points) or 1.0, max(p[1] for p in points) or 1.0
+    left, bottom = 52, 40
+    plot_w, plot_h = width - left - 14, height - bottom - 14
+    body = [f"<line x1='{left}' y1='{height - bottom}' x2='{width - 8}' y2='{height - bottom}' stroke='#2a3340'/><line x1='{left}' y1='10' x2='{left}' y2='{height - bottom}' stroke='#2a3340'/>",
+            f"<text x='{width / 2}' y='{height - 6}' text-anchor='middle' fill='#8b98a5'>{esc(x_label)}</text><text x='12' y='{height / 2}' fill='#8b98a5' transform='rotate(-90 12 {height / 2})' text-anchor='middle'>{esc(y_label)}</text>"]
+    for tick in range(5):
+        x, y = left + plot_w * tick / 4, height - bottom - plot_h * tick / 4
+        body.append(f"<text x='{x:.1f}' y='{height - bottom + 14}' text-anchor='middle' fill='#8b98a5'>{top_x * tick / 4:.0f}</text><text x='{left - 6}' y='{y + 4:.1f}' text-anchor='end' fill='#8b98a5'>{top_y * tick / 4:.2f}</text>")
+    for x, y, colour, title in points:
+        body.append(f"<circle cx='{left + plot_w * x / top_x:.1f}' cy='{height - bottom - plot_h * y / top_y:.1f}' r='5' fill='{colour}' fill-opacity='.8'><title>{esc(title)}</title></circle>")
+    return svg(width, height, "".join(body))
+
+
+def heat(rows: Sequence[tuple[str, Sequence[float]]], columns: Sequence[str], unit: str = " s") -> str:
+    """A table whose cells are shaded by their value, per row: where each round spends its time."""
+    head = "".join(f"<th>{esc(item)}</th>" for item in columns)
+    body = []
+    for label, values in rows:
+        top = max(values) or 1.0
+        cells = "".join(f"<td style='background:rgba(255,119,87,{0.08 + 0.7 * value / top:.2f})'>{value:.0f}{unit}</td>" for value in values)
+        body.append(f"<tr><td>{esc(label)}</td>{cells}</tr>")
+    return f"<table class='heat'><thead><tr><th>Stage</th>{head}</tr></thead><tbody>{''.join(body)}</tbody></table>"
+
+
 def table(headers: Sequence[str], body: Sequence[Sequence[Any]], cls: str = "") -> str:
     head = "".join(f"<th>{esc(item)}</th>" for item in headers)
     lines = "".join("<tr>" + "".join(f"<td>{item if str(item).startswith('<') else esc(item)}</td>" for item in row) + "</tr>" for row in body)
@@ -476,7 +552,81 @@ def build(productions: list[dict[str, Any]]) -> str:
                         + table(["Line", "Stage", "Who", "Skills", "Try", "Outcome", "Seconds", "USD", "Tokens in / out"], body, "stages") + "<p class='muted'>* cost recovered from the claude calls of an attempt that reported none.</p>"
                         + f"<h4>Agent calls (claude -p)</h4>{envelopes}<h4>Claude calls made by Skills</h4>{calls}")
 
-    replacements = {"%GENERATED%": datetime.now().strftime("%Y-%m-%d %H:%M"), "%CARDS%": "".join(cards), "%EFFICIENCY%": efficiency, "%TIME%": time_chart, "%STAGES%": stage_chart,
+    # ---- did it improve? ------------------------------------------------------------------------------------------------------------------
+    delivered = [i for i, total in enumerate(sums) if not total["partial"]] or list(range(len(sums)))
+    stage_seconds = [{} for _ in productions]
+    for index, production in enumerate(productions):
+        for row in work_rows(production):
+            stage_seconds[index][row["stage"]] = stage_seconds[index].get(row["stage"], 0.0) + row["seconds"]
+    image_stage = [seconds.get("assets.produce", 0.0) for seconds in stage_seconds]
+    scores = [(p["critique"].get("scores") or {}) for p in productions]
+    blockers = [sum(1 for f in p["critique"].get("findings", []) if f["severity"] == "blocker") if p["critique"] else None for p in productions]
+    findings = [len(p["critique"].get("findings", [])) if p["critique"] else None for p in productions]
+    metrics: list[tuple[str, list[Any], bool | None, str]] = [  # name, value per round, lower is better, format
+        ("Work time (s)", [t["work"] for t in sums], True, "{:.0f}"),
+        ("Work time without the pictures (s)", [t["work"] - image_stage[i] for i, t in enumerate(sums)], True, "{:.0f}"),
+        ("Stage of the pictures (s)", image_stage, True, "{:.0f}"),
+        ("Narration stage (s)", [seconds.get("narration.produce", 0.0) for seconds in stage_seconds], True, "{:.0f}"),
+        ("Captions burn + subtitles (s)", [seconds.get("captions.burn", 0.0) + seconds.get("subtitles.generate", 0.0) for seconds in stage_seconds], True, "{:.0f}"),
+        ("Cost USD", [t["cost"] for t in sums], True, "{:.3f}"),
+        ("Cost of the agents USD", [t["agent_cost"] for t in sums], True, "{:.3f}"),
+        ("Cost of the image judge USD", [t["judge_cost"] for t in sums], True, "{:.3f}"),
+        ("Pictures drawn (attempts)", [t["pictures"] for t in sums], True, "{:.0f}"),
+        ("Pictures made again", [t["remade"] for t in sums], True, "{:.0f}"),
+        ("Seconds that the node worked (rounds before 0.5.73 count its queue)", [t["node"] for t in sums], None, "{:.0f}"),
+        ("Claude calls", [t["claude_calls"] for t in sums], True, "{:.0f}"),
+        ("Tokens: cache created", [t["detail"]["cache_creation"] for t in sums], True, "{:,.0f}"),
+        ("Tokens: cache re-read", [t["detail"]["cache_read"] for t in sums], True, "{:,.0f}"),
+        ("Automatic repairs of a Line", [t["revisions"] for t in sums], True, "{:.0f}"),
+        ("Critic: hook (1-5)", [s.get("hook") for s in scores], False, "{:.0f}"),
+        ("Critic: legibility (1-5)", [s.get("legibility") for s in scores], False, "{:.0f}"),
+        ("Critic: imagery (1-5)", [s.get("imagery") for s in scores], False, "{:.0f}"),
+        ("Critic: polish (1-5)", [s.get("polish") for s in scores], False, "{:.0f}"),
+        ("Critic: blockers", blockers, True, "{:.0f}"),
+        ("Critic: findings", findings, True, "{:.0f}"),
+    ]
+    first, last = (delivered[0], delivered[-1]) if len(delivered) > 1 else (0, len(sums) - 1)
+    improve_rows = []
+    for label, values, lower_better, fmt in metrics:
+        a, b = values[first], values[last]
+        change = ""
+        if a is not None and b is not None and a != b:
+            percent = 100 * (b - a) / abs(a) if a else 0
+            better = None if lower_better is None else (b < a) == lower_better
+            colour = "muted" if better is None else "good" if better else "bad"
+            change = f"<b class='{colour}'>{'▲' if b > a else '▼'} {percent:+.0f}%</b>" if a else f"<b class='{colour}'>{b - a:+.1f}</b>"
+        improve_rows.append([label, *[("–" if v is None else fmt.format(v)) for v in values], change])
+    improvement_table = table(["Metric", *names, f"{names[first]} → {names[last]}"], improve_rows, "kpi")
+    deltas = [(stage, stage_seconds[last].get(stage, 0.0) - stage_seconds[first].get(stage, 0.0)) for stage in sorted({s for item in stage_seconds for s in item})]
+    deltas = sorted([item for item in deltas if abs(item[1]) >= 3], key=lambda item: item[1])
+    trend_names = [n for n in names]
+    trend_work = line_chart(trend_names, [("work (min)", [t["work"] / 60 for t in sums]), ("without the pictures (min)", [(t["work"] - image_stage[i]) / 60 for i, t in enumerate(sums)])], fmt="{:.0f}")
+    trend_cost = line_chart(trend_names, [("cost (USD)", [t["cost"] for t in sums]), ("agents (USD)", [t["agent_cost"] for t in sums]), ("image judge (USD)", [t["judge_cost"] for t in sums])], fmt="{:.2f}")
+    trend_critic = line_chart(trend_names, [(label, [s.get(key) for s in scores]) for label, key in (("hook", "hook"), ("legibility", "legibility"), ("imagery", "imagery"), ("polish", "polish"))], fmt="{:.0f}") if any(scores) else "<p class='muted'>no critic</p>"
+    trend_pictures = line_chart(trend_names, [("pictures drawn", [float(t["pictures"]) for t in sums]), ("made again", [float(t["remade"]) for t in sums]), ("blockers of the critic", [float(b) if b is not None else None for b in blockers])], fmt="{:.0f}")
+    all_stages = sorted({s for item in stage_seconds for s in item}, key=lambda s: -max(item.get(s, 0.0) for item in stage_seconds))
+    stage_stack = stacked_h([(name, [(stage, stage_seconds[i].get(stage, 0.0), PALETTE[j % len(PALETTE)]) for j, stage in enumerate(all_stages[:8])] + [("other stages", sum(v for k, v in stage_seconds[i].items() if k not in all_stages[:8]), "#6b7785")]) for i, name in enumerate(names)], unit=" s") + legend([(stage, PALETTE[j % len(PALETTE)]) for j, stage in enumerate(all_stages[:8])] + [("other stages", "#6b7785")])
+    heatmap = heat([(stage, [item.get(stage, 0.0) for item in stage_seconds]) for stage in all_stages], names)
+    purpose_colours = {purpose: PALETTE[i % len(PALETTE)] for i, purpose in enumerate(["image.review", "image.repeat-review", "video.critique", "agent"])}
+    dots = [(float(c.get("seconds") or 0), float(c.get("cost_usd") or 0), purpose_colours.get(str(c.get("purpose")), "#999"), f"{names[i]} {c.get('purpose')} {c.get('scene')}#{c.get('attempt')}: {c.get('seconds')} s, USD {float(c.get('cost_usd') or 0):.3f}")
+            for i, p in enumerate(productions) for c in p["calls"]]
+    dots += [(e["seconds"], e["cost"], purpose_colours["agent"], f"{names[i]} agent {e['call']}: {e['seconds']} s, USD {e['cost']:.3f}, {e['turns']} turns") for i, p in enumerate(productions) for e in p["envelopes"]]
+    scatter_chart = scatter(dots, "seconds of the call", "USD of the call") + legend([(k, v) for k, v in purpose_colours.items()])
+    util = grouped_bars(["node busy (share of the work)", "pictures (share of the work)", "Claude agents (share of the work)"], [(n, [100 * t["node"] / max(1, t["work"]), 100 * t["image_seconds"] / max(1, t["work"]), 100 * sum(r["seconds"] for r in work_rows(p) if r["kind"] == "agent") / max(1, t["work"])]) for n, t, p in zip(names, sums, productions)], " %", width=640, height=240, fmt="{:.0f}")
+    token_split = stacked_h([(n, [("new input", float(t["detail"]["input"]), TOKEN_COLOURS["input"]), ("cache created", float(t["detail"]["cache_creation"]), TOKEN_COLOURS["cache_creation"]), ("cache re-read", float(t["detail"]["cache_read"]), TOKEN_COLOURS["cache_read"]), ("output", float(t["detail"]["output"]), TOKEN_COLOURS["output"])]) for n, t in zip(names, sums)], label_width=90, width=900) + legend(list(TOKEN_COLOURS.items()))
+    attempts_scene = {}
+    for index, production in enumerate(productions):
+        for item in production["images"]:
+            attempts_scene.setdefault(str(item.get("scene")), [0.0] * len(productions))[index] += 1
+    scene_attempts = grouped_bars(list(attempts_scene), [(n, [attempts_scene[s][i] for s in attempts_scene]) for i, n in enumerate(names)], width=640, height=230, fmt="{:.0f}") if attempts_scene else ""
+    improve_html = (f"<p class='muted'>Compared from {esc(names[first])} (first delivered round) to {esc(names[last])} (last delivered round). Green is better, orange is worse.</p>{improvement_table}"
+                    f"<div class='grid2'><div><h4>Work time and work without the pictures (min), round by round</h4>{trend_work}</div><div><h4>Cost, round by round (USD)</h4>{trend_cost}</div>"
+                    f"<div><h4>Scores of the video critic, round by round</h4>{trend_critic}</div><div><h4>Pictures drawn, made again and critic blockers</h4>{trend_pictures}</div></div>"
+                    f"<h4>What changed stage by stage, {esc(names[first])} → {esc(names[last])} (seconds)</h4>{diverging(deltas, ' s')}"
+                    f"<h4>Where each round spends its time (seconds, darker is more)</h4>{heatmap}<h4>Work time by stage, stacked</h4>{stage_stack}"
+                    f"<div class='grid2'><div><h4>Share of the work: node, pictures, agents</h4>{util}</div><div><h4>Pictures drawn by scene</h4>{scene_attempts}</div></div>"
+                    f"<h4>Every call of Claude: seconds against cost</h4>{scatter_chart}<h4>Tokens of each round by kind</h4>{token_split}")
+    replacements = {"%IMPROVE%": improve_html, "%GENERATED%": datetime.now().strftime("%Y-%m-%d %H:%M"), "%CARDS%": "".join(cards), "%EFFICIENCY%": efficiency, "%TIME%": time_chart, "%STAGES%": stage_chart,
                     "%DONUTS%": f"<div class='donuts'>{donuts}</div>{cost_legend}", "%TOKENS%": token_chart, "%JUDGE%": judge_chart,
                     "%IMAGES%": "".join(image_blocks) + legend(list(DEFECT_COLOURS.items())) + "<h4>Attempts by defect</h4>" + defect_chart,
                     "%CRITIC%": "".join(critic_blocks) or "<p class='muted'>no critic ran in these rounds</p>",
@@ -502,9 +652,9 @@ table{border-collapse:collapse;width:100%;margin:8px 0 16px;font-size:12.5px}th{
 .legend{display:flex;flex-wrap:wrap;gap:14px;margin:4px 0 14px;font-size:12px;color:#9fb3c8}.legend i{display:inline-block;width:11px;height:11px;border-radius:2px;margin-right:5px;vertical-align:-1px}
 .donuts{display:flex;flex-wrap:wrap;gap:24px}.donutbox{text-align:center}.donutbox b{display:block;margin-top:4px}
 .flow{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0}.box{background:#151c25;border:1px solid #2a3340;border-radius:8px;padding:10px 12px;min-width:150px;flex:1;font-size:12.5px}.box b{display:block;color:#fff}.arrow{align-self:center;color:#8b98a5}
-.warn{background:#4d3a1f;color:#e5c07b;border-radius:6px;padding:6px 10px;margin:6px 0;font-size:12px}.mac{border-color:#7aa2ff}.gpu{border-color:#4cc38a}.claude{border-color:#ff7757}code{background:#1d2530;padding:1px 5px;border-radius:4px}ol li{margin:6px 0}
+.warn{background:#4d3a1f;color:#e5c07b;border-radius:6px;padding:6px 10px;margin:6px 0;font-size:12px}.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(480px,1fr));gap:18px}table.heat td{text-align:right;font-variant-numeric:tabular-nums}table.heat td:first-child{text-align:left;background:none}.mac{border-color:#7aa2ff}.gpu{border-color:#4cc38a}.claude{border-color:#ff7757}code{background:#1d2530;padding:1px 5px;border-radius:4px}ol li{margin:6px 0}
 </style></head><body>
-<nav><a href="#kpi">Summary</a><a href="#time">Time</a><a href="#cost">Cost and tokens</a><a href="#images">Images</a><a href="#critic">Critic</a><a href="#server">GPU node</a><a href="#stats">Statistics</a><a href="#repairs">Repairs</a><a href="#detail">Detail</a><a href="#improve">Improve</a></nav>
+<nav><a href="#kpi">Summary</a><a href="#improve-now">Did it improve?</a><a href="#time">Time</a><a href="#cost">Cost and tokens</a><a href="#images">Images</a><a href="#critic">Critic</a><a href="#server">GPU node</a><a href="#stats">Statistics</a><a href="#repairs">Repairs</a><a href="#detail">Detail</a><a href="#improve">Improve</a></nav>
 <main>
 <h1>Atom: rounds compared</h1><p class="muted">Generated %GENERATED% from what each production leaves on disk (records, agent envelopes, Skill events, review report). Hover a bar for its numbers.</p>
 <h2 id="kpi">1. Summary</h2><div class="cards">%CARDS%</div>%EFFICIENCY%
@@ -513,6 +663,7 @@ table{border-collapse:collapse;width:100%;margin:8px 0 16px;font-size:12.5px}th{
 <div class="box mac"><b>Skills (Python, Mac)</b>storyboard, voice (TTS + Whisper), captions, loudness, music.</div><div class="arrow">→</div>
 <div class="box gpu"><b>Atom Server (Windows, RTX 5060)</b>port 9077: image model (stable-diffusion.cpp) and HyperFrames render (WebGL + NVENC).</div></div>
 
+<h2 id="improve-now">1b. Did it improve?</h2>%IMPROVE%
 <h2 id="time">2. Where the time goes</h2><h3>Work time by who does it (seconds)</h3>%TIME%<h3>Seconds by stage (stages of 5 s or more)</h3>%STAGES%
 <h2 id="cost">3. Cost and tokens</h3><h3>Where the money goes</h3>%DONUTS%<h3>Tokens of every call of <code>claude</code> (input, cache created, cache read, output)</h3>%TOKENS%<h3>Cost of every call of an image judge (USD)</h3>%JUDGE%
 <h2 id="images">4. Images</h2>%IMAGES%
