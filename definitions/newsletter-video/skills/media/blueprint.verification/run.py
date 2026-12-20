@@ -11,6 +11,8 @@ import re
 from pathlib import Path
 from typing import Mapping
 
+from atom_media import image_cache
+from atom_media.assets import prefetch_items
 from atom_media.project import read_json
 from atom_media.spoken_length import estimate
 from atom_media.voice_timing import spoken_seconds
@@ -130,6 +132,10 @@ def handle(request: Mapping[str, object], workspace: Path) -> dict[str, object]:
     if problems:
         raise AtomSkillError("The video blueprint does not hold. Write it again and fix each point:\n" + "\n".join(f"- {item}" for item in problems))
     (workspace / "video-blueprint.json").write_text(json.dumps(blueprint, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    # The pictures are drawn in the background from now on, while the treatment is approved and the storyboard is planned: the GPU node does not wait for them.
+    ahead = prefetch_items(blueprint, profile)
+    started = image_cache.start(ahead) if ahead else None
+    (workspace / "trace-events.json").write_text(json.dumps([{"name": "image.prefetch", "attributes": {"pictures": len(ahead), "started": started is not None, "cache": str(image_cache.directory()) if not image_cache.off() else "off"}}]), encoding="utf-8")
     flows = sum(1 for scene in blueprint["scenes"] if scene.get("layout") == "process-flow")  # type: ignore[union-attr]
     return {"outputs": {"video-blueprint": "video-blueprint.json"}, "verdicts": {
         "blueprint-holds": verdict(True, f"{len(blueprint['scenes'])} scenes, {flows} process scene(s), the storyboard check passes"),  # type: ignore[arg-type]

@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -188,6 +189,31 @@ class AssetTests(unittest.TestCase):
         self.assertEqual(1, len(calls))
         self.assertEqual([], record["defects"])
         self.assertIn("stacked_candidate", record["attempts"][0]["measured"])
+
+    def test_a_picture_made_ahead_of_time_is_taken_by_the_stage_and_not_drawn_again(self) -> None:
+        import shutil
+        import tempfile
+        from unittest import mock
+        from atom_media import image_cache
+        with tempfile.TemporaryDirectory() as folder, mock.patch.dict(os.environ, {"ATOM_IMAGE_CACHE": folder}):
+            drawn: list[str] = []
+
+            def generator(prompt: str, path: Path, width: int, height: int, steps: int, seed: int | None = None) -> dict:
+                drawn.append(prompt)
+                self.noise(path, width, height, seed or 0)
+                return {"profile": "fake-model"}
+
+            first, work = self.produce(self.with_image(), generator)
+            self.assertEqual(1, len(drawn))  # drawn once, and kept under its key
+            record = json.loads((work / first["outputs"]["asset-set"] / "asset-plan.json").read_text())["assets"][0]
+            self.assertEqual(record["seed"], image_cache.first_seed(record["prompt"]))
+            drawn.clear()
+            shutil.rmtree(self.root / "assets")  # another production of the same video
+            second, work_two = self.produce(self.with_image(), generator)
+            self.assertEqual([], drawn)  # the same picture was there
+            again = json.loads((work_two / second["outputs"]["asset-set"] / "asset-plan.json").read_text())["assets"][0]
+            self.assertEqual("made ahead of time", again["model"])
+            self.assertEqual(record["sha256"], again["sha256"])
 
     def test_a_picture_that_the_judge_calls_off_message_twice_is_kept_with_the_doubt_on_record(self) -> None:
         """A sentence about a statistic cannot be photographed: nl-20 made five pictures of a shelf for it and failed the Line."""

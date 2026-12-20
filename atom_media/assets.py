@@ -10,6 +10,7 @@ import inspect
 import json
 import os
 import re
+import shutil
 import secrets
 import tempfile
 import time
@@ -17,6 +18,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 
+from atom_media import image_cache
 from atom_media import image_checks, image_review
 
 
@@ -110,6 +112,33 @@ def _note_call(events: list[dict[str, Any]], purpose: str, scene_id: str, attemp
     events.append({"name": "claude.call", "attributes": {"purpose": purpose, "scene": scene_id, "attempt": attempt, "model": answer.get("model", "default"), "cost_usd": answer.get("cost_usd", 0.0),
                                                          "seconds": answer.get("seconds", 0.0), **{f"tokens_{name}": value for name, value in (answer.get("token_detail") or {}).items()},
                                                          "answered": "unavailable" not in answer}})
+
+
+def full_prompt_of(prompt: str, style_prompt_rules: list[str] | None) -> str:
+    """The prompt that is sent to the image model: the brief of the scene, the art direction of the style and the rules against words and collages."""
+    full = prompt
+    if style_prompt_rules:
+        full += "\nArt direction: " + "; ".join(style_prompt_rules)
+    return full + "\nPhotographic still only. No lettering, words, pseudo-text, labels, numerals, logos, signatures, UI, screens, charts, diagrams, split panels, or before/after comparisons. Keep the designated negative space clean and empty."
+
+
+def prefetch_items(blueprint: dict[str, Any], profile: dict[str, Any]) -> list[dict[str, Any]]:
+    """The pictures that the Stage will ask for first, known from the blueprint of the director: (full prompt, size, steps, seed) of every scene that needs a picture and of the hook and the closing.
+    Only for the premium profile, whose size and steps are fixed; the others draw when the Stage asks."""
+    if (profile.get("quality") or {}).get("id") != "premium":
+        return []
+    rules = (profile.get("imagery") or {}).get("prompt_rules", [])
+    prompts = [str(scene.get("image_prompt", "")).strip() for scene in blueprint.get("scenes", []) if isinstance(scene, dict) and scene.get("visual_mode") == "generated_image" and scene.get("asset_required") is True]
+    for key in ("hook", "cta"):
+        bookend = (blueprint.get("bookend_assets") or {}).get(key)
+        if isinstance(bookend, dict):
+            prompts.append(str(bookend.get("image_prompt", "")).strip())
+    items = []
+    for prompt in prompts:
+        if prompt:
+            full = full_prompt_of(prompt, rules)
+            items.append({"prompt": full, "width": PREMIUM_WIDTH, "height": PREMIUM_HEIGHT, "steps": PREMIUM_STEPS, "seed": image_cache.first_seed(full)})
+    return items
 
 
 def _prompt_for_subject(prompt: str, subject: str, full_prompt: str) -> str:
@@ -272,10 +301,7 @@ def build_scene_assets(project_dir: Path, *, generate_missing: bool, scene_ids: 
             target = project / "assets" / "generated" / f"{safe_id}.png"
         if target.exists() and not force:
             raise SceneAssetError(f"Refusing to overwrite {target}; use --force --scene {scene_id} to regenerate")
-        full_prompt = prompt
-        if style_prompt_rules:
-            full_prompt += "\nArt direction: " + "; ".join(style_prompt_rules)
-        full_prompt += "\nPhotographic still only. No lettering, words, pseudo-text, labels, numerals, logos, signatures, UI, screens, charts, diagrams, split panels, or before/after comparisons. Keep the designated negative space clean and empty."
+        full_prompt = full_prompt_of(prompt, style_prompt_rules)
         target.parent.mkdir(parents=True, exist_ok=True)
         others = {str(item.get("scene_id")): hashed for item in plan["assets"]
                   if item.get("scene_id") != scene_id and item.get("path") and (project / item["path"]).is_file()
@@ -284,11 +310,23 @@ def build_scene_assets(project_dir: Path, *, generate_missing: bool, scene_ids: 
         tries: list[dict[str, Any]] = []
         can_seed = "seed" in inspect.signature(generate).parameters  # type: ignore[arg-type]
         # The seed is chosen here and sent, so that it is always known: the server answered -1 when it chose one, and that picture could not be made again.
-        seed: int | None = secrets.randbelow(2**31) if can_seed else None
+        # The first attempt has the seed that its prompt gives, so that the picture may have been made ahead of time (image_cache); the attempts after a defect have random seeds.
+        seed: int | None = image_cache.first_seed(full_prompt) if can_seed else None
         while True:
             started = time.monotonic()
             attempt_prompt = full_prompt + (SIMPLER if len(tries) + 1 >= SIMPLER_FROM_ATTEMPT else "")
-            generated = generate(attempt_prompt, target, width, height, steps, seed=seed) if seed is not None else generate(attempt_prompt, target, width, height, steps)  # type: ignore[misc]
+            ahead = None
+            if seed is not None and not tries and not force:
+                name = image_cache.key(attempt_prompt, width, height, steps, seed)
+                ahead = image_cache.wait_for(name)
+                if ahead is not None:
+                    shutil.copyfile(ahead, target)
+            if ahead is not None:
+                generated = {"profile": "made ahead of time", "provider": "image cache", "seed": seed}
+            else:
+                generated = generate(attempt_prompt, target, width, height, steps, seed=seed) if seed is not None else generate(attempt_prompt, target, width, height, steps)  # type: ignore[misc]
+                if seed is not None and not tries and not force and target.is_file():
+                    image_cache.put(image_cache.key(attempt_prompt, width, height, steps, seed), target)
             elapsed = round((time.monotonic() - started) * 1000)
             actual_width, actual_height = _png_dimensions(target)
             if premium:

@@ -1,0 +1,130 @@
+"""Pictures made ahead of time, so that the GPU node does not wait for the rest of the production.
+
+The node draws one picture at a time and the pictures wait for a long chain: the treatment, its checks, the storyboard, and the people who approve them. The image prompts are known
+when the director's blueprint passes its check, which is long before the Stage that draws them. A worker started then draws them in the background and keeps each picture under a key
+(the whole prompt, the size, the steps and the seed); when the Stage asks for the same picture it is there, or in the making, and the Stage takes it instead of drawing it again.
+
+The first attempt of a scene uses a seed that comes from its prompt (the same prompt gives the same picture); the attempts that follow a defect use random seeds, as before."""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+from typing import Any, Mapping, Sequence
+
+REPOSITORY = Path(__file__).resolve().parents[1]
+WAIT_SECONDS = 1500.0  # a picture in the making is waited for this long (the node takes 156 s each, the five pictures of a video queue behind each other)
+STALE_SECONDS = 1800.0
+
+
+def off() -> bool:
+    """The cache works only when it is asked for (ATOM_IMAGE_PREFETCH=on, as the set of definitions of the newsletter video says, or a folder in ATOM_IMAGE_CACHE): a picture of one test is never the picture of another."""
+    return os.environ.get("ATOM_IMAGE_PREFETCH", "").lower() != "on" and not os.environ.get("ATOM_IMAGE_CACHE")
+
+
+def directory() -> Path:
+    return Path(os.environ.get("ATOM_IMAGE_CACHE") or Path.home() / ".cache" / "atom" / "images")
+
+
+def key(prompt: str, width: int, height: int, steps: int, seed: int) -> str:
+    return hashlib.sha256(json.dumps([prompt, width, height, steps, seed]).encode("utf-8")).hexdigest()[:32]
+
+
+def first_seed(prompt: str) -> int:
+    """The seed of the first attempt of a prompt: the prompt decides it, so that a picture made ahead of time is the one that the Stage asks for."""
+    return int(hashlib.sha256(prompt.encode("utf-8")).hexdigest()[:8], 16) % 2**31
+
+
+def picture(name: str) -> Path:
+    return directory() / f"{name}.png"
+
+
+def pending(name: str) -> Path:
+    return directory() / f"{name}.pending"
+
+
+def get(name: str) -> Path | None:
+    if off():
+        return None
+    found = picture(name)
+    return found if found.is_file() and found.stat().st_size > 0 else None
+
+
+def put(name: str, source: Path) -> None:
+    if off():
+        return
+    directory().mkdir(parents=True, exist_ok=True)
+    partial = directory() / f"{name}.partial"
+    shutil.copyfile(source, partial)
+    partial.replace(picture(name))  # the picture appears whole or not at all
+
+
+def in_the_making(name: str) -> bool:
+    if off():
+        return False
+    marker = pending(name)
+    try:
+        return marker.is_file() and time.time() - marker.stat().st_mtime < STALE_SECONDS
+    except OSError:
+        return False
+
+
+def wait_for(name: str, seconds: float = WAIT_SECONDS) -> Path | None:
+    """The picture, when it is there or is being made by a worker (waited for), and None when nobody is making it."""
+    deadline = time.monotonic() + seconds
+    while True:
+        found = get(name)
+        if found is not None:
+            return found
+        if not in_the_making(name) or time.monotonic() > deadline:
+            return None
+        time.sleep(3.0)
+
+
+def start(items: Sequence[Mapping[str, Any]], log: Path | None = None) -> subprocess.Popen[bytes] | None:
+    """Start the worker that draws `items` (each `{"prompt", "width", "height", "steps", "seed"}`) in the background. Nothing runs for pictures that are there or already in the making."""
+    wanted = []
+    if off():
+        return None
+    for item in items:
+        name = key(item["prompt"], item["width"], item["height"], item["steps"], item["seed"])
+        if get(name) is None and not in_the_making(name):
+            wanted.append({**item, "name": name})
+            directory().mkdir(parents=True, exist_ok=True)
+            pending(name).write_text(str(os.getpid()), encoding="utf-8")  # claimed now, so that the Stage waits for it and nobody draws it twice
+    if not wanted:
+        return None
+    spec = directory() / f"spec-{wanted[0]['name']}.json"
+    spec.write_text(json.dumps(wanted), encoding="utf-8")
+    sink = open(log or directory() / "prefetch.log", "ab")
+    return subprocess.Popen([sys.executable, "-m", "atom_media.image_cache", str(spec)], stdin=subprocess.DEVNULL, stdout=sink, stderr=sink, start_new_session=True, close_fds=True,
+                            cwd=str(REPOSITORY), env={**os.environ, "PYTHONPATH": str(REPOSITORY)})
+
+
+def work(spec: Path) -> int:
+    from atom_media import images
+
+    generate = images.server_generator()
+    items = json.loads(spec.read_text(encoding="utf-8"))
+    for item in items:
+        name = item["name"]
+        try:
+            target = directory() / f"{name}.work.png"
+            generate(item["prompt"], target, item["width"], item["height"], item["steps"], seed=item["seed"])
+            put(name, target)
+            target.unlink(missing_ok=True)
+        except Exception as error:  # noqa: BLE001 - a picture that is not made ahead is simply made by the Stage
+            print(f"{name}: {type(error).__name__}: {error}", flush=True)
+        finally:
+            pending(name).unlink(missing_ok=True)
+    spec.unlink(missing_ok=True)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(work(Path(sys.argv[1])))

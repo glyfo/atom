@@ -1,5 +1,6 @@
 {
   "ATOM_RENDER_PROVIDER": "remote.gpu",
   "ATOM_IMAGE_REVIEW": "on",
-  "ATOM_VIDEO_CRITIQUE": "on"
+  "ATOM_VIDEO_CRITIQUE": "on",
+  "ATOM_IMAGE_PREFETCH": "on"
 }
