@@ -47,12 +47,16 @@ def handle(request: Mapping[str, object], workspace: Path) -> dict[str, object]:
     video = input_path(request, "video")
     words = timed_words(video, input_path(request, "narrative"), workspace)
     spans: list = []
+    runs: list = []
     try:
         folder = input_path(request, "approved-timeline")
         timeline = json_object(folder / "scene.json" if (folder / "scene.json").is_file() else folder / "project" / "scene.json")
-        spans = caption_burn.headline_spans([scene for scene in timeline.get("scenes", []) if isinstance(scene, dict)])
+        scenes = [scene for scene in timeline.get("scenes", []) if isinstance(scene, dict)]
+        spans, runs = caption_burn.headline_spans(scenes), caption_burn.headline_runs(scenes)
     except (MediaError, AtomSkillError, OSError, KeyError):
         spans = []
+    if runs:
+        words = caption_burn.without_headlines(words, runs)  # type: ignore[arg-type]
     return burn_words(video, words, workspace, _accent(request), spans, _caption_rules(request))
 
 

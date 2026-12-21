@@ -17,5 +17,9 @@
   },
   "voice": {
     "tone": "clear and conversational"
+  },
+  "call_to_action": {
+    "label": "Read the full newsletter",
+    "detail": "Link in the first comment"
   }
 }

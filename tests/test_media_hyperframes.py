@@ -53,6 +53,37 @@ class HyperFramesProjectTest(unittest.TestCase):
             self.assertTrue((output / "assets/gsap.min.js").is_file())
             self.assertEqual(len(list((output / "assets").glob("*.png"))), 1)
 
+    def test_the_closing_has_the_call_to_action_of_the_brand_and_the_sizes_of_the_scenes_are_those_of_the_profile(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            bundle = self._bundle(Path(temporary))
+            scene = json.loads((bundle / "scene.json").read_text())
+            scene["style_profile"] = {"layout": {"metric": {"figure_px": 400, "label_px": 70, "min_height_px": 950, "show_source_quote": True}, "process": {"steps_width_px": 540, "panel_width_px": 450}, "closing": {"call_to_action_px": 60}},
+                                      "call_to_action": {"label": "Read the full newsletter", "detail": "Link in the first comment"}}
+            scene["scenes"].insert(1, {"id": "number", "layout": "metric-highlight", "headline": "Why it fails", "duration_seconds": 5, "effects": [],
+                                       "metric": {"value": "5%", "label": "of tools reach production", "source_quote": "MIT found only 5% of custom enterprise AI tools reach production"}})
+            scene["scenes"][2]["duration_seconds"] = 15  # the total stays the 30 s of the project
+            (bundle / "scene.json").write_text(json.dumps(scene))
+            with patch("atom_media.hyperframes.require_premium_quality"), patch("atom_media.hyperframes.HYPERFRAMES_DIR", Path(temporary) / "runtime"):
+                runtime = Path(temporary) / "runtime/node_modules/gsap/dist"
+                runtime.mkdir(parents=True)
+                (runtime / "gsap.min.js").write_text("window.gsap={timeline:()=>({set(){},fromTo(){},to(){},seek(){}})}")
+                document = (build_hyperframes_project(bundle) / "index.html").read_text()
+        self.assertIn('<div class="cta"><b>Read the full newsletter</b><small>Link in the first comment</small></div>', document)
+        self.assertIn("tl.fromTo('#scene-3 .cta'", document)  # it rises after the headline of the closing
+        self.assertIn("MIT found only 5% of custom enterprise AI tools reach production", document)
+        for variable in ("--metric-figure:400px", "--metric-label:70px", "--metric-min-height:950px", "--steps-width:540px", "--panel-width:450px", "--cta-size:60px"):
+            self.assertIn(variable, document)
+
+    def test_without_a_call_to_action_the_closing_is_what_it_was(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            bundle = self._bundle(Path(temporary))
+            with patch("atom_media.hyperframes.require_premium_quality"), patch("atom_media.hyperframes.HYPERFRAMES_DIR", Path(temporary) / "runtime"):
+                runtime = Path(temporary) / "runtime/node_modules/gsap/dist"
+                runtime.mkdir(parents=True)
+                (runtime / "gsap.min.js").write_text("window.gsap={timeline:()=>({set(){},fromTo(){},to(){},seek(){}})}")
+                document = (build_hyperframes_project(bundle) / "index.html").read_text()
+        self.assertNotIn('<div class="cta">', document)
+
     def test_a_pale_picture_gets_a_stronger_veil(self):
         from atom_media.hyperframes import text_zone_scrim
         from PIL import Image

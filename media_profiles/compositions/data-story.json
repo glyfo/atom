@@ -1,6 +1,6 @@
 {
   "id": "data-story",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "Evidence-led scenes that give metrics and source excerpts clear visual hierarchy.",
   "pattern": "insight-breakdown-cta",
   "effects_recipe": "data-story",
@@ -76,5 +76,23 @@
       "about"
     ],
     "minimum_words_in_a_page": 3
+  },
+  "layout": {
+    "metric": {
+      "figure_px": 340,
+      "label_px": 64,
+      "min_height_px": 900,
+      "padding_px": 96,
+      "show_source_quote": true,
+      "source_quote_px": 38
+    },
+    "process": {
+      "steps_left_px": 56,
+      "steps_width_px": 520,
+      "panel_width_px": 468
+    },
+    "closing": {
+      "call_to_action_px": 52
+    }
   }
 }

@@ -491,6 +491,60 @@ def require_hyperframes_render_server(status: dict[str, Any], provider: str) -> 
         )
 
 
+TRANSIENT_RENDER_ERRORS = ("Producer is unavailable", "10054", "forcibly closed", "Se ha forzado", "Connection reset", "Remote end closed", "RemoteDisconnected", "Connection refused")
+RENDER_RETRY_PAUSES = (8.0, 20.0)  # the render service of the node restarts after a render: the next request may arrive while it does
+
+
+def _render_with_retries(client: "AtomClient", body: dict[str, Any], max_render_ms: int, sleep: Callable[[float], None] = time.sleep) -> tuple[dict[str, Any], bytes]:
+    """The render, asked again (after a pause) when the service of the node is restarting, and not when it refused or failed to render: that would be the same."""
+    attempt = 0
+    while True:
+        try:
+            return _render_once(client, body, max_render_ms)
+        except AtomClientError as error:
+            if attempt >= len(RENDER_RETRY_PAUSES) or not any(text in str(error) for text in TRANSIENT_RENDER_ERRORS):
+                raise
+            sleep(RENDER_RETRY_PAUSES[attempt])
+            attempt += 1
+
+
+def _render_once(client: "AtomClient", body: dict[str, Any], max_render_ms: int) -> tuple[dict[str, Any], bytes]:
+    """The video as a job of the server, which sends it in binary with a checksum and resumes a cut transfer; as the answer of a Skill (the video in base64 inside the JSON) for a server without jobs."""
+    status, created = client.request("POST", "/jobs", {"kind": "render", "input": body, "idempotency_key": hashlib.sha256(json.dumps(body, sort_keys=True).encode()).hexdigest()[:48] + uuid.uuid4().hex[:8]})
+    if status in (404, 405) or (status == 400 and "kind" in json.dumps(created)):
+        response = client.require("POST", "/skills/run", {"skill": "hyperframes.render", "input": body})
+        artifact = response.get("artifact", {})
+        encoded = artifact.get("data_b64") if isinstance(artifact, dict) else None
+        if not isinstance(encoded, str):
+            raise AtomClientError("Atom Server returned no rendered video artifact")
+        try:
+            return response, base64.b64decode(encoded, validate=True)
+        except (ValueError, TypeError) as error:
+            raise AtomClientError("Atom Server returned an invalid video artifact") from error
+    if status not in (200, 202):
+        raise AtomClientError(str(created.get("error", {}).get("message", f"HTTP {status}")))
+    from atom_capabilities.providers import JOB_POLL_SECONDS, AtomServerImages
+    job_id, deadline = str(created["id"]), time.monotonic() + max_render_ms / 1000 + 180
+    while True:
+        state = client.require("GET", f"/jobs/{job_id}")
+        if state.get("state") == "succeeded":
+            break
+        if state.get("state") in ("failed", "cancelled"):
+            raise AtomClientError(f"the render job {job_id} {state['state']}: {(state.get('error') or {}).get('message', state.get('error') or '')}")
+        if time.monotonic() > deadline:
+            try:
+                client.request("DELETE", f"/jobs/{job_id}")
+            except AtomClientError:
+                pass
+            raise AtomClientError(f"the render job {job_id} did not finish in time")
+        time.sleep(JOB_POLL_SECONDS)
+    video_bytes = AtomServerImages(client).download(job_id)  # in parts, resumed, checked against the digest that the server announced
+    record = dict(state.get("result") or {})
+    response = {key: record[key] for key in ("video", "manifest", "execution") if key in record}
+    response["artifact"] = dict(record.get("artifact") or {}) | {"transport": "job"}
+    return response, video_bytes
+
+
 def remote_hyperframes_render(
     project_dir: Path, output: Path, provider: str, *, name: Optional[str] = None,
     fps: int = 30, quality: str = "high", max_render_ms: int = 4 * 60 * 60 * 1000, workers: Optional[int] = None, capture: Optional[str] = None,
@@ -498,23 +552,17 @@ def remote_hyperframes_render(
     """Send a portable native HyperFrames project, receive its MP4, and persist only locally."""
     project_zip = _zip_hyperframes_project(project_dir)
     client = client_for(name)
+    body = {
+        "provider": provider, "project_zip_b64": base64.b64encode(project_zip).decode("ascii"),
+        "entry_file": "index.html", "fps": fps, "quality": quality, "max_render_ms": max_render_ms,
+        **({"workers": workers} if workers is not None else {}), **({"capture": capture} if capture else {}),  # a server before 0.6.6 does not know them and ignores them
+    }
     try:
         require_hyperframes_render_server(client.require("GET", "/status"), provider)
-        response = client.require("POST", "/skills/run", {"skill": "hyperframes.render", "input": {
-            "provider": provider, "project_zip_b64": base64.b64encode(project_zip).decode("ascii"),
-            "entry_file": "index.html", "fps": fps, "quality": quality, "max_render_ms": max_render_ms,
-            **({"workers": workers} if workers is not None else {}), **({"capture": capture} if capture else {}),  # a server before 0.6.6 does not know them and says so
-        }})
+        response, video_bytes = _render_with_retries(client, body, max_render_ms)
     except AtomClientError as error:
         raise AtomClientError(f"Remote HyperFrames render failed on {provider}: {error}") from error
     artifact = response.get("artifact", {})
-    encoded = artifact.get("data_b64") if isinstance(artifact, dict) else None
-    if not isinstance(encoded, str):
-        raise AtomClientError("Atom Server returned no rendered video artifact")
-    try:
-        video_bytes = base64.b64decode(encoded, validate=True)
-    except (ValueError, TypeError) as error:
-        raise AtomClientError("Atom Server returned an invalid video artifact") from error
     if not video_bytes:
         raise AtomClientError("Atom Server returned an empty rendered video")
     if len(video_bytes) > HYPERFRAMES_OUTPUT_LIMIT:

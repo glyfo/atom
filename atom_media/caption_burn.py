@@ -222,6 +222,41 @@ def headline_spans(scenes: Sequence[dict[str, Any]]) -> list[tuple[float, float,
     return spans
 
 
+def headline_runs(scenes: Sequence[dict[str, Any]]) -> list[tuple[float, float, list[str]]]:
+    """(start, end, words in order) of every headline that is drawn on the screen."""
+    runs: list[tuple[float, float, list[str]]] = []
+    cursor = 0.0
+    for scene in scenes:
+        seconds = float(scene.get("duration_seconds") or 0.0)
+        if str(scene.get("layout")) not in {"metric-highlight", "process-flow"} and scene.get("headline"):
+            words = [_squeezed(word) for word in str(scene["headline"]).split()]
+            runs.append((cursor, cursor + seconds, [word for word in words if word]))
+        cursor += seconds
+    return runs
+
+
+def _squeezed(word: str) -> str:
+    import re
+    return re.sub(r"[^a-z0-9%]+", "", word.lower())
+
+
+def without_headlines(timed: Sequence[dict[str, Any]], runs: Sequence[tuple[float, float, list[str]]]) -> list[dict[str, Any]]:
+    """The words of the narration without the run that says what the headline on the screen says, word for word: the viewer reads it there, and the caption keeps what the voice adds
+    ("The AI never learns. The factory does." is the headline and "The demo impresses." is what remains). A headline that the voice does not say as it is writes is left alone."""
+    removed: set[int] = set()
+    for begin, end, headline in runs:
+        if len(headline) < 3:
+            continue
+        window = [index for index, item in enumerate(timed) if begin - 0.6 <= float(item["start"]) < end + 0.6]
+        squeezed = [_squeezed(str(timed[index]["word"])) for index in window]
+        for offset in range(0, len(window) - len(headline) + 1):
+            if squeezed[offset:offset + len(headline)] == headline:
+                removed.update(window[offset:offset + len(headline)])
+                break
+    kept = [dict(item) for index, item in enumerate(timed) if index not in removed]
+    return kept or [dict(item) for item in timed]  # a video whose every word is a headline keeps its captions
+
+
 def _normal_words(text: str) -> set[str]:
     import re
     return {word for word in re.findall(r"[a-z0-9%]+", text.lower())}

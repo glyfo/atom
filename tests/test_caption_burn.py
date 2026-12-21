@@ -24,6 +24,21 @@ def make_video(path: Path, seconds: float, filter_graph: str = "") -> None:
                     "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", str(path)], check=True)
 
 
+class HeadlineRunsTests(unittest.TestCase):
+    def test_the_words_that_say_what_the_headline_says_are_taken_out_and_what_the_voice_adds_stays(self) -> None:
+        text = "The AI never learns. The factory does. The demo impresses. Then comes the part where a person approved it. Ask where each mistake gets caught.".split()
+        words = [{"word": word, "start": index * 0.4, "end": index * 0.4 + 0.3} for index, word in enumerate(text)]
+        scenes = [{"layout": "hero-image", "headline": "The AI never learns. The factory does.", "duration_seconds": 3.6},
+                  {"layout": "split-editorial", "headline": "Something else", "duration_seconds": 3.0},
+                  {"layout": "closing-frame", "headline": "Ask where each mistake gets caught.", "duration_seconds": 4.0}]
+        runs = caption_burn.headline_runs(scenes)
+        kept = [item["word"] for item in caption_burn.without_headlines(words, runs)]
+        self.assertEqual("The demo impresses. Then comes the part where a person approved it.", " ".join(kept))
+        self.assertEqual(text, [item["word"] for item in caption_burn.without_headlines(words, [])])  # nothing to take out
+        figures = caption_burn.headline_runs([{"layout": "metric-highlight", "headline": "Only 5% reach production", "duration_seconds": 5.0}])
+        self.assertEqual([], figures)  # the headline of a figure is not drawn
+
+
 class BreaksTests(unittest.TestCase):
     def test_a_page_never_ends_on_a_word_that_cannot_end_a_phrase_and_a_short_page_is_joined(self) -> None:
         text = "The caption breaks mid phrase at what its owner said and leaves a dangling fragment on the screen for nothing".split()

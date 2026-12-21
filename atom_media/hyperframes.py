@@ -252,6 +252,11 @@ def build_hyperframes_project(bundle_dir: Path, *, quality_scope: str | None = N
 
     theme = _theme(project)
     style = project.get("style_profile", {})
+    layout_tokens = style.get("layout") if isinstance(style, dict) and isinstance(style.get("layout"), dict) else {}  # the sizes of the scenes come from the composition profile
+    call_to_action = style.get("call_to_action") if isinstance(style, dict) and isinstance(style.get("call_to_action"), dict) else {}
+    metric_tokens = layout_tokens.get("metric") if isinstance(layout_tokens.get("metric"), dict) else {}
+    process_tokens = layout_tokens.get("process") if isinstance(layout_tokens.get("process"), dict) else {}
+    closing_tokens = layout_tokens.get("closing") if isinstance(layout_tokens.get("closing"), dict) else {}
     fonts = style.get("fonts", {}) if isinstance(style, dict) else {}
     font_faces = []
     font_families: dict[str, str] = {}
@@ -299,7 +304,9 @@ def build_hyperframes_project(bundle_dir: Path, *, quality_scope: str | None = N
         if metric:
             metric_value = _display_qualifiers_removed(metric.get("value"))
             metric_label = _display_qualifiers_removed(metric.get("label"))
-            metric_html = f"<div class=\"metric\"><strong>{html.escape(metric_value)}</strong><span>{html.escape(metric_label)}</span></div>"
+            source = str(metric.get("source_quote") or "").strip()
+            source_html = f"<p class=\"metric-source\">&ldquo;{html.escape(source)}&rdquo;</p>" if source and metric_tokens.get("show_source_quote") and len(source) <= 160 else ""
+            metric_html = f"<div class=\"metric\"><strong>{html.escape(metric_value)}</strong><span>{html.escape(metric_label)}</span>{source_html}</div>"
             if metric_label and _repeats_figure(str(scene.get("headline") or ""), metric_value):
                 headline_class = "headline is-repeat"  # the card already says it: the headline stays in the markup for accessibility but is not drawn twice
         steps = scene.get("diagram_steps") if isinstance(scene.get("diagram_steps"), list) else []
@@ -311,6 +318,10 @@ def build_hyperframes_project(bundle_dir: Path, *, quality_scope: str | None = N
             step_size = 46 if longest <= 22 else 42 if longest <= 32 else 38 if longest <= 44 else 34  # a long step is said smaller, not cut by its card
             diagram_html = f"<ol class=\"steps\" style=\"--step-size:{step_size}px\">" + "".join(f"<li><b>{i:02d}</b><span>{html.escape(str(step))}</span></li>" for i, step in enumerate(steps, 1)) + "</ol>"
         quote_html = ""
+        cta_html = ""
+        if layout == "closing-frame" and call_to_action.get("label"):
+            detail = f"<small>{html.escape(str(call_to_action['detail']))}</small>" if call_to_action.get("detail") else ""
+            cta_html = f"<div class=\"cta\"><b>{html.escape(str(call_to_action['label']))}</b>{detail}</div>"
         design_blocks = [item for item in scene.get("design_blocks", []) if isinstance(item, dict)]
         block_classes = " ".join("block-" + re.sub(r"[^a-z0-9-]", "", str(item.get("id", ""))) for item in design_blocks if item.get("id"))
         graphic_id = next((str(item.get("id")) for item in design_blocks if item.get("layer") == "graphics" and item.get("id") in GPU_GRAPHICS), None)
@@ -326,7 +337,7 @@ def build_hyperframes_project(bundle_dir: Path, *, quality_scope: str | None = N
             f'<section id="scene-{index}" class="{classes}{image_style} {block_classes}" data-track-index="{index}">'
             f'<div class="image-layer">{background}</div><div class="shade"{scrim_style}></div>'
             f'{graphic_html}<div class="content"><p class="eyebrow">{eyebrow}</p><h1 class="{headline_class}">{headline}</h1>'
-            f'{body_html}{metric_html}{diagram_html}{quote_html}</div>'
+            f'{body_html}{metric_html}{diagram_html}{quote_html}{cta_html}</div>'
             f'<div class="progress"><i></i></div></section>'
         )
         transition = _scene_transition(scene)
@@ -334,6 +345,8 @@ def build_hyperframes_project(bundle_dir: Path, *, quality_scope: str | None = N
         timeline_js.append(f"tl.set('#scene-{index}',{{opacity:1,zIndex:{index+1}}},{start:.4f});")
         # The content comes in while the scene comes in (it starts half visible: a cut to a plain background would show an empty frame), and a scene is never faded out before the next one covers it: the two cross, and no frame is left empty.
         timeline_js.append(f"tl.fromTo('#scene-{index} .content',{{y:28,autoAlpha:.5}},{{y:0,autoAlpha:1,duration:.5,ease:'{easing}'}},{start:.4f});")
+        if cta_html:  # the call to action rises a moment after the headline, and stays
+            timeline_js.append(f"tl.fromTo('#scene-{index} .cta',{{y:36,autoAlpha:0}},{{y:0,autoAlpha:1,duration:.55,ease:'power3.out'}},{start + min(0.7, max(0.2, seconds * 0.3)):.4f});")
         if image:
             motion = scene.get("motion", {})
             camera = motion.get("camera", {}) if isinstance(motion, dict) else {}
@@ -404,7 +417,7 @@ def build_hyperframes_project(bundle_dir: Path, *, quality_scope: str | None = N
     body_px = role_size("body", body_px)
     label_px = role_size("source_label", label_px)
     metric_px = max(128, role_size("metric", metric_px))
-    css_theme = ";".join(f"--{key}:{value}" for key, value in theme.items()) + f";--safe-top:{safe_top}px;--safe-right:{safe_right}px;--safe-bottom:{safe_bottom}px;--safe-left:{safe_left}px;--font-display:'{display_font}',Arial,sans-serif;--font-body:'{body_font}',Arial,sans-serif;--font-headline:'{role_font('headline', display_font)}',Arial,sans-serif;--font-support:'{role_font('supporting_line', body_font)}',Arial,sans-serif;--font-label:'{role_font('source_label', body_font)}',Arial,sans-serif;--font-metric:'{role_font('metric', 'Menlo')}',monospace;--type-title:{title_px}px;--type-hook:{hook_px}px;--type-body:{body_px}px;--type-support:{role_size('supporting_line', body_px)}px;--type-label:{label_px}px;--type-metric:{metric_px}px;--headline-line-height:{headline_role.get('line_height', 1.08)};--support-line-height:{supporting_role.get('line_height', 1.2)};--body-line-height:{body_role.get('line_height', 1.3)};--source-line-height:{source_role.get('line_height', 1.1)};--headline-weight:{headline_role.get('weight', 750)};--body-weight:{body_role.get('weight', 450)};--headline-width:{headline_width}px"
+    css_theme = ";".join(f"--{key}:{value}" for key, value in theme.items()) + f";--safe-top:{safe_top}px;--safe-right:{safe_right}px;--safe-bottom:{safe_bottom}px;--safe-left:{safe_left}px;--font-display:'{display_font}',Arial,sans-serif;--font-body:'{body_font}',Arial,sans-serif;--font-headline:'{role_font('headline', display_font)}',Arial,sans-serif;--font-support:'{role_font('supporting_line', body_font)}',Arial,sans-serif;--font-label:'{role_font('source_label', body_font)}',Arial,sans-serif;--font-metric:'{role_font('metric', 'Menlo')}',monospace;--type-title:{title_px}px;--type-hook:{hook_px}px;--type-body:{body_px}px;--type-support:{role_size('supporting_line', body_px)}px;--type-label:{label_px}px;--type-metric:{metric_px}px;--headline-line-height:{headline_role.get('line_height', 1.08)};--support-line-height:{supporting_role.get('line_height', 1.2)};--body-line-height:{body_role.get('line_height', 1.3)};--source-line-height:{source_role.get('line_height', 1.1)};--headline-weight:{headline_role.get('weight', 750)};--body-weight:{body_role.get('weight', 450)};--headline-width:{headline_width}px;--metric-figure:{int(metric_tokens.get('figure_px', 300))}px;--metric-label:{int(metric_tokens.get('label_px', 56))}px;--metric-min-height:{int(metric_tokens.get('min_height_px', 760))}px;--metric-padding:{int(metric_tokens.get('padding_px', 96))}px;--metric-source:{int(metric_tokens.get('source_quote_px', 38))}px;--steps-left:{int(process_tokens.get('steps_left_px', 88))}px;--steps-width:{int(process_tokens.get('steps_width_px', 460))}px;--panel-width:{int(process_tokens.get('panel_width_px', 500))}px;--cta-size:{int(closing_tokens.get('call_to_action_px', 52))}px"
     css = f"""
 :root{{{css_theme}}}
 *{{box-sizing:border-box}}html,body{{margin:0;width:1080px;height:1920px;overflow:hidden;background:var(--background);color:var(--foreground);font-family:var(--font-body)}}
@@ -418,15 +431,16 @@ def build_hyperframes_project(bundle_dir: Path, *, quality_scope: str | None = N
 .headline{{font-family:var(--font-headline);font-size:var(--type-title);line-height:var(--headline-line-height);letter-spacing:-.045em;font-weight:var(--headline-weight);max-width:min(904px,var(--headline-width));margin:0;text-wrap:balance;overflow-wrap:anywhere}}.headline.is-repeat{{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}}
 .hero-image .headline,.closing-frame .headline{{font-size:var(--type-hook)}}.hero-image .headline,.closing-frame .headline,.evidence-card.no-metric .headline{{text-shadow:0 2px 22px rgba(0,0,0,.6),0 0 2px rgba(0,0,0,.5)}}
 .body{{font-size:var(--type-body);line-height:var(--body-line-height);font-weight:var(--body-weight);color:var(--muted);max-width:850px;margin:0}}
-.metric{{display:flex;flex-direction:column;justify-content:center;gap:40px;width:100%;min-height:760px;padding:96px 72px;border:1px solid color-mix(in srgb,var(--accent),transparent 36%);border-radius:36px;background:color-mix(in srgb,var(--panel),transparent 6%)}}
-.metric strong{{font-family:var(--font-metric);font-size:max(var(--type-metric),300px);line-height:1;font-variant-numeric:tabular-nums;color:var(--accent)}}.metric span{{font-size:max(var(--type-support),56px);line-height:1.2;font-weight:650}}
+.metric{{display:flex;flex-direction:column;justify-content:center;gap:40px;width:100%;min-height:var(--metric-min-height);padding:var(--metric-padding) 72px;border:1px solid color-mix(in srgb,var(--accent),transparent 36%);border-radius:36px;background:color-mix(in srgb,var(--panel),transparent 6%)}}
+.metric strong{{font-family:var(--font-metric);font-size:max(var(--type-metric),var(--metric-figure));line-height:1;font-variant-numeric:tabular-nums;color:var(--accent)}}.metric-source{{font-size:var(--metric-source);line-height:1.3;color:var(--muted);margin:0;font-style:italic;border-top:2px solid color-mix(in srgb,var(--accent),transparent 60%);padding-top:28px}}.metric span{{font-size:max(var(--type-support),var(--metric-label));line-height:1.2;font-weight:650}}
 .steps{{list-style:none;padding:0;margin:0;width:100%;display:grid;gap:20px}}.steps li{{display:flex;align-items:center;gap:22px;padding:24px 28px;border:1px solid color-mix(in srgb,var(--accent),transparent 50%);border-radius:24px;background:linear-gradient(135deg,color-mix(in srgb,var(--panel),transparent 2%),color-mix(in srgb,var(--background),transparent 4%));font-size:max(var(--type-label),var(--step-size,46px));line-height:1.16;font-weight:650;box-shadow:0 16px 48px rgba(0,0,0,.18)}}.steps b{{flex:0 0 auto;color:var(--accent);font-size:max(var(--type-label),38px);font-variant-numeric:tabular-nums}}
 .process-flow.block-root-zone-cutaway-3d .content,.process-flow.block-process-line-3d .content{{justify-content:flex-start;padding-top:calc(var(--safe-top) + 24px)}}
-.process-flow.block-root-zone-cutaway-3d .steps,.process-flow.block-process-line-3d .steps{{width:460px;margin-top:20px;position:absolute;left:var(--safe-left);top:580px;height:740px;grid-auto-rows:minmax(0,1fr);gap:14px}}.process-flow.block-root-zone-cutaway-3d .steps li,.process-flow.block-process-line-3d .steps li{{padding:12px 24px;gap:18px}}
+.process-flow.block-root-zone-cutaway-3d .steps,.process-flow.block-process-line-3d .steps{{width:var(--steps-width);margin-top:20px;position:absolute;left:var(--steps-left);top:580px;height:740px;grid-auto-rows:minmax(0,1fr);gap:14px}}.process-flow.block-root-zone-cutaway-3d .steps li,.process-flow.block-process-line-3d .steps li{{padding:12px 24px;gap:18px}}
 .process-flow.block-root-zone-cutaway-3d .body,.process-flow.block-process-line-3d .body{{display:none}}
-.three-panel{{position:absolute;z-index:2;right:36px;top:580px;width:500px;height:740px;overflow:hidden;border:1px solid color-mix(in srgb,var(--accent),transparent 65%);border-radius:36px;background:radial-gradient(ellipse at 42% 38%,rgba(72,117,78,.2),transparent 64%),linear-gradient(150deg,rgba(20,49,37,.18),rgba(6,22,17,.75));mask-image:linear-gradient(180deg,transparent 0%,black 6%,black 94%,transparent 100%)}}
+.three-panel{{position:absolute;z-index:2;right:36px;top:580px;width:var(--panel-width);height:740px;overflow:hidden;border:1px solid color-mix(in srgb,var(--accent),transparent 65%);border-radius:36px;background:radial-gradient(ellipse at 42% 38%,rgba(72,117,78,.2),transparent 64%),linear-gradient(150deg,rgba(20,49,37,.18),rgba(6,22,17,.75));mask-image:linear-gradient(180deg,transparent 0%,black 6%,black 94%,transparent 100%)}}
 .three-panel canvas{{width:100%;height:100%;display:block}}.three-label{{position:absolute;left:32px;bottom:76px;color:var(--accent);font-size:30px;font-weight:750;letter-spacing:.16em;text-transform:uppercase}}
 blockquote{{border-left:10px solid var(--accent);padding:12px 0 12px 42px;margin:28px 0 0;font-size:42px;line-height:1.25;font-weight:600;max-width:880px}}
+.cta{{display:inline-flex;flex-direction:column;gap:6px;align-self:flex-start;margin-top:20px;padding:22px 36px;border-radius:999px;background:var(--accent);color:#10131e;box-shadow:0 14px 40px rgba(0,0,0,.35)}}.cta b{{font-size:var(--cta-size);line-height:1.1;font-weight:800;letter-spacing:-.01em}}.cta small{{font-size:calc(var(--cta-size) * .58);font-weight:600;opacity:.82}}
 .progress{{position:absolute;left:88px;right:88px;bottom:78px;height:5px;background:rgba(255,255,255,.22);transform-origin:left}}.progress i{{display:block;width:100%;height:100%;background:var(--accent);transform:scaleX(0);transform-origin:left}}
 .has-image:not(.hero-image):not(.closing-frame) .shade{{background:linear-gradient(90deg,rgba(7,22,17,.94),rgba(7,22,17,.72) 48%,rgba(7,22,17,.28))}}
 .scene.evidence-card.no-metric.has-image .shade{{background:linear-gradient(180deg,rgba(7,22,17,.10) 0%,rgba(7,22,17,var(--scrim-mid,.20)) 40%,rgba(7,22,17,var(--scrim-end,.90)) 100%)}}

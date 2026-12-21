@@ -263,6 +263,9 @@ def resolve_media_profile(
                 merged.extend(value for value in source if isinstance(value, str))
         if merged:
             combined_imagery[key] = list(dict.fromkeys(merged))
+    call_to_action = brand.get("call_to_action") if isinstance(brand.get("call_to_action"), dict) else {}
+    if call_to_action and (not isinstance(call_to_action.get("label"), str) or not call_to_action["label"].strip() or len(call_to_action["label"]) > 48):
+        raise MediaProfileError("Brand Profile call_to_action needs a `label` of at most 48 characters (and may have a `detail` of at most 72)")
     resolved = {
         "schema": "atom.resolved-media-profile/v1",
         "brand": {"id": brand_id, "version": brand_version, "sha256": _sha(brand_path)},
@@ -296,6 +299,8 @@ def resolve_media_profile(
         "imagery": resolved["imagery"],
         "graphics": composition.get("graphics", {"style": "editorial", "panel_radius": 20, "line_weight": 5, "chart_labels": "direct"}),
         "editorial_system": composition.get("editorial_system", {}),
+        "layout": composition.get("layout", {}),
+        "call_to_action": {key: str(call_to_action[key]) for key in ("label", "detail") if call_to_action.get(key)},
         "motion": composition.get("motion", {"image_modes": ["slow-push", "slow-pull"], "default_image_motion": "slow-push", "max_scale_change": 0.08}),
         "transitions": composition.get("transitions", {"allowed": ["cut", "dissolve", "wipe"], "default": "dissolve", "wipe_seconds": 0.4}),
         "captions": {"font": "sans", "size": type_scale["caption"], "max_lines": 2, "position": "lower-safe-area"},

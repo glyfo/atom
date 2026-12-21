@@ -1,6 +1,6 @@
 {
   "id": "editorial",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "description": "A director-led editorial system with source-backed story beats, consistent typography, image-led bookends, and a clear conclusion.",
   "pattern": "hook-story-cta",
   "effects_recipe": "premium-v2",
@@ -210,5 +210,23 @@
       "about"
     ],
     "minimum_words_in_a_page": 3
+  },
+  "layout": {
+    "metric": {
+      "figure_px": 340,
+      "label_px": 64,
+      "min_height_px": 900,
+      "padding_px": 96,
+      "show_source_quote": true,
+      "source_quote_px": 38
+    },
+    "process": {
+      "steps_left_px": 56,
+      "steps_width_px": 520,
+      "panel_width_px": 468
+    },
+    "closing": {
+      "call_to_action_px": 52
+    }
   }
 }
