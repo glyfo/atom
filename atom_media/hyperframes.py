@@ -131,19 +131,25 @@ def _repeats_figure(headline: str, value: str) -> bool:
     return bool(match and match.group(0).rstrip(".,") in headline)
 
 
-def text_zone_scrim(picture: Path) -> tuple[float, float]:
-    """The strength of the dark veil over a picture, from how bright the lower part of it is (where the headline and the captions sit): a pale shelf or a white wall washes out white type
-    (the video critic called it a blocker), a dark picture needs no more than the usual veil. Returns the middle and the end of the gradient."""
+def text_zone_scrim(picture: Path, tokens: dict[str, Any] | None = None) -> tuple[float, float]:
+    """The strength of the dark veil over a picture, from how bright and how busy the lower part of it is (where the headline and the captions sit): a pale shelf, a white wall or a railing
+    against the sky washes out white type (the video critic called it a blocker), a dark calm picture needs no more than the usual veil. Returns the middle and the end of the gradient.
+    The numbers are the `layout.scrim` of the composition profile (base_mid, base_end, brightness_from, brightness_gain, busy_from, busy_gain, maximum_extra); these are the defaults."""
+    tokens = tokens or {}
+    base_mid, base_end = float(tokens.get("base_mid", 0.34)), float(tokens.get("base_end", 0.9))
     try:
         from PIL import Image, ImageStat
         with Image.open(picture) as image:
             gray = image.convert("L")
             width, height = gray.size
-            brightness = ImageStat.Stat(gray.crop((0, int(height * 0.45), width, height)).resize((64, 64))).mean[0] / 255
+            zone = ImageStat.Stat(gray.crop((0, int(height * 0.45), width, height)).resize((64, 64)))
+            brightness, busy = zone.mean[0] / 255, zone.stddev[0] / 255
     except (OSError, ValueError, ImportError):
-        return 0.34, 0.9
-    extra = max(0.0, min(0.5, (brightness - 0.25) * 1.6))
-    return round(0.34 + extra, 2), round(min(0.95, 0.9 + extra / 4), 2)
+        return base_mid, base_end
+    extra = max(0.0, (brightness - float(tokens.get("brightness_from", 0.25))) * float(tokens.get("brightness_gain", 1.6)))
+    extra += max(0.0, (busy - float(tokens.get("busy_from", 0.2))) * float(tokens.get("busy_gain", 0.0)))  # a busy picture hides type even when it is not bright
+    extra = min(float(tokens.get("maximum_extra", 0.5)), extra)
+    return round(base_mid + extra, 2), round(min(0.95, base_end + extra / 4), 2)
 
 
 def build_hyperframes_project(bundle_dir: Path, *, quality_scope: str | None = None) -> Path:
@@ -314,7 +320,7 @@ def build_hyperframes_project(bundle_dir: Path, *, quality_scope: str | None = N
                 blur = min(60, max(0, int(backdrop_tokens.get("blur_px", 28))))
                 dim = min(1.0, max(0.1, float(backdrop_tokens.get("brightness", 0.45))))
                 background = f"<img class=\"scene-image backdrop\" src=\"{html.escape(near, quote=True)}\" alt=\"\" style=\"filter:blur({blur}px) brightness({dim});transform:scale(1.2)\">"
-        scrim = text_zone_scrim(root / image) if image and (root / image).is_file() else (0.34, 0.9)
+        scrim = text_zone_scrim(root / image, layout_tokens.get("scrim") if isinstance(layout_tokens.get("scrim"), dict) else None) if image and (root / image).is_file() else (0.34, 0.9)
         scrim_style = f' style="--scrim-mid:{scrim[0]};--scrim-end:{scrim[1]}"'
         eyebrow = html.escape(str(scene.get("section_label") or ""))
         metric = scene.get("metric") if isinstance(scene.get("metric"), dict) else {}

@@ -93,6 +93,24 @@ class HyperFramesProjectTest(unittest.TestCase):
         self.assertIn('class="scene-image backdrop"', document)  # the figure card has the nearest picture, out of focus and dark
         self.assertIn("filter:blur(28px) brightness(0.45)", document)
 
+    def test_the_veil_over_a_picture_follows_its_brightness_and_its_busyness_and_the_numbers_are_the_profiles(self):
+        from PIL import Image, ImageDraw
+        from atom_media.hyperframes import text_zone_scrim
+        with tempfile.TemporaryDirectory() as temporary:
+            dark, pale, busy = (Path(temporary) / name for name in ("dark.png", "pale.png", "busy.png"))
+            Image.new("RGB", (200, 400), (20, 20, 20)).save(dark)
+            Image.new("RGB", (200, 400), (230, 230, 230)).save(pale)
+            image = Image.new("RGB", (200, 400), (0, 0, 0))
+            draw = ImageDraw.Draw(image)
+            for x in range(0, 200, 10):
+                draw.rectangle([x, 180, x + 5, 400], fill=(120, 120, 120))
+            image.save(busy)
+            self.assertEqual((0.34, 0.9), text_zone_scrim(dark))
+            self.assertGreater(text_zone_scrim(pale)[0], 0.6)
+            tokens = {"busy_gain": 1.6, "busy_from": 0.1}
+            self.assertGreater(text_zone_scrim(busy, tokens)[0], text_zone_scrim(busy)[0])  # a busy picture hides type even when it is not bright
+            self.assertEqual((0.5, 0.9), text_zone_scrim(dark, {"base_mid": 0.5}))
+
     def test_without_a_call_to_action_the_closing_is_what_it_was(self):
         with tempfile.TemporaryDirectory() as temporary:
             bundle = self._bundle(Path(temporary))

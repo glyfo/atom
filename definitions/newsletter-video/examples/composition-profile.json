@@ -283,7 +283,7 @@
     },
     "closing": {
       "call_to_action_px": 56,
-      "detail_ratio": 0.66,
+      "detail_ratio": 0.78,
       "detail_opacity": 1.0
     },
     "entrance": {
@@ -300,6 +300,15 @@
     "backdrop": {
       "blur_px": 28,
       "brightness": 0.45
+    },
+    "scrim": {
+      "base_mid": 0.38,
+      "base_end": 0.9,
+      "brightness_from": 0.22,
+      "brightness_gain": 2.0,
+      "busy_from": 0.18,
+      "busy_gain": 1.6,
+      "maximum_extra": 0.55
     }
   }
 }
