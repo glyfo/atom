@@ -493,7 +493,7 @@ def require_hyperframes_render_server(status: dict[str, Any], provider: str) -> 
 
 def remote_hyperframes_render(
     project_dir: Path, output: Path, provider: str, *, name: Optional[str] = None,
-    fps: int = 30, quality: str = "high", max_render_ms: int = 4 * 60 * 60 * 1000,
+    fps: int = 30, quality: str = "high", max_render_ms: int = 4 * 60 * 60 * 1000, workers: Optional[int] = None, capture: Optional[str] = None,
 ) -> dict[str, Any]:
     """Send a portable native HyperFrames project, receive its MP4, and persist only locally."""
     project_zip = _zip_hyperframes_project(project_dir)
@@ -503,6 +503,7 @@ def remote_hyperframes_render(
         response = client.require("POST", "/skills/run", {"skill": "hyperframes.render", "input": {
             "provider": provider, "project_zip_b64": base64.b64encode(project_zip).decode("ascii"),
             "entry_file": "index.html", "fps": fps, "quality": quality, "max_render_ms": max_render_ms,
+            **({"workers": workers} if workers is not None else {}), **({"capture": capture} if capture else {}),  # a server before 0.6.6 does not know them and says so
         }})
     except AtomClientError as error:
         raise AtomClientError(f"Remote HyperFrames render failed on {provider}: {error}") from error

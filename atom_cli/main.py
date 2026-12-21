@@ -415,11 +415,15 @@ def main(argv: Optional[list[str]] = None) -> int:
     release_record.add_argument("--package", required=True, type=Path)
     release_record.add_argument("--output", required=True, type=Path)
     test = sub.add_parser("test", help="Validate one Atom Skill or a Skill sequence")
-    test.add_argument("target", choices=("all", "prompt-to-motion", "cpu", "gpu", "render"))
+    test.add_argument("target", choices=("all", "prompt-to-motion", "cpu", "gpu", "render", "render-speed"))
     test.add_argument("--name")
     test.add_argument("--output-dir", type=Path)
     test.add_argument("--runs", type=int, default=1)
     test.add_argument("--profile", choices=tuple(TEST_PROFILES), default="quick")
+    test.add_argument("--project", type=Path, help="render-speed: the project to render (the `project` folder of an approved timeline); by default the newest production's")
+    test.add_argument("--workers", default="1,2,4", help="render-speed: the numbers of workers to try, separated by commas")
+    test.add_argument("--capture", default="screenshot,fast", help="render-speed: the ways of capturing to try (screenshot, fast)")
+    test.add_argument("--quality", choices=("draft", "standard", "high"), default="high", help="render-speed: the quality of the render")
     logs = sub.add_parser("logs", help="Fetch diagnostic logs from the Windows node"); logs.add_argument("name", nargs="?")
     image = sub.add_parser("image"); image.add_argument("prompt"); image.add_argument("--name"); image.add_argument("--output", type=Path, default=Path("atom-image.png")); image.add_argument("--width", type=int, default=1024); image.add_argument("--height", type=int, default=1024); image.add_argument("--steps", type=int, default=8)
     video = sub.add_parser("video"); video.add_argument("prompt"); video.add_argument("--name"); video.add_argument("--input-image", type=Path, help="Condition video generation on a PNG or JPEG image"); video.add_argument("--output", type=Path, default=Path("atom-video.webm")); video.add_argument("--width", type=int, default=832); video.add_argument("--height", type=int, default=480); video.add_argument("--frames", type=int, default=33); video.add_argument("--fps", type=int, default=16); video.add_argument("--steps", type=int, default=20)
@@ -611,6 +615,17 @@ def main(argv: Optional[list[str]] = None) -> int:
                     if args.runs != 1: raise AtomClientError("prompt-to-motion test uses exactly one run")
                     print("Testing prompt-to-image and image-to-motion.")
                     output = run_prompt_to_motion_test(client, args.output_dir or Path("atom-skills-test"))
+                elif args.target == "render-speed":
+                    from atom_cli.render_speed import newest_timeline, run_render_speed
+                    project = args.project or newest_timeline(args.productions_dir if hasattr(args, "productions_dir") and args.productions_dir else factory_runs_root() / "productions")
+                    if project is None or not project.is_dir():
+                        raise AtomClientError("There is no project to render: give `--project` (the `project` folder of an approved timeline)")
+                    try:
+                        counts = [int(part) for part in args.workers.split(",") if part.strip()]
+                    except ValueError as error:
+                        raise AtomClientError("--workers is a list of numbers, for example 1,2,4") from error
+                    print(f"Rendering {project} with workers {counts} and capture {args.capture}: about 2 minutes for each.")
+                    output = run_render_speed(project, args.output_dir or Path(f"atom-render-speed-{time.strftime('%Y%m%d-%H%M%S')}"), counts, [part.strip() for part in args.capture.split(",") if part.strip()], args.quality, progress=print)
                 elif args.target == "render":
                     from atom_cli.render_test import run_render_test
                     if args.runs != 1: raise AtomClientError("The render test runs once; omit --runs or use --runs 1")
@@ -643,6 +658,9 @@ def main(argv: Optional[list[str]] = None) -> int:
         if args.command == "test":
             if args.target == "prompt-to-motion":
                 print(json.dumps(output, indent=2))
+            elif args.target == "render-speed":
+                from atom_cli.render_speed import summary as speed_summary
+                print(speed_summary(output))
             elif args.target == "render":
                 from atom_cli.render_test import summary as render_summary
                 print(render_summary(output))
