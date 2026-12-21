@@ -93,6 +93,21 @@
     },
     "closing": {
       "call_to_action_px": 52
+    },
+    "entrance": {
+      "start_alpha": 0.9,
+      "seconds": 0.3,
+      "rise_px": 18
+    },
+    "reframe": {
+      "minimum_seconds": 4.0,
+      "at": 0.5,
+      "scale": 1.16,
+      "origin": "62% 38%"
+    },
+    "backdrop": {
+      "blur_px": 28,
+      "brightness": 0.45
     }
   }
 }

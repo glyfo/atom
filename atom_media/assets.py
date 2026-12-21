@@ -319,6 +319,8 @@ def build_scene_assets(project_dir: Path, *, generate_missing: bool, scene_ids: 
     imagery = {**rules, **({"prompt_rules": style_prompt_rules} if style_prompt_rules is not None else {})}
     written_before_fallback = int(rules.get("words_before_safe_subject") or WRITTEN_BEFORE_FALLBACK)
     off_message_limit = int(rules.get("off_message_before_keeping") or OFF_MESSAGE_ATTEMPTS)
+    edge_limit = int(rules.get("off_message_before_keeping_edges") or off_message_limit)
+    edge_ids = {str(asset_scenes[0].get("id")), str(asset_scenes[-1].get("id"))} if asset_scenes else set()  # the opening and the closing scene are the two a viewer remembers
 
     def make_scene(scene: dict[str, Any]) -> None:
         scene_id = str(scene["id"])
@@ -380,6 +382,12 @@ def build_scene_assets(project_dir: Path, *, generate_missing: bool, scene_ids: 
                     target.unlink(missing_ok=True)
                     raise
             found, measured = image_checks.defects(target, others)
+            if rules.get("repair_words") and any(item["defect"] == "text-in-image" and "source" not in item for item in found):
+                # A readable word is blurred where it is (deterministic, no model, no new picture) and the picture is read again: what is still readable is still a defect.
+                blurred = image_checks.suppress_words(target, int(rules.get("repair_margin_px") or 12))
+                if blurred:
+                    found, measured = image_checks.defects(target, others)
+                    measured["words_blurred"] = blurred
             repeat_cost, repeat_tokens = 0.0, {"input": 0, "output": 0}
             if image_review.available():
                 # The cheap measures only propose a repeat. A dark hall and a dark conveyor are close for them and different for a person, so the model decides.
@@ -412,11 +420,11 @@ def build_scene_assets(project_dir: Path, *, generate_missing: bool, scene_ids: 
                 image_cache.discard(name)
             event = {"name": "image.attempt", "attributes": {"scene": scene_id, "attempt": len(tries), "seed": tries[-1]["seed"], "elapsed_ms": elapsed,
                                                                          "sha256": tries[-1]["sha256"], "defects": ", ".join(str(item["defect"]) for item in found) or "none",
-                                                                         "job": generated.get("job") or "", "waited_for_ahead_s": waited_ahead, "queue_seconds": generated.get("queue_seconds") or 0.0, **_gpu_of(generated), "made_ahead": generated.get("profile") == "made ahead of time", "node_seconds_ahead": generated.get("node_seconds_ahead") or 0.0, "node_seconds": generated.get("node_seconds") or 0.0,
+                                                                         "job": generated.get("job") or "", "waited_for_ahead_s": waited_ahead, "queue_seconds": generated.get("queue_seconds") or 0.0, **_gpu_of(generated), "words_blurred": ", ".join(measured.get("words_blurred", [])) or "none", "made_ahead": generated.get("profile") == "made ahead of time", "node_seconds_ahead": generated.get("node_seconds_ahead") or 0.0, "node_seconds": generated.get("node_seconds") or 0.0,
                                                                          "ocr": measured["ocr"], "vision": measured.get("vision", "not-made"), "vision_cost_usd": tries[-1]["vision_cost_usd"]}}
             with _EVENTS_LOCK:
                 trace_events.append(event)
-            if found and all(item["defect"] == "off-message" for item in found) and sum(1 for item in tries if any(d["defect"] == "off-message" for d in item["defects"])) >= off_message_limit:
+            if found and all(item["defect"] == "off-message" for item in found) and sum(1 for item in tries if any(d["defect"] == "off-message" for d in item["defects"])) >= (edge_limit if scene_id in edge_ids else off_message_limit):
                 # The judge has asked for another subject twice. A third picture would only be a third opinion, and a good picture of the domain is better than a failed Line: it is kept, with the doubt in the record.
                 measured["advisory"] = [{"defect": "off-message", "notes": item.get("notes", []), "better_subject": item.get("better_subject", "")} for item in found]
                 tries[-1]["defects"] = []

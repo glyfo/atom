@@ -12,7 +12,7 @@ from pathlib import Path
 
 import tempfile
 
-from PIL import Image, ImageChops, ImageStat, UnidentifiedImageError
+from PIL import ImageFilter, Image, ImageChops, ImageStat, UnidentifiedImageError
 
 MINIMUM_WORD_CONFIDENCE = 60
 MINIMUM_WORD_LETTERS = 4  # the invented words of real pictures had 4 to 7 letters (BUTE, DAITM, JEHILX, ICAECTA); the noise of a texture read as "ome", "Gag" and "lll"
@@ -29,7 +29,8 @@ def ocr_available() -> bool:
     return shutil.which("tesseract") is not None
 
 
-def _read(path: Path) -> list[str]:
+def _read_boxes(path: Path) -> list[tuple[str, tuple[int, int, int, int]]]:
+    """The readable words of a picture with the box of each one: (text, (left, top, width, height))."""
     out = subprocess.run(["tesseract", str(path), "stdout", "--psm", "11", "tsv"], capture_output=True, text=True, timeout=120, check=False).stdout
     found = []
     for row in csv.DictReader(io.StringIO(out), delimiter="\t", quoting=csv.QUOTE_NONE):
@@ -38,10 +39,59 @@ def _read(path: Path) -> list[str]:
             confidence = float(row.get("conf") or -1)
         except ValueError:
             continue
+        try:
+            box = (int(row["left"]), int(row["top"]), int(row["width"]), int(row["height"]))
+        except (ValueError, KeyError, TypeError):
+            box = (0, 0, 0, 0)  # a reading without positions still names its words; it just cannot be blurred
         letters = [char.lower() for char in text if char.isalpha()]
         if confidence >= MINIMUM_WORD_CONFIDENCE and len(letters) >= MINIMUM_WORD_LETTERS and len(set(letters)) >= MINIMUM_DISTINCT_LETTERS:
-            found.append(text)
+            found.append((text, box))
     return found
+
+
+def _read(path: Path) -> list[str]:
+    return [text for text, _box in _read_boxes(path)]
+
+
+def _white_page(path: Path) -> Image.Image:
+    with Image.open(path) as image:
+        red, green, blue = image.convert("RGB").split()
+        lightest = ImageChops.darker(ImageChops.darker(red, green), blue)
+        return lightest.point(lambda level: 0 if level > WHITE_LEVEL else 255)
+
+
+def word_boxes(path: Path) -> list[tuple[str, tuple[int, int, int, int]]]:
+    """Every readable word with its box, from the two readings (the picture as it is and only its almost-white pixels). Empty when there is no OCR."""
+    if not ocr_available():
+        return []
+    found = _read_boxes(path)
+    with tempfile.TemporaryDirectory() as scratch:
+        _white_page(path).save(Path(scratch) / "white.png")
+        known = {text for text, _box in found}
+        found += [(text, box) for text, box in _read_boxes(Path(scratch) / "white.png") if text not in known]
+    return found
+
+
+def suppress_words(path: Path, margin: int = 12) -> list[str]:
+    """Blur, in place, the place of every readable word, as a lens that is out of focus there: no model decides it and no picture is drawn again. The words that were there are returned, and
+    the picture is read again by the caller: a word that is still readable is still a defect."""
+    boxes = word_boxes(path)
+    if not boxes:
+        return []
+    with Image.open(path) as image:
+        picture = image.convert("RGB")
+    for _text, (left, top, width, height) in boxes:
+        box = (max(0, left - margin), max(0, top - margin), min(picture.width, left + width + margin), min(picture.height, top + height + margin))
+        if box[2] <= box[0] or box[3] <= box[1]:
+            continue
+        radius = max(8, int(max(width, height) * 0.45))
+        patch = picture.crop(box).filter(ImageFilter.GaussianBlur(radius))
+        feather = Image.new("L", patch.size, 0)
+        inner = (margin // 2, margin // 2, patch.width - margin // 2, patch.height - margin // 2)
+        feather.paste(255, inner)
+        picture.paste(patch, box[:2], feather.filter(ImageFilter.GaussianBlur(max(2, margin // 2))))
+    picture.save(path, format="PNG")
+    return [text for text, _box in boxes]
 
 
 def drawn_words(path: Path) -> list[str] | None:
@@ -51,15 +101,7 @@ def drawn_words(path: Path) -> list[str] | None:
     and the first reading alone did not see "ICAECTA" over grass; the second read it at 92 and found nothing in eight pictures without words."""
     if not ocr_available():
         return None
-    found = _read(path)
-    with Image.open(path) as image:
-        red, green, blue = image.convert("RGB").split()
-        lightest = ImageChops.darker(ImageChops.darker(red, green), blue)
-        page = lightest.point(lambda level: 0 if level > WHITE_LEVEL else 255)
-    with tempfile.TemporaryDirectory() as scratch:
-        page.save(Path(scratch) / "white.png")
-        found += [word for word in _read(Path(scratch) / "white.png") if word not in found]
-    return found
+    return [text for text, _box in word_boxes(path)]
 
 
 def difference_hash(path: Path, size: int = 8) -> int:

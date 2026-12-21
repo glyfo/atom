@@ -68,6 +68,7 @@ def review(path: Path, scene: dict[str, Any] | None = None) -> dict[str, Any]:
             extra = {"supports_message": verdict["supports_message"], "better_subject": str(verdict.get("better_subject") or "").strip()[:200]}
         return {
             **account, **extra, "single_photograph": bool(verdict["single_photograph"]), "words_in_image": bool(verdict["words_in_image"]), "flat_opaque_block": bool(verdict["flat_opaque_block"]), "subject_visible": bool(verdict.get("subject_visible", True)), "in_focus": bool(verdict.get("in_focus", True)),
+            **({"words_read": [str(word) for word in verdict["words_read"]]} if isinstance(verdict.get("words_read"), list) else {}),
             "notes": [str(item) for item in verdict.get("defects", [])][:5],
         }
     except (KeyError, TypeError, ValueError) as error:
@@ -93,7 +94,9 @@ def defects_of(judgment: dict[str, Any]) -> list[dict[str, object]]:
     notes = judgment.get("notes", [])
     if judgment.get("single_photograph") is False:
         found.append({"defect": "stacked-frames", "source": "vision", "notes": notes})
-    if judgment.get("words_in_image") is True:
+    # A claim of words needs its evidence: when the reviewer is asked for the words that it reads, the claim counts only if it names a word of three letters or more (marks that are not words do not).
+    read = judgment.get("words_read")
+    if judgment.get("words_in_image") is True and (read is None or any(sum(char.isalpha() for char in word) >= 3 for word in read)):
         found.append({"defect": "text-in-image", "source": "vision", "notes": notes, "better_subject": judgment.get("better_subject", "")})
     if judgment.get("subject_visible") is False or judgment.get("in_focus") is False:
         found.append({"defect": "weak-subject", "source": "vision", "notes": notes})

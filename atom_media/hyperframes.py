@@ -81,6 +81,10 @@ def _safe_bundle_file(bundle: Path, relative: str) -> Path:
     return resolved
 
 
+def metric_of_scene(scene: dict[str, Any]) -> bool:
+    return isinstance(scene.get("metric"), dict) and bool(scene["metric"])
+
+
 def _scene_transition(scene: dict[str, Any]) -> str:
     motion = scene.get("motion", {})
     transition = motion.get("transition", {}) if isinstance(motion, dict) else {}
@@ -257,6 +261,12 @@ def build_hyperframes_project(bundle_dir: Path, *, quality_scope: str | None = N
     metric_tokens = layout_tokens.get("metric") if isinstance(layout_tokens.get("metric"), dict) else {}
     process_tokens = layout_tokens.get("process") if isinstance(layout_tokens.get("process"), dict) else {}
     closing_tokens = layout_tokens.get("closing") if isinstance(layout_tokens.get("closing"), dict) else {}
+    entrance_tokens = layout_tokens.get("entrance") if isinstance(layout_tokens.get("entrance"), dict) else {}
+    reframe_tokens = layout_tokens.get("reframe") if isinstance(layout_tokens.get("reframe"), dict) else {}
+    backdrop_tokens = layout_tokens.get("backdrop") if isinstance(layout_tokens.get("backdrop"), dict) else {}
+    entrance_alpha = min(1.0, max(0.0, float(entrance_tokens.get("start_alpha", 0.5))))
+    entrance_seconds = min(1.0, max(0.1, float(entrance_tokens.get("seconds", 0.5))))
+    entrance_rise = min(80, max(0, int(entrance_tokens.get("rise_px", 28))))
     fonts = style.get("fonts", {}) if isinstance(style, dict) else {}
     font_faces = []
     font_families: dict[str, str] = {}
@@ -295,6 +305,15 @@ def build_hyperframes_project(bundle_dir: Path, *, quality_scope: str | None = N
         body_html = f'<p class="body">{body}</p>' if body and layout not in {"process-flow", "metric-highlight", "evidence-card"} else ""
         image = image_paths.get(scene_id)
         background = f"<img class=\"scene-image\" src=\"{html.escape(image, quote=True)}\" alt=\"\">" if image else ""
+        if not image and backdrop_tokens:
+            # A figure card has no picture of its own: the nearest picture of the video is its backdrop, dark and out of focus, so that the card is not on a flat wall.
+            neighbours = [image_paths.get(str(other.get("id", ""))) for other in scenes[index - 1::-1]] if index else []
+            neighbours += [image_paths.get(str(other.get("id", ""))) for other in scenes[index + 1:]]
+            near = next((item for item in neighbours if item), None)
+            if near and metric_of_scene(scene):
+                blur = min(60, max(0, int(backdrop_tokens.get("blur_px", 28))))
+                dim = min(1.0, max(0.1, float(backdrop_tokens.get("brightness", 0.45))))
+                background = f"<img class=\"scene-image backdrop\" src=\"{html.escape(near, quote=True)}\" alt=\"\" style=\"filter:blur({blur}px) brightness({dim});transform:scale(1.2)\">"
         scrim = text_zone_scrim(root / image) if image and (root / image).is_file() else (0.34, 0.9)
         scrim_style = f' style="--scrim-mid:{scrim[0]};--scrim-end:{scrim[1]}"'
         eyebrow = html.escape(str(scene.get("section_label") or ""))
@@ -344,7 +363,7 @@ def build_hyperframes_project(bundle_dir: Path, *, quality_scope: str | None = N
         easing = "power3.out"
         timeline_js.append(f"tl.set('#scene-{index}',{{opacity:1,zIndex:{index+1}}},{start:.4f});")
         # The content comes in while the scene comes in (it starts half visible: a cut to a plain background would show an empty frame), and a scene is never faded out before the next one covers it: the two cross, and no frame is left empty.
-        timeline_js.append(f"tl.fromTo('#scene-{index} .content',{{y:28,autoAlpha:.5}},{{y:0,autoAlpha:1,duration:.5,ease:'{easing}'}},{start:.4f});")
+        timeline_js.append(f"tl.fromTo('#scene-{index} .content',{{y:{entrance_rise},autoAlpha:{entrance_alpha}}},{{y:0,autoAlpha:1,duration:{entrance_seconds},ease:'{easing}'}},{start:.4f});")
         if cta_html:  # the call to action rises a moment after the headline, and stays
             timeline_js.append(f"tl.fromTo('#scene-{index} .cta',{{y:36,autoAlpha:0}},{{y:0,autoAlpha:1,duration:.55,ease:'power3.out'}},{start + min(0.7, max(0.2, seconds * 0.3)):.4f});")
         if image:
@@ -356,6 +375,12 @@ def build_hyperframes_project(bundle_dir: Path, *, quality_scope: str | None = N
                 timeline_js.append(f"tl.fromTo('#scene-{index} .scene-image',{{scale:{animated['scale_from']},xPercent:{animated['x_from']},yPercent:{animated['y_from']}}},{{scale:{animated['scale_to']},xPercent:{animated['x_to']},yPercent:{animated['y_to']},duration:{seconds:.4f},ease:'power1.inOut'}},{start:.4f});")
             else:
                 timeline_js.append(f"tl.fromTo('#scene-{index} .scene-image',{{scale:1.12,xPercent:-1}},{{scale:{scale},xPercent:1,duration:{seconds:.4f},ease:'none'}},{start:.4f});")
+        if image and reframe_tokens and seconds >= float(reframe_tokens.get("minimum_seconds", 99)):
+            # A long picture is cut once to a tighter crop of itself (a punch-in on a detail), so that the eye has something new without a new picture.
+            at = start + seconds * min(0.8, max(0.2, float(reframe_tokens.get("at", 0.5))))
+            origin = str(reframe_tokens.get("origin", "62% 38%"))
+            if re.fullmatch(r"\d{1,3}% \d{1,3}%", origin):
+                timeline_js.append(f"tl.set('#scene-{index} .image-layer',{{scale:{float(reframe_tokens.get('scale', 1.16)):.3f},transformOrigin:'{origin}'}},{at:.4f});")
         timeline_js.append(f"tl.fromTo('#scene-{index} .progress i',{{scaleX:0}},{{scaleX:1,duration:{seconds:.4f},ease:'none'}},{start:.4f});")
         if index and transition == "masked-reveal":
             timeline_js.append(f"tl.fromTo('#scene-{index}',{{clipPath:'inset(0 0 100% 0)'}},{{clipPath:'inset(0 0 0% 0)',duration:.62,ease:'power2.inOut'}},{start:.4f});")

@@ -133,7 +133,7 @@
     ],
     "refuse_subject_patterns": [
       "(?<!blank )(?<!closed )(?<!plain )(?<!clean )(?<!empty )(?<!unmarked )(?<!erased )\\b(documents?|signed|signature|logbooks?|ledgers?|contracts?|invoices?|newspapers?|certificates?|checklists?|clipboards?|forms?|letters?|labels?|signs?|posters?|screens?|monitors?|whiteboards?)\\b",
-      "\\b(archives?|archived|binders?|folders?|files?|filing|books?|bookshel(?:f|ves)|libraries|library|notebooks? (?:full|filled)|cardboard boxes|storage boxes|index cards?|spines?|machines?|machinery|equipment|devices?|pencils?|pens?|laptops?|computers?|servers?|keyboards?|packag\\w+|bottles?|gauges?|dials?|control panels?|dashboards?)\\b|\\b(?:blank|empty|white|plain) (?:sheets?|pages?|paper)\\b|\\b(?:sheets?|stacks?|piles?|reams?) of (?:blank |white |plain )?paper\\b"
+      "\\b(archives?|archived|binders?|books?|bookshel(?:f|ves)|libraries|library|notebooks? (?:full|filled)|cardboard boxes|storage boxes|index cards?|spines?|gauges?|dials?|control panels?|dashboards?)\\b|\\b(?:blank|empty|white|plain) (?:sheets?|pages?|paper)\\b|\\b(?:sheets?|stacks?|piles?|reams?) of (?:blank |white |plain )?paper\\b"
     ],
     "safe_subjects": [
       "a long empty concrete hall with tall skylights and a clean polished floor and no machines",
@@ -146,7 +146,11 @@
     "prompt_suffix": "Photographic still only. No lettering, words, pseudo-text, labels, numerals, logos, signatures, UI, screens, charts, diagrams, split panels, or before/after comparisons. Keep the designated negative space clean and empty.",
     "simpler_suffix": "Simple composition: one single subject, one plain background, one photograph, no secondary objects.",
     "subject_template": "A photograph of {subject}",
-    "art_direction_prefix": "Art direction: "
+    "art_direction_prefix": "Art direction: ",
+    "repair_words": true,
+    "repair_margin_px": 12,
+    "off_message_before_keeping_edges": 4,
+    "require_visual_anchor": true
   },
   "graphics": {
     "style": "editorial",
@@ -227,6 +231,21 @@
     },
     "closing": {
       "call_to_action_px": 52
+    },
+    "entrance": {
+      "start_alpha": 0.9,
+      "seconds": 0.3,
+      "rise_px": 18
+    },
+    "reframe": {
+      "minimum_seconds": 4.0,
+      "at": 0.5,
+      "scale": 1.16,
+      "origin": "62% 38%"
+    },
+    "backdrop": {
+      "blur_px": 28,
+      "brightness": 0.45
     }
   }
 }

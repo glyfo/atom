@@ -74,6 +74,25 @@ class HyperFramesProjectTest(unittest.TestCase):
         for variable in ("--metric-figure:400px", "--metric-label:70px", "--metric-min-height:950px", "--steps-width:540px", "--panel-width:450px", "--cta-size:60px"):
             self.assertIn(variable, document)
 
+    def test_entrance_reframe_and_backdrop_come_from_the_profile(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            bundle = self._bundle(Path(temporary))
+            scene = json.loads((bundle / "scene.json").read_text())
+            scene["style_profile"] = {"layout": {"entrance": {"start_alpha": 0.9, "seconds": 0.3, "rise_px": 18}, "reframe": {"minimum_seconds": 4, "at": 0.5, "scale": 1.16, "origin": "62% 38%"}, "backdrop": {"blur_px": 28, "brightness": 0.45}}}
+            scene["scenes"].insert(1, {"id": "number", "layout": "metric-highlight", "headline": "Why it fails", "duration_seconds": 5, "effects": [], "metric": {"value": "5%", "label": "of tools reach production"}})
+            scene["scenes"][2]["duration_seconds"] = 15
+            (bundle / "scene.json").write_text(json.dumps(scene))
+            with patch("atom_media.hyperframes.require_premium_quality"), patch("atom_media.hyperframes.HYPERFRAMES_DIR", Path(temporary) / "runtime"):
+                runtime = Path(temporary) / "runtime/node_modules/gsap/dist"
+                runtime.mkdir(parents=True)
+                (runtime / "gsap.min.js").write_text("window.gsap={timeline:()=>({set(){},fromTo(){},to(){},seek(){}})}")
+                document = (build_hyperframes_project(bundle) / "index.html").read_text()
+        self.assertIn("{y:18,autoAlpha:0.9},{y:0,autoAlpha:1,duration:0.3", document)  # the headline enters almost fully visible
+        self.assertIn("tl.set('#scene-2 .image-layer',{scale:1.160,transformOrigin:'62% 38%'}", document)  # the long picture (20 s) is cut once to a detail
+        self.assertNotIn("tl.set('#scene-1 .image-layer'", document)  # the 5 s scenes without a picture are not
+        self.assertIn('class="scene-image backdrop"', document)  # the figure card has the nearest picture, out of focus and dark
+        self.assertIn("filter:blur(28px) brightness(0.45)", document)
+
     def test_without_a_call_to_action_the_closing_is_what_it_was(self):
         with tempfile.TemporaryDirectory() as temporary:
             bundle = self._bundle(Path(temporary))

@@ -114,6 +114,18 @@ def blueprint_problems(blueprint: Mapping[str, object], brief: Mapping[str, obje
         found_writing = next((hit for hit in (rule.search(subject) for rule in _subject_rules(profile)) if hit), None)
         if found_writing:
             problems.append(f"{scene.get('id') or f'scene-{number}'}: the subject of the `image_prompt` is \"{found_writing.group(0)}\", something that carries writing, and the image model draws letters on it every time. Choose an object or a place with nothing on its surfaces (an empty hall, a desk, a chair, a lamp, a window, stairs, raw steel or wood, a road).")
+    imagery = profile.get("imagery") if isinstance(profile.get("imagery"), dict) else {}
+    if imagery.get("require_visual_anchor"):  # the object or place that the sentence is about must be the subject of the picture (the profile asks for it)
+        for number, scene in enumerate(scenes, 1):
+            if scene.get("visual_mode") != "generated_image" or not scene.get("image_prompt"):
+                continue
+            name = scene.get("id") or f"scene-{number}"
+            anchor = str(scene.get("visual_anchor") or "").strip()
+            words = [word[:5] for word in re.findall(r"[a-z]{4,}", anchor.lower())]
+            if not words:
+                problems.append(f"{name}: write `visual_anchor`, the one concrete object or place that its sentence is about (two to five words, for example \"the unlit station on the line\"), and make it the subject of the `image_prompt`.")
+            elif not all(word in str(scene.get("image_prompt")).lower() for word in words):
+                problems.append(f"{name}: the `image_prompt` does not show its `visual_anchor` (\"{anchor}\"): the picture must be of that object or place, in the first words of the prompt.")
     bookends = blueprint.get("bookend_assets")
     scene_prompts = {str(scene.get("image_prompt", "")).strip() for scene in scenes if scene.get("image_prompt")}
     for key in ("hook", "cta"):

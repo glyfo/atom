@@ -283,7 +283,7 @@ class AssetTests(unittest.TestCase):
         with mock.patch("atom_media.image_review.review", return_value=judge), mock.patch("atom_media.image_review.available", return_value=True):
             result, work = self.produce(self.with_image(), generator)
         record = json.loads((work / result["outputs"]["asset-set"] / "asset-plan.json").read_text())["assets"][0]
-        self.assertEqual(2, len(calls))
+        self.assertEqual(4, len(calls))  # the only scene is both the opening and the closing, and the profile gives those four tries before it keeps the doubt
         self.assertEqual([], record["defects"])
         self.assertEqual("off-message", record["attempts"][-1]["advisory"][0]["defect"])
         self.assertTrue(result["verdicts"]["images-are-clean"]["passed"])
@@ -422,8 +422,10 @@ class AssetTests(unittest.TestCase):
 
         result, work = self.produce(self.with_image(), generator)
         record = json.loads((work / result["outputs"]["asset-set"] / "asset-plan.json").read_text())["assets"][0]
-        self.assertEqual("text-in-image", record["attempts"][0]["defects"][0]["defect"])
+        # The profile repairs words where they are (OCR boxes blurred, no model): one picture, no second attempt, and the repair is on record.
+        self.assertEqual(1, len(calls))
         self.assertEqual([], record["defects"])
+        self.assertIn("words_blurred", json.dumps(record))
         self.assertEqual(2, len(record["attempts"]))
 
     def test_a_generated_image_is_kept_with_its_source_and_the_storyboard_points_to_it(self) -> None:

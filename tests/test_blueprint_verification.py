@@ -29,7 +29,7 @@ PICTURE = "A wide photograph of an empty bakery counter at dawn, one tray of bre
 
 def scene(number: int, quote: str, **extra: object) -> dict:
     base = {"id": f"scene-{number}", "narration": "The owner saw that the flour was bought three days too early every single week.", "on_screen_text": "Flour bought too early",
-            "visual_mode": "generated_image", "visual_direction": "a flour sack", "image_prompt": PICTURE.replace("bakery counter", f"flour sack {number}"), "diagram_steps": [], "source_quotes": [quote],
+            "visual_mode": "generated_image", "visual_direction": "a flour sack", "image_prompt": PICTURE.replace("bakery counter", f"flour sack {number}"), "visual_anchor": "a flour sack", "diagram_steps": [], "source_quotes": [quote],
             "layout": "split-editorial", "asset_required": True}
     return {**base, **extra}
 
@@ -90,6 +90,19 @@ class BlueprintVerificationTests(unittest.TestCase):
         with self.assertRaises(AtomSkillError) as caught:
             self.run_stage(draft)
         self.assertIn("Write it again", str(caught.exception))
+
+    def test_the_profile_of_the_factory_asks_every_picture_scene_for_an_anchor_that_its_prompt_shows(self) -> None:
+        profile = json.loads(self.profile.read_text())
+        self.assertTrue(profile["imagery"].get("require_visual_anchor"), "the editorial profile asks for it")
+        draft = blueprint()
+        del draft["scenes"][0]["visual_anchor"]
+        found = self.problems(draft)
+        self.assertTrue(any("scene-1" in item and "visual_anchor" in item for item in found), found)
+        draft["scenes"][0]["visual_anchor"] = "a hammer on a steel anvil"
+        found = self.problems(draft)
+        self.assertTrue(any("scene-1" in item and "does not show" in item for item in found), found)
+        profile["imagery"]["require_visual_anchor"] = False  # a profile that does not ask for it gets nothing
+        self.assertEqual([], self.skill.blueprint_problems(draft, brief(), profile, sample_treatment()))
 
     def test_diagram_steps_that_are_not_steps_of_a_process_are_refused(self) -> None:
         draft = blueprint()
