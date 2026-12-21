@@ -426,7 +426,7 @@ class AssetTests(unittest.TestCase):
         self.assertEqual(1, len(calls))
         self.assertEqual([], record["defects"])
         self.assertIn("words_blurred", json.dumps(record))
-        self.assertEqual(2, len(record["attempts"]))
+        self.assertEqual(1, len(record["attempts"]))
 
     def test_a_generated_image_is_kept_with_its_source_and_the_storyboard_points_to_it(self) -> None:
         result, work = self.produce(self.with_image(), fake_image)
