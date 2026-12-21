@@ -61,5 +61,29 @@ class WordsEvidenceTests(unittest.TestCase):
         self.assertEqual(self._kinds({"words_in_image": True}), ["text-in-image"])
 
 
+class VotingTests(unittest.TestCase):
+    def _run(self, answers: list[dict], votes: str = "3") -> dict:
+        from unittest import mock
+        import os
+        base = {"single_photograph": True, "words_in_image": False, "flat_opaque_block": False, "subject_visible": True, "in_focus": True, "supports_message": True, "cost_usd": 0.04, "tokens": {"input": 10, "output": 5}}
+        replies = iter({**base, **answer} for answer in answers)
+        with mock.patch.dict(os.environ, {"ATOM_IMAGE_REVIEW_VOTES": votes}), mock.patch.object(image_review, "_review_once", side_effect=lambda *_: next(replies)):
+            return image_review.review(Path("x.png"), {"on_screen_text": "a"})
+
+    def test_a_defect_that_only_one_reading_names_is_dropped(self) -> None:
+        verdict = self._run([{"supports_message": False}, {}, {}])
+        self.assertEqual([], image_review.defects_of(verdict))
+        self.assertAlmostEqual(0.12, verdict["cost_usd"])
+
+    def test_a_defect_that_most_readings_name_stays(self) -> None:
+        verdict = self._run([{"supports_message": False}, {"supports_message": False}, {}])
+        self.assertEqual(["off-message"], [item["defect"] for item in image_review.defects_of(verdict)])
+
+    def test_a_clean_first_reading_costs_one_call_and_one_vote_reads_once(self) -> None:
+        self.assertEqual(0.04, self._run([{}])["cost_usd"])
+        verdict = self._run([{"supports_message": False}], votes="1")
+        self.assertEqual(["off-message"], [item["defect"] for item in image_review.defects_of(verdict)])
+
+
 if __name__ == "__main__":
     unittest.main()

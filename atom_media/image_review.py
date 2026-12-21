@@ -52,7 +52,7 @@ def available() -> bool:
     return os.environ.get("ATOM_IMAGE_REVIEW", "off").lower() == "on" and shutil.which("claude") is not None
 
 
-def review(path: Path, scene: dict[str, Any] | None = None) -> dict[str, Any]:
+def _review_once(path: Path, scene: dict[str, Any] | None = None) -> dict[str, Any]:
     """The judgment of one picture, with what it cost, in ONE call. With the scene (on_screen_text, narration, image_prompt) it also says whether the picture supports the message.
     `{"unavailable": reason}` when it could not be made: that is never a pass."""
     if not available():
@@ -105,3 +105,33 @@ def defects_of(judgment: dict[str, Any]) -> list[dict[str, object]]:
     if judgment.get("flat_opaque_block") is True:
         found.append({"defect": "flat-block", "source": "vision", "notes": notes})
     return found
+
+
+def votes() -> int:
+    """How many readings decide a defect (the environment of the set of definitions: ATOM_IMAGE_REVIEW_VOTES, an odd number; 1 = one reading)."""
+    try:
+        return max(1, int(os.environ.get("ATOM_IMAGE_REVIEW_VOTES", "1") or 1))
+    except ValueError:
+        return 1
+
+
+def review(path: Path, scene: dict[str, Any] | None = None) -> dict[str, Any]:
+    """The judgment of one picture. A model that reads the same picture twice does not always say the same, so a reading that finds a defect is confirmed: the other readings
+    are made and the defects that most of them name are the verdict (a clean first reading is kept as it is: the deterministic checks stand behind it)."""
+    first = _review_once(path, scene)
+    count = votes()
+    if count <= 1 or "unavailable" in first or not defects_of(first):
+        return first
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=count - 1) as pool:
+        others = list(pool.map(lambda _: _review_once(path, scene), range(count - 1)))
+    readings = [first] + [item for item in others if "unavailable" not in item]
+    kinds = [frozenset(str(item["defect"]) for item in defects_of(reading)) for reading in readings]
+    wanted = {kind for kind in set().union(*kinds) if sum(1 for found in kinds if kind in found) * 2 > len(readings)}
+    chosen = next((reading for reading, found in zip(readings, kinds) if set(found) == wanted), None)
+    if chosen is None:  # no single reading is the majority: the clean one if the majority is clean, else the first that names a majority defect
+        chosen = next((reading for reading, found in zip(readings, kinds) if wanted and wanted <= set(found)), None) or next((reading for reading, found in zip(readings, kinds) if not found), first)
+    account: dict[str, Any] = {"cost_usd": sum(float(reading.get("cost_usd") or 0.0) for reading in readings)}
+    if all(isinstance(reading.get("tokens"), dict) for reading in readings):
+        account["tokens"] = {key: sum(int(reading["tokens"].get(key) or 0) for reading in readings) for key in ("input", "output")}
+    return {**chosen, **account, "votes": [sorted(found) for found in kinds], "decided": sorted(wanted)}

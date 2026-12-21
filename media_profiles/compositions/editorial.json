@@ -222,7 +222,8 @@
       "min_height_px": 900,
       "padding_px": 96,
       "show_source_quote": true,
-      "source_quote_px": 38
+      "source_quote_px": 46,
+      "source_quote_fade_percent": 18
     },
     "process": {
       "steps_left_px": 56,
@@ -230,7 +231,9 @@
       "panel_width_px": 468
     },
     "closing": {
-      "call_to_action_px": 52
+      "call_to_action_px": 56,
+      "detail_ratio": 0.66,
+      "detail_opacity": 1.0
     },
     "entrance": {
       "start_alpha": 0.9,
