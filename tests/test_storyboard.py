@@ -27,6 +27,14 @@ class StoryboardImagePathTest(unittest.TestCase):
         self.assertIsNone(normalized["scenes"][1]["image_path"])
         self.assertEqual(normalized["visual_style"], "editorial")
 
+    def test_what_the_director_meant_the_picture_to_show_is_kept(self):
+        source, storyboard = self.make_storyboard()
+        storyboard["scenes"][0].update({"scenario": " A chalk line half scuffed away on a factory floor. ", "visual_anchor": "a chalk line"})
+        normalized = validate_storyboard(storyboard, source, 30)
+        self.assertEqual("A chalk line half scuffed away on a factory floor.", normalized["scenes"][0]["scenario"])
+        self.assertEqual("a chalk line", normalized["scenes"][0]["visual_anchor"])
+        self.assertNotIn("scenario", normalized["scenes"][1])
+
     def test_relative_image_path_is_preserved(self):
         source, storyboard = self.make_storyboard(" assets/hero.png ")
         normalized = validate_storyboard(storyboard, source, 30)

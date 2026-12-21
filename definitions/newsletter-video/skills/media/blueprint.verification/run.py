@@ -115,6 +115,15 @@ def blueprint_problems(blueprint: Mapping[str, object], brief: Mapping[str, obje
         if found_writing:
             problems.append(f"{scene.get('id') or f'scene-{number}'}: the subject of the `image_prompt` is \"{found_writing.group(0)}\", something that carries writing, and the image model draws letters on it every time. Choose an object or a place with nothing on its surfaces (an empty hall, a desk, a chair, a lamp, a window, stairs, raw steel or wood, a road).")
     imagery = profile.get("imagery") if isinstance(profile.get("imagery"), dict) else {}
+    if imagery.get("require_scenario"):  # a picture is a moment in a real place: the scene says which one before the prompt is written (the profile asks for it)
+        minimum_scenario, minimum_prompt = int(imagery.get("scenario_minimum_words") or 14), int(imagery.get("image_prompt_minimum_words") or 0)
+        pictures = [(f"scene-{number}" if not scene.get("id") else str(scene["id"]), scene) for number, scene in enumerate(scenes, 1) if scene.get("visual_mode") == "generated_image" and scene.get("image_prompt")]
+        pictures += [(f"bookend_assets.{key}", item) for key, item in ((key, (blueprint.get("bookend_assets") or {}).get(key)) for key in ("hook", "cta")) if isinstance(item, dict) and item.get("image_prompt")]  # type: ignore[union-attr]
+        for name, item in pictures:
+            if len(str(item.get("scenario") or "").split()) < minimum_scenario:
+                problems.append(f"{name}: write its `scenario`, one or two sentences of at least {minimum_scenario} words about a concrete moment in a real place that tells the idea of its sentence (where we are, what is there, what has happened, the trace that tells it), and build the `image_prompt` from it.")
+            elif len(str(item.get("image_prompt")).split()) < minimum_prompt:
+                problems.append(f"{name}: the `image_prompt` has {len(str(item.get('image_prompt')).split())} words: write at least {minimum_prompt}, the scenario as the brief of a photograph (hero, place with supporting elements at three depths, camera, light, colours, negative space).")
     if imagery.get("require_visual_anchor"):  # the object or place that the sentence is about must be the subject of the picture (the profile asks for it)
         for number, scene in enumerate(scenes, 1):
             if scene.get("visual_mode") != "generated_image" or not scene.get("image_prompt"):

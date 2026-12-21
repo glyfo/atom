@@ -43,7 +43,7 @@ def scene_text(scene: dict[str, Any] | None) -> str:
     """The scene as the judge reads it: the sentence on the screen first, then what is said and what was asked of the model. Empty when the scene has no sentence."""
     if not scene or not any(str(scene.get(key) or "").strip() for key in ("on_screen_text", "narration")):
         return ""
-    labels = (("on_screen_text", "Sentence on screen"), ("narration", "Narration"), ("image_prompt", "Prompt the image model was given"))
+    labels = (("on_screen_text", "Sentence on screen"), ("narration", "Narration"), ("scenario", "Moment that the picture was meant to show"), ("image_prompt", "Prompt the image model was given"))
     return "\n".join(f"{label}: {str(scene[key]).strip()}" for key, label in labels if str(scene.get(key) or "").strip())
 
 

@@ -35,9 +35,13 @@ class BlueprintAgentContractTest(unittest.TestCase):
             self.assertIn(word, self.text)
 
     def test_each_picture_stands_for_the_idea_of_its_scene(self) -> None:
-        for word in ("Each picture must stand for the idea of ITS scene", "what should a viewer understand or feel at this sentence?", "an open blank notebook with an erased page",
-                     "a line of identical stations with one lit", "a signed document under a lamp", "Never choose an object that has no relation to the sentence"):
+        for word in ("Each picture must stand for the idea of ITS scene", "what should a viewer understand or feel at this sentence?", "Never choose an object that has no relation to the sentence"):
             self.assertIn(word, self.text)
+
+    def test_the_look_of_the_pictures_comes_from_the_style_profile_and_the_scenario_from_the_director(self) -> None:
+        for word in ("## Scenario first", "`imagery.visual_style`", "`scenario`", "`visual_anchor`", "`approaches`", "Nothing in the profile is a fixed list of subjects", "different in every scene"):
+            self.assertIn(word, self.text)
+        self.assertNotIn("a signed document under a lamp", self.text)  # no subject is fixed in the instructions: the profile says what kind of image tells a kind of sentence
 
     def test_count_in_words_is_not_a_data_graphic(self) -> None:
         self.assertIn("A count written in words", self.text)

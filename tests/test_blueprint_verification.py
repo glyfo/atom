@@ -24,12 +24,14 @@ SOURCE = (
 Q = ["A bakery in Lima threw away a fifth of its flour.", "The weekly report said 20% of the weekly flour order ends up in the bin.",
      "The bakery counts at closing, orders at night and bakes the next morning from what is left.", "Now the owner can plan each morning from the real stock instead of from a guess."]
 STEPS = ["Count at closing", "Order at night", "Bake from what is left"]
-PICTURE = "A wide photograph of an empty bakery counter at dawn, one tray of bread in sharp focus, soft window light, clean negative space above."
+PICTURE = ("A tray of fresh bread in sharp focus on an empty bakery counter at dawn, with a flour-dusted wooden peel leaning in the foreground and a row of shuttered shelves and a pale window in the background, "
+           "wide eye-level view with a 35 mm lens, soft low window light from the left, warm amber highlights over muted steel grey shadows, clean negative space across the upper third.")
+SCENARIO = "A bakery counter at dawn before the shop opens, one tray of bread ready and the shelves behind it still shuttered, so the day starts from what is left."
 
 
 def scene(number: int, quote: str, **extra: object) -> dict:
     base = {"id": f"scene-{number}", "narration": "The owner saw that the flour was bought three days too early every single week.", "on_screen_text": "Flour bought too early",
-            "visual_mode": "generated_image", "visual_direction": "a flour sack", "image_prompt": PICTURE.replace("bakery counter", f"flour sack {number}"), "visual_anchor": "a flour sack", "diagram_steps": [], "source_quotes": [quote],
+            "visual_mode": "generated_image", "visual_direction": "a flour sack", "image_prompt": PICTURE.replace("bakery counter", f"flour sack {number}"), "visual_anchor": "a flour sack", "scenario": SCENARIO, "diagram_steps": [], "source_quotes": [quote],
             "layout": "split-editorial", "asset_required": True}
     return {**base, **extra}
 
@@ -42,8 +44,8 @@ def blueprint() -> dict:
         scene(4, Q[3], layout="evidence-card", visual_mode="generated_image"),
     ]
     return {"title": "A bakery stops wasting flour", "narrative": {"language": "en", "opening": "A fifth of the flour was wasted", "beats": [s["narration"] for s in scenes], "closing": "Plan from the real stock"}, "scenes": scenes,
-            "bookend_assets": {"hook": {"visual_direction": "wide", "image_prompt": "A wide photograph of a quiet bakery street at dawn, the shop front lit and sharp, clean negative space in the sky."},
-                               "cta": {"visual_direction": "close", "image_prompt": "A single loaf resting on a clean wooden board by a window, close framing, warm morning light, negative space on the left."}}}
+            "bookend_assets": {"hook": {"visual_direction": "wide", "scenario": SCENARIO, "image_prompt": PICTURE.replace("tray of fresh bread", "shop front lit and sharp")},
+                               "cta": {"visual_direction": "close", "scenario": SCENARIO, "image_prompt": PICTURE.replace("tray of fresh bread", "single loaf")}}}
 
 
 def brief() -> dict:
@@ -103,6 +105,17 @@ class BlueprintVerificationTests(unittest.TestCase):
         self.assertTrue(any("scene-1" in item and "does not show" in item for item in found), found)
         profile["imagery"]["require_visual_anchor"] = False  # a profile that does not ask for it gets nothing
         self.assertEqual([], self.skill.blueprint_problems(draft, brief(), profile, sample_treatment()))
+
+    def test_every_picture_needs_a_scenario_and_a_prompt_that_is_a_brief_of_a_photograph(self) -> None:
+        self.assertTrue(json.loads(self.profile.read_text())["imagery"].get("require_scenario"), "the editorial profile asks for it")
+        draft = blueprint()
+        del draft["scenes"][0]["scenario"]
+        draft["scenes"][3]["image_prompt"] = "A flour sack 4 on a counter."
+        draft["bookend_assets"]["hook"]["scenario"] = "A street."
+        found = self.problems(draft)
+        self.assertTrue(any("scene-1" in item and "`scenario`" in item for item in found), found)
+        self.assertTrue(any("scene-4" in item and "words: write at least 40" in item for item in found), found)
+        self.assertTrue(any("bookend_assets.hook" in item and "`scenario`" in item for item in found), found)
 
     def test_diagram_steps_that_are_not_steps_of_a_process_are_refused(self) -> None:
         draft = blueprint()

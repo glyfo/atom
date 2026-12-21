@@ -371,6 +371,9 @@ def validate_storyboard(value: dict[str, Any], source: str, duration_seconds: in
             "image_path": (image_path.strip() or None) if image_path is not None else None,
             "source_quotes": quotes,
         }
+        for note in ("scenario", "visual_anchor"):  # what the director meant the picture to show: kept for the people and the reviewers that read the scene after it
+            if isinstance(scene.get(note), str) and scene[note].strip():
+                normalized_scene[note] = scene[note].strip()
         if style_id == PREMIUM_V2_STYLE:
             normalized_scene["layout"] = layout
             normalized_scene["asset_required"] = asset_required
@@ -430,6 +433,8 @@ def validate_storyboard(value: dict[str, Any], source: str, duration_seconds: in
                 "image_path": supplied.get("image_path") if isinstance(supplied.get("image_path"), str) else None,
                 "asset_required": True,
             }
+            if isinstance(supplied.get("scenario"), str) and supplied["scenario"].strip():
+                bookend_assets[scene_id]["scenario"] = supplied["scenario"].strip()
     result = {
         "schema_version": SCHEMA,
         "visual_style": style_id or "editorial",

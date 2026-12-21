@@ -101,7 +101,7 @@ def _write_review(project: Path, storyboard: dict[str, Any], assets: list[dict[s
 
 def _message_scene(storyboard: dict[str, Any], scene: dict[str, Any]) -> dict[str, Any]:
     """What the judge reads of a scene. The hook and the call to action keep their sentence in the storyboard, not in the scene."""
-    text = {"on_screen_text": scene.get("on_screen_text"), "narration": scene.get("narration"), "image_prompt": scene.get("image_prompt")}
+    text = {"on_screen_text": scene.get("on_screen_text"), "narration": scene.get("narration"), "scenario": scene.get("scenario"), "image_prompt": scene.get("image_prompt")}
     fallback = {"hook": storyboard.get("hook"), "cta": storyboard.get("closing_cta")}.get(str(scene.get("id")))
     if not text["on_screen_text"] and fallback:
         text["on_screen_text"] = fallback

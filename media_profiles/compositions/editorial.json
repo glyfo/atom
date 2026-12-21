@@ -124,7 +124,8 @@
   "imagery": {
     "mode": "documentary-editorial",
     "prompt_rules": [
-      "one clear photographic subject",
+      "one clear hero subject in a real, lived-in setting with depth (foreground, middle ground, background)",
+      "35 mm documentary photograph, natural film-like colour grading, fine grain",
       "motivated light",
       "photograph only, no typography or infographic",
       "no words, letters, labels, screens, logos, or watermarks",
@@ -150,7 +151,57 @@
     "repair_words": true,
     "repair_margin_px": 12,
     "off_message_before_keeping_edges": 4,
-    "require_visual_anchor": true
+    "require_visual_anchor": true,
+    "require_scenario": true,
+    "scenario_minimum_words": 14,
+    "image_prompt_minimum_words": 40,
+    "visual_style": {
+      "world": "the working world of the newsletter seen as a documentary photographer would: real industrial and civic places that are lived in and orderly, with depth, scale and signs of use",
+      "palette": "deep green shadows, warm amber highlights, muted steel grey",
+      "camera": "35 mm documentary lens, eye level or slightly low, one clear plane of focus with natural depth of field",
+      "light": "natural and motivated: window, skylight, dawn or dusk, never flat studio light",
+      "texture": "film-like grading with fine grain; worn, honest surfaces",
+      "recurring_motifs": [
+        "a line that recedes toward a vanishing point",
+        "one point of warm light in a darker space"
+      ],
+      "approaches": [
+        {
+          "when": "something fades, is forgotten or is repeated",
+          "show": "a trace that wears away or returns: a marked line scuffed by use, footprints filling with snow, a repair that fails again"
+        },
+        {
+          "when": "few things reach an end or succeed",
+          "show": "a long dark way with a single lit opening at its end"
+        },
+        {
+          "when": "a unit that produces",
+          "show": "one precise part in sharp focus on a line that recedes behind it"
+        },
+        {
+          "when": "a sequence of stages",
+          "show": "steps, stations or flights of stairs in perspective, the way up visible"
+        },
+        {
+          "when": "control, rules or accountability",
+          "show": "a gate, a checkpoint, a bridge with an inspection lamp, a heavy door"
+        },
+        {
+          "when": "something unfinished or likely to be cancelled",
+          "show": "scaffolding or a half-built structure at dusk"
+        },
+        {
+          "when": "the opening of an idea",
+          "show": "a wide view of the whole place from a high point"
+        }
+      ],
+      "avoid": [
+        "writing of any kind, screens, dials, labels",
+        "two photographs in one frame or a comparison of one item against others",
+        "the same hero or setting in two scenes of one video",
+        "a mood without a subject (haze, empty rooms, plain walls)"
+      ]
+    }
   },
   "graphics": {
     "style": "editorial",
