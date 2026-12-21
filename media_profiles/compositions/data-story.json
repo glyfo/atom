@@ -1,6 +1,6 @@
 {
   "id": "data-story",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Evidence-led scenes that give metrics and source excerpts clear visual hierarchy.",
   "pattern": "insight-breakdown-cta",
   "effects_recipe": "data-story",
@@ -38,5 +38,43 @@
     ],
     "default": "cut",
     "wipe_seconds": 0.35
+  },
+  "captions": {
+    "never_end_a_page_with": [
+      "the",
+      "a",
+      "an",
+      "of",
+      "in",
+      "on",
+      "at",
+      "to",
+      "for",
+      "from",
+      "with",
+      "by",
+      "and",
+      "or",
+      "but",
+      "that",
+      "what",
+      "which",
+      "its",
+      "their",
+      "his",
+      "her",
+      "our",
+      "your",
+      "is",
+      "are",
+      "was",
+      "were",
+      "than",
+      "as",
+      "into",
+      "over",
+      "about"
+    ],
+    "minimum_words_in_a_page": 3
   }
 }

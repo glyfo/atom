@@ -1,0 +1,442 @@
+{
+  "resourceSpans": [
+    {
+      "resource": {
+        "attributes": [
+          {
+            "key": "service.name",
+            "value": {
+              "stringValue": "atom-cli"
+            }
+          },
+          {
+            "key": "service.version",
+            "value": {
+              "stringValue": "0.5.77"
+            }
+          }
+        ]
+      },
+      "scopeSpans": [
+        {
+          "scope": {
+            "name": "atom.test",
+            "version": "1.0"
+          },
+          "spans": [
+            {
+              "traceId": "2e2cc0abd7484e4fad2a1abad963c3e9",
+              "spanId": "d81a6c9fbb9d4f97",
+              "parentSpanId": "",
+              "name": "atom.test",
+              "kind": 3,
+              "startTimeUnixNano": "1797819054306744000",
+              "endTimeUnixNano": "1797819065215110000",
+              "attributes": [
+                {
+                  "key": "gen_ai.provider.name",
+                  "value": {
+                    "stringValue": "atom"
+                  }
+                },
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "skill-test"
+                  }
+                },
+                {
+                  "key": "atom.test.profile",
+                  "value": {
+                    "stringValue": "gpu"
+                  }
+                },
+                {
+                  "key": "atom.result",
+                  "value": {
+                    "stringValue": "failed"
+                  }
+                },
+                {
+                  "key": "server.address",
+                  "value": {
+                    "stringValue": "10.78.1.141"
+                  }
+                },
+                {
+                  "key": "server.port",
+                  "value": {
+                    "intValue": "9077"
+                  }
+                },
+                {
+                  "key": "error.type",
+                  "value": {
+                    "stringValue": "AtomClientError"
+                  }
+                },
+                {
+                  "key": "error.message",
+                  "value": {
+                    "stringValue": "code-generation output failed deterministic validation: defines_square_function, has_type_hint, has_docstring, square_expression, square_examples"
+                  }
+                }
+              ],
+              "status": {
+                "code": 2,
+                "message": "code-generation output failed deterministic validation: defines_square_function, has_type_hint, has_docstring, square_expression, square_examples"
+              }
+            },
+            {
+              "traceId": "2e2cc0abd7484e4fad2a1abad963c3e9",
+              "spanId": "a38fe3708c2b49c5",
+              "parentSpanId": "d81a6c9fbb9d4f97",
+              "name": "atom.gpu.snapshot.before",
+              "kind": 3,
+              "startTimeUnixNano": "1797819054306744000",
+              "endTimeUnixNano": "1797819056892861000",
+              "attributes": [
+                {
+                  "key": "atom.gpu.snapshot",
+                  "value": {
+                    "stringValue": "{\"available\": true, \"driver_version\": \"621.40\", \"max_sm_clock_mhz\": 3090.0, \"memory_free_mb\": 6672, \"memory_total_mb\": 8151, \"memory_used_mb\": 1228, \"name\": \"NVIDIA GeForce RTX 5060 Laptop GPU\", \"power_w\": 4.87, \"process_attribution\": \"pid_match\", \"process_query_supported\": true, \"processes\": [{\"atom\": {\"atom_service\": \"llama.cpp\", \"model\": \"lfm3-1.7b\"}, \"memory_used_mb\": null, \"name\": \"C:\\\\Users\\\\afuentes_externo\\\\AppData\\\\Local\\\\Atom\\\\runtimes\\\\b12835-cuda-12.4-x64\\\\llama-server.exe\", \"pid\": 55392}], \"sm_clock_mhz\": 180.0, \"temperature_c\": 46.19, \"throttle_reasons\": [], \"utilization_gpu_percent\": 0}"
+                  }
+                },
+                {
+                  "key": "atom.gpu.name",
+                  "value": {
+                    "stringValue": "NVIDIA GeForce RTX 5060 Laptop GPU"
+                  }
+                },
+                {
+                  "key": "atom.gpu.available",
+                  "value": {
+                    "boolValue": true
+                  }
+                },
+                {
+                  "key": "atom.gpu.process_attribution",
+                  "value": {
+                    "stringValue": "pid_match"
+                  }
+                },
+                {
+                  "key": "atom.inference.acceleration",
+                  "value": {
+                    "stringValue": "{\"device\": \"NVIDIA GeForce RTX 5060 Laptop GPU\", \"fit_target_mb\": 2304, \"offloaded_layers\": \"25/25\", \"reason\": null, \"requested\": true, \"startup_elapsed_ms\": 1953, \"status\": \"gpu\", \"tuning\": {\"applied\": {\"cache_type_k\": \"q8_0\", \"cache_type_v\": \"q8_0\", \"context_size\": 8192, \"fit_target_mb\": 2304, \"flash_attention\": \"on\", \"log_verbosity\": 4, \"mmproj_offload\": false, \"parallel\": 1}, \"requested\": {\"cache_type_k\": \"q8_0\", \"cache_type_v\": \"q8_0\", \"context_size\": 8192, \"flash_attention\": \"on\", \"mmproj_offload\": false, \"parallel\": 1}, \"unsupported\": []}}"
+                  }
+                },
+                {
+                  "key": "atom.bootstrap.status",
+                  "value": {
+                    "stringValue": "ready"
+                  }
+                },
+                {
+                  "key": "atom.gpu.memory_total_mb",
+                  "value": {
+                    "intValue": "8151"
+                  }
+                },
+                {
+                  "key": "atom.gpu.memory_free_mb",
+                  "value": {
+                    "intValue": "6672"
+                  }
+                },
+                {
+                  "key": "atom.bootstrap.elapsed_ms",
+                  "value": {
+                    "intValue": "28969"
+                  }
+                }
+              ],
+              "status": {
+                "code": 1,
+                "message": ""
+              }
+            },
+            {
+              "traceId": "2e2cc0abd7484e4fad2a1abad963c3e9",
+              "spanId": "c52471ba3bc446ab",
+              "parentSpanId": "d81a6c9fbb9d4f97",
+              "name": "atom.gpu.text-generation",
+              "kind": 3,
+              "startTimeUnixNano": "1797819056893113000",
+              "endTimeUnixNano": "1797819059476335000",
+              "attributes": [
+                {
+                  "key": "atom.test.run",
+                  "value": {
+                    "intValue": "1"
+                  }
+                },
+                {
+                  "key": "atom.capability",
+                  "value": {
+                    "stringValue": "text-generation"
+                  }
+                },
+                {
+                  "key": "gen_ai.input.messages",
+                  "value": {
+                    "stringValue": "Summarize this incident in three concise bullet points: the checkout service failed for 12 minutes, 8% of payments were declined, retries recovered most orders, and no customer data was lost. Include the duration, payment impact, recovery, and data status."
+                  }
+                },
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "text-generation"
+                  }
+                },
+                {
+                  "key": "gen_ai.request.model",
+                  "value": {
+                    "stringValue": "lfm3-1.7b"
+                  }
+                },
+                {
+                  "key": "atom.elapsed_ms",
+                  "value": {
+                    "intValue": "2583"
+                  }
+                },
+                {
+                  "key": "atom.validation.status",
+                  "value": {
+                    "stringValue": "passed"
+                  }
+                },
+                {
+                  "key": "atom.validation.checks",
+                  "value": {
+                    "stringValue": "{\"duration_preserved\": true, \"no_data_loss_preserved\": true, \"nonempty_text\": true, \"payment_impact_preserved\": true, \"recovery_preserved\": true, \"three_bullet_summary\": true}"
+                  }
+                },
+                {
+                  "key": "gen_ai.output.messages",
+                  "value": {
+                    "stringValue": "- **Duration:** The checkout service experienced a failure for 12 minutes.  \n- **Payment impact:** Approximately 8% of payments were declined; retries recovered the majority of orders.  \n- **Data status:** No customer data was lost\u2014all transactions and records remained intact."
+                  }
+                },
+                {
+                  "key": "atom.usage.raw",
+                  "value": {
+                    "stringValue": "{\"completion_tokens\": 216, \"performance\": {\"gpu\": {\"available\": true, \"driver_version\": \"621.40\", \"max_power_w\": 73.86, \"max_sm_clock_mhz\": 3090.0, \"mean_sm_clock_mhz\": 1762, \"min_memory_free_mb\": 6672, \"min_sm_clock_mhz\": 180.0, \"name\": \"NVIDIA GeForce RTX 5060 Laptop GPU\", \"peak_memory_used_mb\": 1228, \"peak_temperature_c\": 56.53, \"peak_utilization_gpu_percent\": 88, \"process_attribution\": \"pid_match\", \"processes\": [], \"samples\": 4, \"throttle_reasons_seen\": [\"software_power_cap\"]}, \"server_elapsed_ms\": 1782}, \"prompt_tokens\": 64, \"prompt_tokens_details\": {\"cached_tokens\": 0}, \"runtime_timings\": {\"cache_n\": 0, \"predicted_ms\": 1044.134, \"predicted_n\": 216, \"predicted_per_second\": 205.91226796560593, \"predicted_per_token_ms\": 4.856437209302325, \"prompt_ms\": 311.695, \"prompt_n\": 64, \"prompt_per_second\": 205.328927316768, \"prompt_per_token_ms\": 4.870234375}, \"source\": \"llama.cpp.usage\", \"total_tokens\": 280}"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.input_tokens",
+                  "value": {
+                    "intValue": "64"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.output_tokens",
+                  "value": {
+                    "intValue": "216"
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.total_tokens",
+                  "value": {
+                    "intValue": "280"
+                  }
+                },
+                {
+                  "key": "atom.usage.status",
+                  "value": {
+                    "stringValue": "reported"
+                  }
+                },
+                {
+                  "key": "atom.usage.source",
+                  "value": {
+                    "stringValue": "llama.cpp.usage"
+                  }
+                },
+                {
+                  "key": "atom.server.elapsed_ms",
+                  "value": {
+                    "intValue": "1782"
+                  }
+                },
+                {
+                  "key": "atom.gpu.metrics",
+                  "value": {
+                    "stringValue": "{\"available\": true, \"driver_version\": \"621.40\", \"max_power_w\": 73.86, \"max_sm_clock_mhz\": 3090.0, \"mean_sm_clock_mhz\": 1762, \"min_memory_free_mb\": 6672, \"min_sm_clock_mhz\": 180.0, \"name\": \"NVIDIA GeForce RTX 5060 Laptop GPU\", \"peak_memory_used_mb\": 1228, \"peak_temperature_c\": 56.53, \"peak_utilization_gpu_percent\": 88, \"process_attribution\": \"pid_match\", \"processes\": [], \"samples\": 4, \"throttle_reasons_seen\": [\"software_power_cap\"]}"
+                  }
+                },
+                {
+                  "key": "atom.performance.prompt_tokens_per_second",
+                  "value": {
+                    "doubleValue": 205.328927316768
+                  }
+                },
+                {
+                  "key": "atom.performance.output_tokens_per_second",
+                  "value": {
+                    "doubleValue": 205.91226796560593
+                  }
+                },
+                {
+                  "key": "atom.performance.runtime_timings",
+                  "value": {
+                    "stringValue": "{\"cache_n\": 0, \"predicted_ms\": 1044.134, \"predicted_n\": 216, \"predicted_per_second\": 205.91226796560593, \"predicted_per_token_ms\": 4.856437209302325, \"prompt_ms\": 311.695, \"prompt_n\": 64, \"prompt_per_second\": 205.328927316768, \"prompt_per_token_ms\": 4.870234375}"
+                  }
+                },
+                {
+                  "key": "gen_ai.response.model",
+                  "value": {
+                    "stringValue": "lfm3-1.7b"
+                  }
+                }
+              ],
+              "status": {
+                "code": 1,
+                "message": ""
+              }
+            },
+            {
+              "traceId": "2e2cc0abd7484e4fad2a1abad963c3e9",
+              "spanId": "3b0180bd57294eae",
+              "parentSpanId": "d81a6c9fbb9d4f97",
+              "name": "atom.gpu.code-generation",
+              "kind": 3,
+              "startTimeUnixNano": "1797819059478425000",
+              "endTimeUnixNano": "1797819065137836000",
+              "attributes": [
+                {
+                  "key": "atom.test.run",
+                  "value": {
+                    "intValue": "1"
+                  }
+                },
+                {
+                  "key": "atom.capability",
+                  "value": {
+                    "stringValue": "code-generation"
+                  }
+                },
+                {
+                  "key": "gen_ai.input.messages",
+                  "value": {
+                    "stringValue": "Return only Python code. Define square(number) for integers and floats. It must return number * number, include a type hint and a short docstring, and handle negative values correctly."
+                  }
+                },
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "code-generation"
+                  }
+                },
+                {
+                  "key": "gen_ai.request.model",
+                  "value": {
+                    "stringValue": "lfm3-1.7b"
+                  }
+                },
+                {
+                  "key": "atom.validation.status",
+                  "value": {
+                    "stringValue": "failed"
+                  }
+                },
+                {
+                  "key": "error.type",
+                  "value": {
+                    "stringValue": "AtomClientError"
+                  }
+                },
+                {
+                  "key": "error.message",
+                  "value": {
+                    "stringValue": "code-generation output failed deterministic validation: defines_square_function, has_type_hint, has_docstring, square_expression, square_examples"
+                  }
+                }
+              ],
+              "status": {
+                "code": 2,
+                "message": "code-generation output failed deterministic validation: defines_square_function, has_type_hint, has_docstring, square_expression, square_examples"
+              }
+            },
+            {
+              "traceId": "2e2cc0abd7484e4fad2a1abad963c3e9",
+              "spanId": "9b268269b9bf426c",
+              "parentSpanId": "d81a6c9fbb9d4f97",
+              "name": "atom.gpu.snapshot.after",
+              "kind": 3,
+              "startTimeUnixNano": "1797819065214951000",
+              "endTimeUnixNano": "1797819065214951000",
+              "attributes": [
+                {
+                  "key": "atom.gpu.snapshot",
+                  "value": {
+                    "stringValue": "{\"available\": true, \"driver_version\": \"621.40\", \"max_sm_clock_mhz\": 3090.0, \"memory_free_mb\": 6672, \"memory_total_mb\": 8151, \"memory_used_mb\": 1228, \"name\": \"NVIDIA GeForce RTX 5060 Laptop GPU\", \"power_w\": 62.37, \"process_attribution\": \"pid_match\", \"process_query_supported\": true, \"processes\": [{\"atom\": {\"atom_service\": \"llama.cpp\", \"model\": \"lfm3-1.7b\"}, \"memory_used_mb\": null, \"name\": \"C:\\\\Users\\\\afuentes_externo\\\\AppData\\\\Local\\\\Atom\\\\runtimes\\\\b12835-cuda-12.4-x64\\\\llama-server.exe\", \"pid\": 55392}], \"sm_clock_mhz\": 2385.0, \"temperature_c\": 60.31, \"throttle_reasons\": [\"software_power_cap\"], \"utilization_gpu_percent\": 87}"
+                  }
+                },
+                {
+                  "key": "atom.gpu.name",
+                  "value": {
+                    "stringValue": "NVIDIA GeForce RTX 5060 Laptop GPU"
+                  }
+                },
+                {
+                  "key": "atom.gpu.available",
+                  "value": {
+                    "boolValue": true
+                  }
+                },
+                {
+                  "key": "atom.gpu.process_attribution",
+                  "value": {
+                    "stringValue": "pid_match"
+                  }
+                },
+                {
+                  "key": "atom.inference.acceleration",
+                  "value": {
+                    "stringValue": "{\"device\": \"NVIDIA GeForce RTX 5060 Laptop GPU\", \"fit_target_mb\": 2304, \"offloaded_layers\": \"25/25\", \"reason\": null, \"requested\": true, \"startup_elapsed_ms\": 1953, \"status\": \"gpu\", \"tuning\": {\"applied\": {\"cache_type_k\": \"q8_0\", \"cache_type_v\": \"q8_0\", \"context_size\": 8192, \"fit_target_mb\": 2304, \"flash_attention\": \"on\", \"log_verbosity\": 4, \"mmproj_offload\": false, \"parallel\": 1}, \"requested\": {\"cache_type_k\": \"q8_0\", \"cache_type_v\": \"q8_0\", \"context_size\": 8192, \"flash_attention\": \"on\", \"mmproj_offload\": false, \"parallel\": 1}, \"unsupported\": []}}"
+                  }
+                },
+                {
+                  "key": "atom.bootstrap.status",
+                  "value": {
+                    "stringValue": "ready"
+                  }
+                },
+                {
+                  "key": "atom.gpu.memory_total_mb",
+                  "value": {
+                    "intValue": "8151"
+                  }
+                },
+                {
+                  "key": "atom.gpu.memory_free_mb",
+                  "value": {
+                    "intValue": "6672"
+                  }
+                },
+                {
+                  "key": "atom.bootstrap.elapsed_ms",
+                  "value": {
+                    "intValue": "28969"
+                  }
+                }
+              ],
+              "status": {
+                "code": 1,
+                "message": ""
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "atom": {
+    "trace_format": "otlp-json",
+    "trace_id": "2e2cc0abd7484e4fad2a1abad963c3e9",
+    "profile": "gpu"
+  }
+}

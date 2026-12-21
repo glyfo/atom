@@ -1,0 +1,97 @@
+{
+  "id": "atom-01",
+  "package": "atom-server",
+  "version": "0.6.5",
+  "platform": "windows",
+  "windows_version": "10.0.26300",
+  "python_version": "3.12.10",
+  "cpu": "AMD64 Family 26 Model 36 Stepping 0, AuthenticAMD",
+  "ram_mb": 32073,
+  "disk_free_mb": 332593,
+  "gpu": {
+    "available": true,
+    "name": "NVIDIA GeForce RTX 5060 Laptop GPU",
+    "memory_total_mb": 8151,
+    "memory_free_mb": 6672,
+    "driver_version": "621.40",
+    "utilization_gpu_percent": 87,
+    "memory_used_mb": 1228,
+    "process_query_supported": true,
+    "processes": [
+      {
+        "pid": 55392,
+        "name": "C:\\Users\\afuentes_externo\\AppData\\Local\\Atom\\runtimes\\b12835-cuda-12.4-x64\\llama-server.exe",
+        "memory_used_mb": null,
+        "atom": {
+          "atom_service": "llama.cpp",
+          "model": "lfm3-1.7b"
+        }
+      }
+    ],
+    "temperature_c": 60.31,
+    "power_w": 62.37,
+    "sm_clock_mhz": 2385.0,
+    "max_sm_clock_mhz": 3090.0,
+    "throttle_reasons": [
+      "software_power_cap"
+    ],
+    "process_attribution": "pid_match"
+  },
+  "software": {
+    "python": {
+      "available": true
+    },
+    "llama-server": {
+      "available": true,
+      "path": "C:\\Users\\afuentes_externo\\AppData\\Local\\Atom\\runtimes\\b12835-cuda-12.4-x64\\llama-server.exe",
+      "acceleration": {
+        "status": "gpu",
+        "requested": true,
+        "device": "NVIDIA GeForce RTX 5060 Laptop GPU",
+        "offloaded_layers": "25/25",
+        "fit_target_mb": 2304,
+        "startup_elapsed_ms": 1953,
+        "tuning": {
+          "requested": {
+            "context_size": 8192,
+            "parallel": 1,
+            "flash_attention": "on",
+            "cache_type_k": "q8_0",
+            "cache_type_v": "q8_0",
+            "mmproj_offload": false
+          },
+          "applied": {
+            "context_size": 8192,
+            "parallel": 1,
+            "flash_attention": "on",
+            "cache_type_k": "q8_0",
+            "cache_type_v": "q8_0",
+            "mmproj_offload": false,
+            "fit_target_mb": 2304,
+            "log_verbosity": 4
+          },
+          "unsupported": []
+        },
+        "reason": null
+      }
+    },
+    "runtime": {
+      "connected": true
+    }
+  },
+  "gpu_admission": {
+    "queued_images": 0,
+    "active_images": 0,
+    "active_background_gpu_jobs": 0,
+    "holders": []
+  },
+  "bootstrap": {
+    "status": "ready",
+    "completed_at": 1797819027,
+    "elapsed_ms": 28969
+  },
+  "video": {
+    "id": "wan21-t2v-1.3b-q4",
+    "ready": true
+  }
+}

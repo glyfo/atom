@@ -1,0 +1,273 @@
+{
+  "schema": "atom.test.gpu-manifest/v1",
+  "result": "failed",
+  "profile": "gpu",
+  "server_version": "0.6.5",
+  "runs_requested": 1,
+  "runs_completed": 1,
+  "hardware_before": {
+    "gpu": {
+      "available": true,
+      "name": "NVIDIA GeForce RTX 5060 Laptop GPU",
+      "memory_total_mb": 8151,
+      "memory_free_mb": 6672,
+      "driver_version": "621.40",
+      "utilization_gpu_percent": 0,
+      "memory_used_mb": 1228,
+      "process_query_supported": true,
+      "processes": [
+        {
+          "pid": 55392,
+          "name": "C:\\Users\\afuentes_externo\\AppData\\Local\\Atom\\runtimes\\b12835-cuda-12.4-x64\\llama-server.exe",
+          "memory_used_mb": null,
+          "atom": {
+            "atom_service": "llama.cpp",
+            "model": "lfm3-1.7b"
+          }
+        }
+      ],
+      "temperature_c": 46.19,
+      "power_w": 4.87,
+      "sm_clock_mhz": 180.0,
+      "max_sm_clock_mhz": 3090.0,
+      "throttle_reasons": [],
+      "process_attribution": "pid_match"
+    },
+    "ram_mb": 32073,
+    "software": {
+      "python": {
+        "available": true
+      },
+      "llama-server": {
+        "available": true,
+        "path": "C:\\Users\\afuentes_externo\\AppData\\Local\\Atom\\runtimes\\b12835-cuda-12.4-x64\\llama-server.exe",
+        "acceleration": {
+          "status": "gpu",
+          "requested": true,
+          "device": "NVIDIA GeForce RTX 5060 Laptop GPU",
+          "offloaded_layers": "25/25",
+          "fit_target_mb": 2304,
+          "startup_elapsed_ms": 1953,
+          "tuning": {
+            "requested": {
+              "context_size": 8192,
+              "parallel": 1,
+              "flash_attention": "on",
+              "cache_type_k": "q8_0",
+              "cache_type_v": "q8_0",
+              "mmproj_offload": false
+            },
+            "applied": {
+              "context_size": 8192,
+              "parallel": 1,
+              "flash_attention": "on",
+              "cache_type_k": "q8_0",
+              "cache_type_v": "q8_0",
+              "mmproj_offload": false,
+              "fit_target_mb": 2304,
+              "log_verbosity": 4
+            },
+            "unsupported": []
+          },
+          "reason": null
+        }
+      },
+      "runtime": {
+        "connected": true
+      }
+    }
+  },
+  "hardware_after": {
+    "gpu": {
+      "available": true,
+      "name": "NVIDIA GeForce RTX 5060 Laptop GPU",
+      "memory_total_mb": 8151,
+      "memory_free_mb": 6672,
+      "driver_version": "621.40",
+      "utilization_gpu_percent": 87,
+      "memory_used_mb": 1228,
+      "process_query_supported": true,
+      "processes": [
+        {
+          "pid": 55392,
+          "name": "C:\\Users\\afuentes_externo\\AppData\\Local\\Atom\\runtimes\\b12835-cuda-12.4-x64\\llama-server.exe",
+          "memory_used_mb": null,
+          "atom": {
+            "atom_service": "llama.cpp",
+            "model": "lfm3-1.7b"
+          }
+        }
+      ],
+      "temperature_c": 60.31,
+      "power_w": 62.37,
+      "sm_clock_mhz": 2385.0,
+      "max_sm_clock_mhz": 3090.0,
+      "throttle_reasons": [
+        "software_power_cap"
+      ],
+      "process_attribution": "pid_match"
+    },
+    "ram_mb": 32073,
+    "software": {
+      "python": {
+        "available": true
+      },
+      "llama-server": {
+        "available": true,
+        "path": "C:\\Users\\afuentes_externo\\AppData\\Local\\Atom\\runtimes\\b12835-cuda-12.4-x64\\llama-server.exe",
+        "acceleration": {
+          "status": "gpu",
+          "requested": true,
+          "device": "NVIDIA GeForce RTX 5060 Laptop GPU",
+          "offloaded_layers": "25/25",
+          "fit_target_mb": 2304,
+          "startup_elapsed_ms": 1953,
+          "tuning": {
+            "requested": {
+              "context_size": 8192,
+              "parallel": 1,
+              "flash_attention": "on",
+              "cache_type_k": "q8_0",
+              "cache_type_v": "q8_0",
+              "mmproj_offload": false
+            },
+            "applied": {
+              "context_size": 8192,
+              "parallel": 1,
+              "flash_attention": "on",
+              "cache_type_k": "q8_0",
+              "cache_type_v": "q8_0",
+              "mmproj_offload": false,
+              "fit_target_mb": 2304,
+              "log_verbosity": 4
+            },
+            "unsupported": []
+          },
+          "reason": null
+        }
+      },
+      "runtime": {
+        "connected": true
+      }
+    }
+  },
+  "startup": 28969,
+  "summary": {
+    "text_generation": {
+      "median_elapsed_ms": 2583,
+      "samples": 1
+    },
+    "image_generation": {
+      "median_elapsed_ms": null,
+      "samples": 0
+    },
+    "output_tokens_per_second": {
+      "median": 205.91,
+      "samples": 1
+    }
+  },
+  "runs": [
+    {
+      "id": "run-1",
+      "status": "failed",
+      "steps": [
+        {
+          "capability": "text-generation",
+          "status": "passed",
+          "elapsed_ms": 2583,
+          "checks": {
+            "nonempty_text": true,
+            "three_bullet_summary": true,
+            "duration_preserved": true,
+            "payment_impact_preserved": true,
+            "recovery_preserved": true,
+            "no_data_loss_preserved": true
+          }
+        },
+        {
+          "capability": "code-generation",
+          "status": "failed",
+          "elapsed_ms": 5659,
+          "error": "code-generation output failed deterministic validation: defines_square_function, has_type_hint, has_docstring, square_expression, square_examples"
+        }
+      ]
+    }
+  ],
+  "errors": [
+    {
+      "capability": "code-generation",
+      "type": "AtomClientError",
+      "message": "code-generation output failed deterministic validation: defines_square_function, has_type_hint, has_docstring, square_expression, square_examples"
+    }
+  ],
+  "responses": {
+    "path": "responses.json",
+    "records": 2
+  },
+  "quality_scope": "deterministic text and image-file checks; image aesthetics require human review",
+  "workloads": {
+    "text": "Summarize this incident in three concise bullet points: the checkout service failed for 12 minutes, 8% of payments were declined, retries recovered most orders, and no customer data was lost. Include the duration, payment impact, recovery, and data status.",
+    "code": "Return only Python code. Define square(number) for integers and floats. It must return number * number, include a type hint and a short docstring, and handle negative values correctly.",
+    "scene_composition": "Create exactly three concise video scenes using only these facts: vineyard soil sensors changed irrigation timing; water use fell 18% over six months; yield stayed the same. Return JSON only in this shape: {\"scenes\":[{\"beat\":\"...\",\"visual\":\"...\",\"narration\":\"...\"}]}. Do not invent facts.",
+    "decision": {
+      "state": "A customer says: I was charged twice for this order. Please refund the duplicate charge.",
+      "questions": {
+        "refund": {
+          "type": "noul",
+          "instructions": "Is the customer asking for a refund?"
+        }
+      }
+    },
+    "extraction": {
+      "document": "Invoice 1042 from Acme, total $85.00.",
+      "template": {
+        "invoice_number": "string",
+        "vendor": "string",
+        "total": "number"
+      }
+    },
+    "images": [
+      {
+        "prompt": "Editorial photograph of a small vineyard at dawn, a worker checking a soil sensor between green vine rows, warm side light, natural detail, documentary realism, no text.",
+        "seed": 43001,
+        "width": 512,
+        "height": 512,
+        "steps": 8
+      },
+      {
+        "prompt": "Premium product photograph of a brushed steel soil sensor resting beside dark vineyard earth, grape leaves in soft background, controlled studio-like natural light, realistic texture, no text.",
+        "seed": 43002,
+        "width": 512,
+        "height": 512,
+        "steps": 8
+      },
+      {
+        "prompt": "Wide documentary photograph of Chilean vineyard rows after light rain, mountains in distant haze, foreground leaves with water droplets, balanced natural color, no text.",
+        "seed": 43003,
+        "width": 512,
+        "height": 512,
+        "steps": 8
+      },
+      {
+        "prompt": "Close editorial photograph of hands adjusting a compact irrigation valve beside a vine trunk, authentic field work, crisp subject and layered background, no text.",
+        "seed": 43004,
+        "width": 512,
+        "height": 512,
+        "steps": 8
+      },
+      {
+        "prompt": "Landscape photograph of a vineyard at golden hour with irrigation lines visible between rows, quiet cinematic atmosphere, realistic foliage and soil, no text.",
+        "seed": 43005,
+        "width": 512,
+        "height": 512,
+        "steps": 8
+      }
+    ]
+  },
+  "total_elapsed_ms": 10908,
+  "trace": {
+    "format": "otlp-json",
+    "path": "trace.json",
+    "trace_id": "2e2cc0abd7484e4fad2a1abad963c3e9"
+  }
+}

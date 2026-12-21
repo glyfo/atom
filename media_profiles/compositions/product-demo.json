@@ -1,6 +1,6 @@
 {
   "id": "product-demo",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "A product problem, demonstration, and outcome in a compact story.",
   "pattern": "hook-story-cta",
   "effects_recipe": "premium-v2",
@@ -41,5 +41,43 @@
     ],
     "default": "dissolve",
     "wipe_seconds": 0.4
+  },
+  "captions": {
+    "never_end_a_page_with": [
+      "the",
+      "a",
+      "an",
+      "of",
+      "in",
+      "on",
+      "at",
+      "to",
+      "for",
+      "from",
+      "with",
+      "by",
+      "and",
+      "or",
+      "but",
+      "that",
+      "what",
+      "which",
+      "its",
+      "their",
+      "his",
+      "her",
+      "our",
+      "your",
+      "is",
+      "are",
+      "was",
+      "were",
+      "than",
+      "as",
+      "into",
+      "over",
+      "about"
+    ],
+    "minimum_words_in_a_page": 3
   }
 }

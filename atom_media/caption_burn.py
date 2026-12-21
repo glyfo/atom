@@ -84,7 +84,39 @@ def _fit(words: Sequence[str]) -> tuple[int, list[list[int]]] | None:
     return None
 
 
-def paginate(timed: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
+def _greedy(chunk: Sequence[dict[str, Any]], never_end: set[str], minimum_words: int) -> list[dict[str, Any]]:
+    """The pages of one cue, each as long as two lines allow, cut where a phrase can end: never after "what", "its", "of" and the like, and without leaving the last page with fewer words than the minimum."""
+    words = list(chunk)
+    pages: list[dict[str, Any]] = []
+    start = 0
+    while start < len(words):
+        end = start + 1
+        while end <= len(words) and _fit([str(item["word"]) for item in words[start:end]]) is not None:
+            end += 1
+        cut = end - 1 if end - 1 > start else start + 1
+        if cut < len(words):
+            if len(words) - cut < minimum_words and cut - start > minimum_words:
+                cut = len(words) - minimum_words  # the last page would be a fragment: it takes words from this one
+            sentence_end = next((index for index in range(cut, start, -1) if str(words[index - 1]["word"]).rstrip().endswith((".", "?", "!"))), None)
+            if sentence_end is not None and sentence_end > start + minimum_words - 1:
+                cut = sentence_end  # a page ends where a sentence ends when one does inside it
+            while cut > start + 1 and str(words[cut - 1]["word"]).strip(",.;:?!").lower() in never_end:
+                cut -= 1
+        page = _fitted(words[start:cut], pages)
+        if page is None:  # a word that does not fit by itself: the same fall back as the plain pagination
+            size = SIZES[-1]
+            page = {"words": [dict(item) for item in words[start:cut]], "size": size, "lines": wrap([str(item["word"]) for item in words[start:cut]], load_font(size))}
+        pages.append(page)
+        start = cut
+    return pages
+
+
+def _fitted(words: list[dict[str, Any]], pages: list[dict[str, Any]]) -> dict[str, Any] | None:
+    fit = _fit([str(item["word"]) for item in words])
+    return None if fit is None else {"words": [dict(item) for item in words], "size": fit[0], "lines": fit[1]}
+
+
+def paginate(timed: Sequence[dict[str, Any]], never_end_with: Sequence[str] = (), minimum_words: int = 1) -> list[dict[str, Any]]:
     """Pages of at most two lines. `timed` are the words with start and end; a page that does not fit in two lines at 58 px is split in two."""
     pages: list[dict[str, Any]] = []
 
@@ -101,8 +133,12 @@ def paginate(timed: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
         size, lines = fit if fit else (SIZES[-1], wrap(words, load_font(SIZES[-1])))
         pages.append({"words": [dict(item) for item in chunk], "size": size, "lines": lines})
 
-    for chunk in _chunks(timed):
-        add(chunk)
+    never_end = {str(word).lower() for word in never_end_with}
+    if never_end or minimum_words > 1:
+        pages.extend(_greedy([item for chunk in _chunks(timed) for item in chunk], never_end, minimum_words))  # the cues of the subtitles are cut by length, not by phrase: the pages are cut by phrase
+    else:
+        for chunk in _chunks(timed):
+            add(chunk)
     # A page is shown from its first word to the first word of the next page of the same cue (or the end of its cue).
     for index, page in enumerate(pages):
         page["start"] = float(page["words"][0]["start"])

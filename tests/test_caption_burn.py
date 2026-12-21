@@ -24,6 +24,20 @@ def make_video(path: Path, seconds: float, filter_graph: str = "") -> None:
                     "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", str(path)], check=True)
 
 
+class BreaksTests(unittest.TestCase):
+    def test_a_page_never_ends_on_a_word_that_cannot_end_a_phrase_and_a_short_page_is_joined(self) -> None:
+        text = "The caption breaks mid phrase at what its owner said and leaves a dangling fragment on the screen for nothing".split()
+        words = [{"word": word, "start": index * 0.3, "end": index * 0.3 + 0.25} for index, word in enumerate(text)]
+        never = ["the", "a", "of", "what", "its", "and", "on", "for"]
+        plain = caption_burn.paginate(words)
+        careful = caption_burn.paginate(words, never, 3)
+        ends = [str(page["words"][-1]["word"]).strip(",.").lower() for page in careful[:-1]]
+        self.assertFalse(set(ends) & set(never), ends)
+        self.assertEqual(text, [str(item["word"]) for page in careful for item in page["words"]])  # no word is lost or repeated
+        self.assertTrue(all(len(page["lines"]) <= caption_burn.MAX_LINES for page in careful))
+        self.assertGreaterEqual(len(plain), 1)
+
+
 class RepeatsTests(unittest.TestCase):
     def test_a_caption_that_repeats_the_headline_on_the_screen_is_not_burned_and_the_others_are(self) -> None:
         scenes = [{"layout": "hero-image", "headline": "The AI never learns. The factory does.", "duration_seconds": 5.0},

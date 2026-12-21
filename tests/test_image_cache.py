@@ -61,6 +61,12 @@ class ImageCacheTests(CacheCase):
             image_cache.put("other", source)  # no exception
         self.assertIsNone(image_cache.get("other"))
 
+    def test_what_the_node_said_about_the_gpu_is_kept_beside_the_picture_that_was_made_ahead(self) -> None:
+        image_cache.put("warm", self.picture(), 150.0, {"gpu": {"peak_temperature_c": 81.0, "throttle_reasons_seen": ["software_power_cap"]}})
+        self.assertEqual(150.0, image_cache.seconds_of("warm"))
+        self.assertEqual(81.0, image_cache.meta_of("warm")["execution"]["gpu"]["peak_temperature_c"])
+        self.assertEqual({}, image_cache.meta_of("never-made"))
+
     def test_a_picture_in_the_making_is_waited_for_and_one_that_nobody_makes_is_not(self) -> None:
         self.assertIsNone(image_cache.wait_for("nobody", 0.2))
         image_cache.directory().mkdir(parents=True)

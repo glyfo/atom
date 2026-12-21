@@ -1,0 +1,225 @@
+{
+  "schema": "atom.test.gpu-responses/v1",
+  "trace_id": "2e2cc0abd7484e4fad2a1abad963c3e9",
+  "records": [
+    {
+      "run": 1,
+      "capability": "text-generation",
+      "status": "passed",
+      "elapsed_ms": 2583,
+      "model": {
+        "requested": "lfm3-1.7b",
+        "returned": "lfm3-1.7b"
+      },
+      "input": {
+        "messages": "Summarize this incident in three concise bullet points: the checkout service failed for 12 minutes, 8% of payments were declined, retries recovered most orders, and no customer data was lost. Include the duration, payment impact, recovery, and data status."
+      },
+      "parameters": {},
+      "output": {
+        "model": "lfm3-1.7b",
+        "output": {
+          "text": "- **Duration:** The checkout service experienced a failure for 12 minutes.  \n- **Payment impact:** Approximately 8% of payments were declined; retries recovered the majority of orders.  \n- **Data status:** No customer data was lost—all transactions and records remained intact."
+        },
+        "status": "completed",
+        "usage": {
+          "completion_tokens": 216,
+          "prompt_tokens": 64,
+          "total_tokens": 280,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          },
+          "source": "llama.cpp.usage",
+          "runtime_timings": {
+            "cache_n": 0,
+            "prompt_n": 64,
+            "prompt_ms": 311.695,
+            "prompt_per_token_ms": 4.870234375,
+            "prompt_per_second": 205.328927316768,
+            "predicted_n": 216,
+            "predicted_ms": 1044.134,
+            "predicted_per_token_ms": 4.856437209302325,
+            "predicted_per_second": 205.91226796560593
+          },
+          "performance": {
+            "server_elapsed_ms": 1782,
+            "gpu": {
+              "available": true,
+              "name": "NVIDIA GeForce RTX 5060 Laptop GPU",
+              "samples": 4,
+              "peak_utilization_gpu_percent": 88,
+              "peak_memory_used_mb": 1228,
+              "peak_temperature_c": 56.53,
+              "min_sm_clock_mhz": 180.0,
+              "mean_sm_clock_mhz": 1762,
+              "max_sm_clock_mhz": 3090.0,
+              "max_power_w": 73.86,
+              "throttle_reasons_seen": [
+                "software_power_cap"
+              ],
+              "min_memory_free_mb": 6672,
+              "driver_version": "621.40",
+              "process_attribution": "pid_match",
+              "processes": []
+            }
+          }
+        }
+      },
+      "usage": {
+        "status": "reported",
+        "reported": {
+          "completion_tokens": 216,
+          "prompt_tokens": 64,
+          "total_tokens": 280,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          },
+          "source": "llama.cpp.usage",
+          "runtime_timings": {
+            "cache_n": 0,
+            "prompt_n": 64,
+            "prompt_ms": 311.695,
+            "prompt_per_token_ms": 4.870234375,
+            "prompt_per_second": 205.328927316768,
+            "predicted_n": 216,
+            "predicted_ms": 1044.134,
+            "predicted_per_token_ms": 4.856437209302325,
+            "predicted_per_second": 205.91226796560593
+          },
+          "performance": {
+            "server_elapsed_ms": 1782,
+            "gpu": {
+              "available": true,
+              "name": "NVIDIA GeForce RTX 5060 Laptop GPU",
+              "samples": 4,
+              "peak_utilization_gpu_percent": 88,
+              "peak_memory_used_mb": 1228,
+              "peak_temperature_c": 56.53,
+              "min_sm_clock_mhz": 180.0,
+              "mean_sm_clock_mhz": 1762,
+              "max_sm_clock_mhz": 3090.0,
+              "max_power_w": 73.86,
+              "throttle_reasons_seen": [
+                "software_power_cap"
+              ],
+              "min_memory_free_mb": 6672,
+              "driver_version": "621.40",
+              "process_attribution": "pid_match",
+              "processes": []
+            }
+          }
+        }
+      },
+      "artifact": null
+    },
+    {
+      "run": 1,
+      "capability": "code-generation",
+      "status": "failed",
+      "elapsed_ms": 5659,
+      "model": {
+        "requested": "lfm3-1.7b",
+        "returned": "lfm3-1.7b"
+      },
+      "input": {
+        "messages": "Return only Python code. Define square(number) for integers and floats. It must return number * number, include a type hint and a short docstring, and handle negative values correctly."
+      },
+      "parameters": {},
+      "output": {
+        "model": "lfm3-1.7b",
+        "output": {
+          "text": "```python"
+        },
+        "status": "completed",
+        "usage": {
+          "completion_tokens": 1024,
+          "prompt_tokens": 48,
+          "total_tokens": 1072,
+          "prompt_tokens_details": {
+            "cached_tokens": 1
+          },
+          "source": "llama.cpp.usage",
+          "runtime_timings": {
+            "cache_n": 1,
+            "prompt_n": 47,
+            "prompt_ms": 26.118,
+            "prompt_per_token_ms": 0.5557021276595744,
+            "prompt_per_second": 1799.525231641014,
+            "predicted_n": 1024,
+            "predicted_ms": 4664.875,
+            "predicted_per_token_ms": 4.559995112414467,
+            "predicted_per_second": 219.29848066668455
+          },
+          "performance": {
+            "server_elapsed_ms": 4969,
+            "gpu": {
+              "available": true,
+              "name": "NVIDIA GeForce RTX 5060 Laptop GPU",
+              "samples": 8,
+              "peak_utilization_gpu_percent": 89,
+              "peak_memory_used_mb": 1228,
+              "peak_temperature_c": 60.53,
+              "min_sm_clock_mhz": 352.0,
+              "mean_sm_clock_mhz": 2192,
+              "max_sm_clock_mhz": 3090.0,
+              "max_power_w": 80.01,
+              "throttle_reasons_seen": [
+                "software_power_cap"
+              ],
+              "min_memory_free_mb": 6672,
+              "driver_version": "621.40",
+              "process_attribution": "pid_match",
+              "processes": []
+            }
+          }
+        }
+      },
+      "usage": {
+        "status": "reported",
+        "reported": {
+          "completion_tokens": 1024,
+          "prompt_tokens": 48,
+          "total_tokens": 1072,
+          "prompt_tokens_details": {
+            "cached_tokens": 1
+          },
+          "source": "llama.cpp.usage",
+          "runtime_timings": {
+            "cache_n": 1,
+            "prompt_n": 47,
+            "prompt_ms": 26.118,
+            "prompt_per_token_ms": 0.5557021276595744,
+            "prompt_per_second": 1799.525231641014,
+            "predicted_n": 1024,
+            "predicted_ms": 4664.875,
+            "predicted_per_token_ms": 4.559995112414467,
+            "predicted_per_second": 219.29848066668455
+          },
+          "performance": {
+            "server_elapsed_ms": 4969,
+            "gpu": {
+              "available": true,
+              "name": "NVIDIA GeForce RTX 5060 Laptop GPU",
+              "samples": 8,
+              "peak_utilization_gpu_percent": 89,
+              "peak_memory_used_mb": 1228,
+              "peak_temperature_c": 60.53,
+              "min_sm_clock_mhz": 352.0,
+              "mean_sm_clock_mhz": 2192,
+              "max_sm_clock_mhz": 3090.0,
+              "max_power_w": 80.01,
+              "throttle_reasons_seen": [
+                "software_power_cap"
+              ],
+              "min_memory_free_mb": 6672,
+              "driver_version": "621.40",
+              "process_attribution": "pid_match",
+              "processes": []
+            }
+          }
+        }
+      },
+      "artifact": null,
+      "error": "code-generation output failed deterministic validation: defines_square_function, has_type_hint, has_docstring, square_expression, square_examples"
+    }
+  ]
+}

@@ -56,20 +56,26 @@ def get(name: str) -> Path | None:
     return found if found.is_file() and found.stat().st_size > 0 else None
 
 
-def seconds_of(name: str) -> float | None:
-    """How long the node took to draw a picture that was made ahead (written by the worker beside the picture)."""
+def meta_of(name: str) -> dict[str, Any]:
+    """What the worker wrote beside a picture that it made ahead: the seconds that the node took and what the node said about the GPU while it drew (`execution`)."""
     try:
-        return float(json.loads(picture(name).with_suffix(".json").read_text(encoding="utf-8"))["seconds"])
-    except (OSError, ValueError, KeyError):
-        return None
+        value = json.loads(picture(name).with_suffix(".json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return value if isinstance(value, dict) else {}
 
 
-def put(name: str, source: Path, seconds: float | None = None) -> None:
+def seconds_of(name: str) -> float | None:
+    seconds = meta_of(name).get("seconds")
+    return float(seconds) if isinstance(seconds, (int, float)) else None
+
+
+def put(name: str, source: Path, seconds: float | None = None, execution: Mapping[str, Any] | None = None) -> None:
     if off():
         return
     if seconds is not None:
         directory().mkdir(parents=True, exist_ok=True)
-        picture(name).with_suffix(".json").write_text(json.dumps({"seconds": round(seconds, 1)}), encoding="utf-8")
+        picture(name).with_suffix(".json").write_text(json.dumps({"seconds": round(seconds, 1), **({"execution": dict(execution)} if execution else {})}), encoding="utf-8")
     directory().mkdir(parents=True, exist_ok=True)
     partial = directory() / f"{name}.{os.getpid()}.{threading.get_ident()}.partial"  # one file for each writer: the worker and the Stage may keep the same picture at the same time
     try:
@@ -158,7 +164,7 @@ def work(spec: Path) -> int:
             target = directory() / f"{name}.work.png"
             started = time.monotonic()
             made = generate(item["prompt"], target, item["width"], item["height"], item["steps"], seed=item["seed"])
-            put(name, target, float((made or {}).get("node_seconds") or time.monotonic() - started))
+            put(name, target, float((made or {}).get("node_seconds") or time.monotonic() - started), (made or {}).get("execution"))
             target.unlink(missing_ok=True)
         except Exception as error:  # noqa: BLE001 - a picture that is not made ahead is simply made by the Stage
             print(f"{name}: {type(error).__name__}: {error}", flush=True)

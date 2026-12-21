@@ -60,6 +60,8 @@ def render_project(project: Path, output: Path, quality: str = "high", provider:
         info.update({"project_bytes": transfer.get("project_bytes"), "video_bytes": transfer.get("video_bytes")})
         execution = result.get("execution") if isinstance(result.get("execution"), dict) else {}
         info["gpu"] = {key: execution[key] for key in ("backend", "gpu", "browser_gpu", "browser_renderer", "peak_utilization_gpu_percent", "peak_memory_used_mb") if key in execution}
+        metrics = execution.get("gpu_metrics") if isinstance(execution.get("gpu_metrics"), dict) else {}  # how the GPU was while it drew (server 0.6.5): temperature, clock, power, slowdowns
+        info["gpu"].update({key: metrics[key] for key in ("peak_temperature_c", "mean_sm_clock_mhz", "max_sm_clock_mhz", "max_power_w", "throttle_reasons_seen") if metrics.get(key) is not None})
     else:
         info.update({"provider": "local.cpu", "reason": "no scene needs the GPU"})
         try:

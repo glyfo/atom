@@ -53,11 +53,21 @@ def handle(request: Mapping[str, object], workspace: Path) -> dict[str, object]:
         spans = caption_burn.headline_spans([scene for scene in timeline.get("scenes", []) if isinstance(scene, dict)])
     except (MediaError, AtomSkillError, OSError, KeyError):
         spans = []
-    return burn_words(video, words, workspace, _accent(request), spans)
+    return burn_words(video, words, workspace, _accent(request), spans, _caption_rules(request))
 
 
-def burn_words(video: Path, words: list[dict[str, object]], workspace: Path, accent: str, spans: list | None = None) -> dict[str, object]:
-    pages = caption_burn.paginate(words)
+def _caption_rules(request: Mapping[str, object]) -> dict[str, object]:
+    """How a caption is broken, from the composition profile that the production was given (`captions`): the words that never end a page and the fewest words that a page holds."""
+    try:
+        rules = (json_object(input_path(request, "resolved-media-profile")).get("composition_rules") or {}).get("captions") or {}
+    except (MediaError, AtomSkillError):
+        rules = {}
+    return rules if isinstance(rules, dict) else {}
+
+
+def burn_words(video: Path, words: list[dict[str, object]], workspace: Path, accent: str, spans: list | None = None, rules: dict[str, object] | None = None) -> dict[str, object]:
+    rules = rules or {}
+    pages = caption_burn.paginate(words, [str(item) for item in rules.get("never_end_a_page_with") or []], int(rules.get("minimum_words_in_a_page") or 1))
     if spans:
         pages = caption_burn.without_repeats(pages, spans)
     bottoms = caption_burn.choose_bottoms(video, pages)

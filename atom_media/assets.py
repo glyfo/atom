@@ -358,7 +358,7 @@ def build_scene_assets(project_dir: Path, *, generate_missing: bool, scene_ids: 
                 if ahead is not None:
                     shutil.copyfile(ahead, target)
             if ahead is not None:
-                generated = {"profile": "made ahead of time", "provider": "image cache", "seed": seed, "node_seconds_ahead": image_cache.seconds_of(name)}
+                generated = {"profile": "made ahead of time", "provider": "image cache", "seed": seed, "node_seconds_ahead": image_cache.seconds_of(name), "execution": image_cache.meta_of(name).get("execution")}
             else:
                 generated = generate(attempt_prompt, target, width, height, steps, seed=seed) if seed is not None else generate(attempt_prompt, target, width, height, steps)  # type: ignore[misc]
                 if seed is not None and not tries and not force and target.is_file():
