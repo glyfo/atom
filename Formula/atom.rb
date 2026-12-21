@@ -2,7 +2,7 @@ class Atom < Formula
   desc "Mac client for a remote Atom inference node"
   homepage "https://github.com/glyfo/atom"
   url "https://github.com/glyfo/atom/archive/refs/tags/cli-v0.5.84.tar.gz"
-  sha256 "c4fa891d8a7ec8cd8240cdee98a70c7cc4b2ecdd387d5ec12e058e961f5aebd5"
+  sha256 "b7c6caf9d359d0873a9a8c20fe34cece3c35ca02e865086b1671ffdbba0e3768"
   license all_of: ["Apache-2.0", "MIT"]
 
   resource "node" do
