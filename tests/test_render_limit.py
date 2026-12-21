@@ -19,5 +19,24 @@ class RenderLimitTests(unittest.TestCase):
             self.assertIsNone(render._render_limit_ms("draft"))
 
 
+    def test_a_render_asked_at_a_few_frames_a_second_sends_that_to_the_node(self) -> None:
+        """The previews are one still of each scene: the render of them does not need the 30 frames a second of the video."""
+        import tempfile
+        from pathlib import Path
+        sent: dict = {}
+
+        def fake_remote(project, output, provider, **keywords):  # type: ignore[no-untyped-def]
+            sent.update(keywords)
+            manifest = Path(output).with_suffix(".manifest.json")
+            manifest.write_text("{}")
+            return {"manifest": str(manifest), "render_elapsed_ms": 1, "execution": {}}
+
+        with tempfile.TemporaryDirectory() as directory, mock.patch.dict(os.environ, {"ATOM_RENDER_PROVIDER": "remote.gpu", "ATOM_RENDER_MAX_SECONDS_DRAFT": "420"}), \
+                mock.patch("atom_capabilities.atom_server.remote_hyperframes_render", side_effect=fake_remote), mock.patch("atom_media.hyperframes.build_hyperframes_project", return_value=Path(directory)):
+            info = render.render_project(Path(directory), Path(directory) / "out.mp4", "draft", fps=4)
+        self.assertEqual((4, "draft", 420_000), (sent["fps"], sent["quality"], sent["max_render_ms"]))
+        self.assertEqual(4, info["fps"])
+
+
 if __name__ == "__main__":
     unittest.main()

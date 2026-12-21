@@ -41,7 +41,7 @@ PREMIUM_MINIMUM_HEIGHT = 1536
 # Premium pictures are drawn with 28 steps (the node accepts up to 30): the same seed at 16 and at 28 gave a blobby gear and a part with crisp chamfers and its small holes, in 93 s and 156 s.
 # The node draws premium pictures larger and with more sampling than the minimum: at 1280 x 1920 and 16 steps the engraving of a tool and the grain of steel read, and at
 # 1024 x 1536 and 8 steps they do not (compared on one seed; the picture takes about 90 s instead of 30). The video is 1080 x 1920, so the picture is scaled down, never up.
-PREMIUM_WIDTH = 1280
+PREMIUM_WIDTH = 1088  # the defaults; the quality profile (`policy.image_width`, `image_height`, `image_steps`) says the ones that count. 1088 is the multiple of 64 that the server asks for and the nearest to the 1080 of the video: nothing is cut or scaled up
 PREMIUM_HEIGHT = 1920
 PREMIUM_STEPS = 28
 
@@ -136,12 +136,19 @@ def full_prompt_of(prompt: str, imagery: Mapping[str, Any]) -> str:
     return full + "\n" + _words_of(imagery, "prompt_suffix")
 
 
+def premium_size(quality: Mapping[str, Any] | None) -> tuple[int, int, int]:
+    """Width, height and steps of a premium picture: the quality policy of the profile, and the defaults of this module when it says nothing."""
+    quality = quality or {}
+    return int(quality.get("image_width") or PREMIUM_WIDTH), int(quality.get("image_height") or PREMIUM_HEIGHT), int(quality.get("image_steps") or PREMIUM_STEPS)
+
+
 def prefetch_items(blueprint: dict[str, Any], profile: dict[str, Any]) -> list[dict[str, Any]]:
     """The pictures that the Stage will ask for first, known from the blueprint of the director: (full prompt, size, steps, seed) of every scene that needs a picture and of the hook and the closing.
     Only for the premium profile, whose size and steps are fixed; the others draw when the Stage asks."""
     if (profile.get("quality") or {}).get("id") != "premium":
         return []
     imagery = profile.get("imagery") or {}
+    width, height, steps = premium_size(profile.get("quality_policy"))
     prompts = [str(scene.get("image_prompt", "")).strip() for scene in blueprint.get("scenes", []) if isinstance(scene, dict) and scene.get("visual_mode") == "generated_image" and scene.get("asset_required") is True]
     for key in ("hook", "cta"):
         bookend = (blueprint.get("bookend_assets") or {}).get(key)
@@ -151,7 +158,7 @@ def prefetch_items(blueprint: dict[str, Any], profile: dict[str, Any]) -> list[d
     for prompt in prompts:
         if prompt:
             full = full_prompt_of(prompt, imagery)
-            items.append({"prompt": full, "width": PREMIUM_WIDTH, "height": PREMIUM_HEIGHT, "steps": PREMIUM_STEPS, "seed": image_cache.first_seed(full)})
+            items.append({"prompt": full, "width": width, "height": height, "steps": steps, "seed": image_cache.first_seed(full)})
     return items
 
 
@@ -227,7 +234,7 @@ def _require_premium_dimensions(width: int, height: int) -> None:
         )
 
 
-def build_scene_assets(project_dir: Path, *, generate_missing: bool, scene_ids: list[str] | None, force: bool, generate: Callable[[str, Path, int, int, int], dict[str, Any]] | None, style_prompt_rules: list[str] | None = None, style_id: str | None = None, width: int = 1024, height: int = 576, steps: int = 12, policy: dict[str, Any] | None = None) -> dict[str, Any]:
+def build_scene_assets(project_dir: Path, *, generate_missing: bool, scene_ids: list[str] | None, force: bool, generate: Callable[[str, Path, int, int, int], dict[str, Any]] | None, style_prompt_rules: list[str] | None = None, style_id: str | None = None, width: int = 1024, height: int = 576, steps: int = 12, policy: dict[str, Any] | None = None, quality: dict[str, Any] | None = None) -> dict[str, Any]:
     project = project_dir.expanduser().resolve()
     story_path = project / "storyboard.json"
     if not story_path.is_file():
@@ -259,7 +266,8 @@ def build_scene_assets(project_dir: Path, *, generate_missing: bool, scene_ids: 
                         story[target_key] = value
     premium = style_id == PREMIUM_STYLE_ID or _uses_premium_quality_profile(project)
     if premium:
-        width, height, steps = PREMIUM_WIDTH, PREMIUM_HEIGHT, max(steps, PREMIUM_STEPS)
+        size = premium_size(quality)
+        width, height, steps = size[0], size[1], max(steps, size[2])
     selected = set(scene_ids or [])
     asset_scenes = _asset_scenes(storyboard)
     scenes_by_id = {str(scene.get("id")): scene for scene in asset_scenes}

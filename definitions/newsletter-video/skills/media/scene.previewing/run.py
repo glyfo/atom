@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 from typing import Mapping
 
@@ -29,7 +30,8 @@ def handle(request: Mapping[str, object], workspace: Path) -> dict[str, object]:
         apply_to_bundle(project, recipe=str(recipe))
     except MediaEffectsError as error:
         raise AtomSkillError(str(error)) from error
-    rendered = render_project(project, video, "draft")
+    # The previews are one still of each scene, taken at its middle: the video of the render is not kept. A few frames a second are enough for that, and the render of 30 of them is the time of the whole stage.
+    rendered = render_project(project, video, "draft", fps=int(os.environ.get("ATOM_PREVIEW_FPS") or 30))
     render_events.write(workspace, "preview", rendered)
     folder = workspace / "previews"
     records = stills_of(project, video, folder)

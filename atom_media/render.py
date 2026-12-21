@@ -31,7 +31,7 @@ def _render_limit_ms(quality: str) -> int | None:
     return int(seconds * 1000) if seconds > 0 else None
 
 
-def render_project(project: Path, output: Path, quality: str = "high", provider: str | None = None) -> dict[str, object]:
+def render_project(project: Path, output: Path, quality: str = "high", provider: str | None = None, fps: int = 30) -> dict[str, object]:
     """Render the project here, or on the GPU of the Atom Server when a scene needs WebGL. A preview asks for `draft` quality; the server takes `draft`, `standard` or `high`."""
     # The renderer builds `hyperframes-project/` from the project. One that an earlier render left in the Artifact holds links to the same files,
     # and the build refuses to copy a file onto itself. It is a product of the render, so it goes.
@@ -41,7 +41,7 @@ def render_project(project: Path, output: Path, quality: str = "high", provider:
     if requested not in (None, "local.cpu", "remote.gpu"):
         raise MediaError(f"The render provider '{requested}' is not known: use local.cpu or remote.gpu")
     started = time.monotonic()
-    info: dict[str, object] = {"quality": quality, "needs_gpu": needs_gpu(project)}
+    info: dict[str, object] = {"quality": quality, "fps": fps, "needs_gpu": needs_gpu(project)}
     if info["needs_gpu"] or requested == "remote.gpu":
         from atom_capabilities.atom_server import AtomClientError, remote_hyperframes_render
         from atom_media.hyperframes import HyperFramesRenderError, build_hyperframes_project
@@ -49,7 +49,7 @@ def render_project(project: Path, output: Path, quality: str = "high", provider:
         info["reason"] = "a scene draws WebGL" if info["needs_gpu"] else "requested"
         try:
             limit = _render_limit_ms(quality)  # a render that hangs on the node is failed after this, not after the 4 hours that a client waits by default
-            result = remote_hyperframes_render(build_hyperframes_project(project), output, "remote.gpu", fps=30, quality=quality, **({"max_render_ms": limit} if limit else {}))
+            result = remote_hyperframes_render(build_hyperframes_project(project), output, "remote.gpu", fps=fps, quality=quality, **({"max_render_ms": limit} if limit else {}))
         except (AtomClientError, HyperFramesRenderError) as error:
             raise MediaError(f"a scene needs the GPU of an Atom Server to be drawn, and the render failed: {error}") from error
         info.update({"provider": "remote.gpu", "render_elapsed_ms": result.get("render_elapsed_ms")})

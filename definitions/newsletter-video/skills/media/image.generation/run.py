@@ -43,7 +43,7 @@ def handle(request: Mapping[str, object], workspace: Path, generate: Generator |
             build_scene_assets(
                 project.root, generate_missing=True, scene_ids=None, force=False, generate=generate or images.server_generator(),
                 style_prompt_rules=(profile.get("imagery") or {}).get("prompt_rules", []),  # type: ignore[union-attr]
-                style_id="cinematic-premium-v2" if (profile.get("quality") or {}).get("id") == "premium" else None, policy=profile.get("imagery") if isinstance(profile.get("imagery"), dict) else None,  # type: ignore[union-attr]
+                style_id="cinematic-premium-v2" if (profile.get("quality") or {}).get("id") == "premium" else None, policy=profile.get("imagery") if isinstance(profile.get("imagery"), dict) else None, quality=profile.get("quality_policy") if isinstance(profile.get("quality_policy"), dict) else None,  # type: ignore[union-attr]
             )
         except SceneAssetError as error:
             raise AtomSkillError(str(error)) from error

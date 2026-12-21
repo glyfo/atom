@@ -104,7 +104,9 @@ class PrefetchItemsTests(unittest.TestCase):
         items = assets.prefetch_items(blueprint, self.PROFILE)
         self.assertEqual(3, len(items))
         self.assertTrue(items[0]["prompt"].startswith("a hall\nArt direction: motivated light"))
-        self.assertEqual((1280, 1920, 28), (items[0]["width"], items[0]["height"], items[0]["steps"]))
+        self.assertEqual((1088, 1920, 28), (items[0]["width"], items[0]["height"], items[0]["steps"]))
+        profile = {**self.PROFILE, "quality_policy": {"image_width": 1024, "image_height": 1792, "image_steps": 20}}  # the quality profile decides
+        self.assertEqual((1024, 1792, 20), tuple(assets.prefetch_items({"scenes": [{"id": "a", "visual_mode": "generated_image", "asset_required": True, "image_prompt": "a hall"}]}, profile)[0][key] for key in ("width", "height", "steps")))
         self.assertEqual(image_cache.first_seed(items[0]["prompt"]), items[0]["seed"])
 
     def test_only_the_premium_profile_is_drawn_ahead(self) -> None:
