@@ -261,9 +261,11 @@ class DoctorTests(unittest.TestCase):
         self.assertEqual(["claude", "codex"], [item["cli"] for item in report["clis"]])
         self.assertEqual("failed", main.agents_report(str(Path(directory) / "nope.yaml"))["result"])
 
-    def test_the_known_definitions_have_no_agents_file_so_they_keep_the_default(self) -> None:
-        for root in DEFINITION_SETS.values():
-            self.assertFalse((root / routing.FILE_NAME).exists())
+    def test_only_the_newsletter_set_chooses_its_models_and_the_others_keep_the_default(self) -> None:
+        for name, root in DEFINITION_SETS.items():
+            config = routing.resolve(None, root, {})
+            expected = {"source.extract": "claude-haiku-5-5", "treatment.design": "claude-sonnet-5-6"} if name == "newsletter-video" else {}
+            self.assertEqual(expected, {stage: route.model for stage, route in config.stages.items()}, name)
 
 
 if __name__ == "__main__":

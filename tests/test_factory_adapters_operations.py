@@ -13,6 +13,7 @@ from unittest import mock
 from factory_adapters import runtime_snapshot
 from factory_adapters.evidence import EvidenceError, EvidenceStore
 from factory_adapters.produce import DEFINITION_SETS, ProduceError, Workbench, require_explicit_executors
+from factory_core.coordinator import Executors
 from factory_core.definitions import DefinitionError, load_definitions
 
 from tests.test_factory_produce import executors
@@ -132,6 +133,24 @@ class EvidenceTests(Base):
         with self.assertRaises(EvidenceError):
             store.append("r1", {**self.RECORD, "location": "other"})
         self.assertEqual("x", store.for_run("r1")[0]["location"])
+
+    def test_a_failed_attempt_has_evidence_that_names_the_attempt(self) -> None:
+        def failing(snapshot, artifacts, gate):  # type: ignore[no-untyped-def]
+            made = executors(snapshot, artifacts, gate)
+
+            class Broken:
+                def execute(self, *arguments, **keywords):  # type: ignore[no-untyped-def]
+                    raise RuntimeError("the tool broke")
+
+            return Executors(logic=Broken(), agent=made.agent, human=gate)  # type: ignore[arg-type]
+
+        self.bench = Workbench(self.root / "productions", "p1", failing)
+        self.assertEqual("failed", self.start()["status"])
+        self.bench.progress()
+        records = [item for found in self.bench.evidence_of()["runs"].values() for item in found]  # type: ignore[union-attr]
+        self.assertEqual(["failure_report"], [item["kind"] for item in records])
+        self.assertNotIn("artifact", records[0])
+        self.assertTrue((self.bench.directory / records[0]["location"]).is_file())
 
     def test_the_decision_of_a_person_is_evidence(self) -> None:
         self.start()

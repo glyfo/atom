@@ -28,11 +28,11 @@ class _RunRequired(TypedDict):
     status: str
     inputs: list[str]
     started_at: str
+    definition_digest: str
 
 
 class RunRecord(_RunRequired, total=False):
     wait_reason: str
-    definition_digest: str
     ended_at: str
     cost: Cost
 

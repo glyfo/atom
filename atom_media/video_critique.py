@@ -8,6 +8,7 @@ The findings are advisory for now: they are written in the review report and in 
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 import tempfile
@@ -22,6 +23,8 @@ FRAME_EVERY_SECONDS = 2.5
 PER_SHEET = 6
 THUMB_WIDTH, THUMB_HEIGHT = 300, 533
 TIMEOUT_SECONDS = 240
+ATTEMPTS = 2  # an answer that cannot be read is asked for once more: one bad reply does not lose a whole production
+MODEL_VARIABLE = "ATOM_VIDEO_CRITIQUE_MODEL"
 
 
 KINDS = ("caption-overlaps-text", "text-clipped", "text-too-small", "low-contrast", "subject-blurred", "empty-area", "picture-off-message", "scenes-look-alike", "awkward-crop", "other")
@@ -81,13 +84,32 @@ def critique(video: Path, duration: float) -> dict[str, Any]:
         if not sheets:
             return {"unavailable": "no frame could be taken from the video"}
         prompt = _instruction("prompt").format(step=FRAME_EVERY_SECONDS, kinds="|".join(KINDS), paths="\n".join(str(path.resolve()) for path, _ in sheets))
-        account, verdict = claude_cli.run_json(claude_cli.command(prompt, tools=("Read",), system=_instruction("system")), work, TIMEOUT_SECONDS)
+        argv = claude_cli.command(prompt, tools=("Read",), system=_instruction("system"), model=os.environ.get(MODEL_VARIABLE))
+        calls: list[dict[str, Any]] = []
+        verdict = None
+        while verdict is None and len(calls) < ATTEMPTS:
+            account, verdict = claude_cli.run_json(argv, work, TIMEOUT_SECONDS)
+            calls.append(account)
+        account = _total(calls)
     if verdict is None:
         return account
     findings = [{"second": float(item.get("second", 0.0)), "kind": str(item.get("kind", "other")), "severity": "blocker" if item.get("severity") == "blocker" else "minor", "note": str(item.get("note", ""))[:300]}
                 for item in verdict.get("findings", []) if isinstance(item, dict)]
     scores = {name: int(value) for name, value in (verdict.get("scores") or {}).items() if isinstance(value, (int, float)) and 1 <= value <= 5}
     return {**account, "findings": findings, "scores": scores, "summary": str(verdict.get("summary", ""))[:500], "frames": sum(len(seconds) for _, seconds in sheets), "sheets": len(sheets)}
+
+
+def _total(calls: list[dict[str, Any]]) -> dict[str, Any]:
+    """The account of the last call with what every call spent: a reply that could not be read cost money too."""
+    total = dict(calls[-1])
+    if len(calls) > 1:
+        total["cost_usd"] = round(sum(float(item.get("cost_usd") or 0.0) for item in calls), 6)
+        total["seconds"] = round(sum(float(item.get("seconds") or 0.0) for item in calls), 1)
+        for key in ("tokens", "token_detail"):
+            names = {name for item in calls for name in (item.get(key) or {})}
+            total[key] = {name: sum((item.get(key) or {}).get(name, 0) for item in calls) for name in names}
+    total["calls"] = len(calls)
+    return total
 
 
 def event(result: dict[str, Any]) -> dict[str, Any]:

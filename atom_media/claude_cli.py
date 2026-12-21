@@ -21,13 +21,14 @@ def available() -> bool:
     return shutil.which("claude") is not None
 
 
-def command(prompt: str, *, system: str, tools: Sequence[str] = ()) -> list[str]:
+def command(prompt: str, *, system: str, tools: Sequence[str] = (), model: str | None = None) -> list[str]:
     """The command of a lean call. `system` is the instruction of the reviewer, from the Factory (Atom has none of its own); `tools` are the only tools the model may use ("Read" to look at a picture)."""
     argv = ["claude", "-p", prompt, "--output-format", "json", *LEAN_FLAGS, "--tools", ",".join(tools), "--system-prompt", system]
     if tools:
         argv += ["--allowedTools", *tools]
-    if os.environ.get("ATOM_IMAGE_REVIEW_MODEL"):
-        argv += ["--model", os.environ["ATOM_IMAGE_REVIEW_MODEL"]]
+    model = model or os.environ.get("ATOM_IMAGE_REVIEW_MODEL")
+    if model:
+        argv += ["--model", model]
     return argv
 
 

@@ -455,13 +455,18 @@ class Workbench:
         self.evidence.append(run_id, {"id": f"feedback-{digest[:32]}", "artifact": artifact_id, "kind": "human_feedback", "recorded_at": at, "location": f"records/{location}"})
 
     def _record_reports(self, production, artifacts, records, states) -> str | None:  # type: ignore[no-untyped-def]
-        """Point to each report that an accepted attempt made. It is safe to call again: a report that has its record is left alone."""
-        if not self._evidence_kinds:
-            return None
+        """Point to each report that an accepted attempt made, and to each attempt that was rejected or failed (it made no Artifact, so the Attempt is the target).
+        It is safe to call again: what has its record is left alone."""
         try:
-            for state in states:
+            replaced = [LineStateOf(str(item["previous_run"]), str(item["line"])) for item in production.revisions(self.id)]
+            for state in [*states, *replaced]:
                 for stage_id in production.snapshots[state.line].line.stages if state.run else ():
                     for attempt in records.attempts(state.run, stage_id):
+                        failure = f"failure-{stage_id}-{attempt['number']}"
+                        if attempt["outcome"] != "accepted" and attempt["executors"][0]["executor"] != "human" and not self.evidence.exists(state.run, failure):
+                            location = f"records/{state.run}/records/attempt/{stage_id}/{attempt['number']:06d}.json"
+                            self.evidence.append(state.run, {"id": failure, "attempt": {"run": state.run, "stage": stage_id, "number": attempt["number"]}, "kind": "failure_report",
+                                                             "recorded_at": attempt.get("ended_at", attempt["started_at"]), "location": location})
                         for artifact_id in attempt["outputs"] if attempt["outcome"] == "accepted" else ():
                             ref = artifacts.get(state.run, artifact_id)
                             kind = self._evidence_kinds.get(ref.type)

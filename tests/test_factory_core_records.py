@@ -16,7 +16,7 @@ from factory_core.schema import SCHEMA_DIRECTORY, load_schema, unsupported_keywo
 def run_record(status: str = "requested", **extra: object) -> RunRecord:
     record: dict[str, object] = {
         "id": "run-1", "factory": "example", "factory_version": "1.0.0", "line": "line-a", "line_version": "1.0.0",
-        "status": status, "inputs": ["brief-1"], "started_at": "2026-12-12T10:00:00Z",
+        "status": status, "definition_digest": "a" * 64, "inputs": ["brief-1"], "started_at": "2026-12-12T10:00:00Z",
     }
     record.update(extra)
     return record  # type: ignore[return-value]

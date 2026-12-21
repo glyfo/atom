@@ -1,0 +1,5 @@
+# Which model runs each agent Stage. A runtime binding: no definition mentions it.
+default: {cli: claude}
+stages:
+  source.extract: {cli: claude, model: claude-haiku-5-5}
+  treatment.design: {cli: claude, model: claude-sonnet-5-6}

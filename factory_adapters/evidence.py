@@ -84,4 +84,4 @@ class EvidenceStore:
 
     def for_artifact(self, artifact_id: str) -> list[dict[str, Any]]:
         runs = sorted(path.parent.name for path in self.root.glob("*/evidence") if path.is_dir())
-        return [record for run in runs for record in self.for_run(run) if record["artifact"] == artifact_id]
+        return [record for run in runs for record in self.for_run(run) if record.get("artifact") == artifact_id]

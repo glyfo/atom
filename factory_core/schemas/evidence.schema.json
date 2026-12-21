@@ -2,13 +2,39 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "AI Factory Evidence record",
   "type": "object",
-  "required": ["id", "artifact", "kind", "recorded_at"],
+  "required": ["id", "kind", "recorded_at"],
+  "oneOf": [
+    {"required": ["artifact"]},
+    {"required": ["attempt"]}
+  ],
   "properties": {
     "id": {"type": "string", "minLength": 1},
     "artifact": {"type": "string", "minLength": 1},
+    "attempt": {
+      "type": "object",
+      "required": ["run", "stage", "number"],
+      "properties": {
+        "run": {"type": "string", "minLength": 1},
+        "stage": {"type": "string", "minLength": 1},
+        "number": {"type": "integer", "minimum": 1}
+      },
+      "additionalProperties": false
+    },
     "kind": {"enum": ["quality_report", "cost_report", "failure_report", "human_feedback", "benchmark"]},
-    "recorded_at": {"type": "string", "format": "date-time"},
-    "location": {"type": "string"}
+    "recorded_at": {"type": "string", "format": "date-time", "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})$"},
+    "location": {"type": "string"},
+    "rating": {
+      "type": "object",
+      "required": ["value", "scale"],
+      "properties": {
+        "value": {"oneOf": [{"type": "number"}, {"type": "string", "minLength": 1}]},
+        "scale": {"type": "string", "minLength": 1}
+      },
+      "additionalProperties": false
+    },
+    "author": {"type": "string", "pattern": "^[a-z][a-z0-9._-]*$"},
+    "source": {"enum": ["deterministic", "semantic", "human"]},
+    "comment": {"type": "string", "minLength": 1}
   },
   "additionalProperties": false
 }

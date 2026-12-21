@@ -54,6 +54,14 @@ class VideoCritiqueTests(unittest.TestCase):
         self.assertEqual("claude.call", video_critique.event(result)["name"])
         self.assertFalse(video_critique.event(result)["attributes"]["answered"])
 
+    def test_an_answer_that_cannot_be_read_is_asked_for_once_more_and_both_calls_are_paid(self) -> None:
+        unread = {"unavailable": "JSONDecodeError", "cost_usd": 0.02, "tokens": {"input": 10, "output": 1}, "seconds": 5.0}
+        read = ({"cost_usd": 0.03, "tokens": {"input": 10, "output": 2}, "seconds": 6.0}, {"findings": [], "scores": {}, "summary": "ok"})
+        with mock.patch.object(video_critique.claude_cli, "available", return_value=True), mock.patch.object(video_critique.claude_cli, "run_json", side_effect=[(unread, None), read]):
+            result = video_critique.critique(self.video, 16.0)
+        self.assertNotIn("unavailable", result)
+        self.assertEqual((0.05, 2, 3), (result["cost_usd"], result["calls"], result["tokens"]["output"]))
+
 
 class LeanCommandTests(unittest.TestCase):
     def test_the_call_carries_no_more_than_what_the_reviewer_needs(self) -> None:
