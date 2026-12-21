@@ -6,6 +6,10 @@ Atom has two packages: `atom-server` runs on Windows, and `atom-cli` runs on mac
 
 The Windows node owns model downloads, runtimes, and CUDA dependencies. Macs connect to Atom on port `9077` with a bearer token. llama.cpp and stable-diffusion.cpp stay inside the Windows node.
 
+## What is Atom and what is the Factory
+
+Atom is the mechanism; a Factory's definitions (its Lines, Skills, instructions, profiles and settings) are the policy. A prompt, a list of words, a threshold or a limit is never a reason to release Atom: it lives in the set of definitions, and `atom definitions export` lets you tune it. Read [docs/architecture-boundaries.md](docs/architecture-boundaries.md) before changing either one, and [docs/definitions-pattern.md](docs/definitions-pattern.md) for how.
+
 ## Skills
 
 | Skill | Runtime | Command |

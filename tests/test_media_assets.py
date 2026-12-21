@@ -27,6 +27,11 @@ def fake_image(prompt: str, path: Path, width: int, height: int, steps: int) -> 
     return {"profile": "fake-model"}
 
 
+from tests.media_support import reviewer_instructions as _reviewer_instructions
+
+_reviewer_instructions()  # the instructions that the reviewers are given in production, from the set of definitions
+
+
 class AssetTests(unittest.TestCase):
     def setUp(self) -> None:
         self._directory = TemporaryDirectory()
@@ -219,7 +224,7 @@ class AssetTests(unittest.TestCase):
 
     def test_a_subject_that_gets_words_even_after_the_judges_own_proposals_is_replaced_by_one_that_cannot(self) -> None:
         from unittest import mock
-        from atom_media.assets import SAFE_SUBJECTS
+        safe_subjects = json.loads(self.profile.read_text())["imagery"]["safe_subjects"]  # they are written in the composition profile
         prompts: list[str] = []
 
         def generator(prompt: str, path: Path, width: int, height: int, steps: int, seed: int | None = None) -> dict:
@@ -234,7 +239,7 @@ class AssetTests(unittest.TestCase):
         with mock.patch("atom_media.image_review.review", side_effect=judge), mock.patch("atom_media.image_review.available", return_value=True):
             result, work = self.produce(self.with_image(), generator)
         self.assertEqual(5, len(prompts))
-        self.assertTrue(any(subject in prompts[4] for subject in SAFE_SUBJECTS), prompts[4][:200])
+        self.assertTrue(any(subject in prompts[4] for subject in safe_subjects), prompts[4][:200])
         self.assertNotIn("machines with screens", prompts[4])
         self.assertTrue(result["verdicts"]["images-are-clean"]["passed"], result["verdicts"])
 

@@ -4,5 +4,6 @@
   "ATOM_VIDEO_CRITIQUE": "on",
   "ATOM_IMAGE_PREFETCH": "on",
   "ATOM_SPEECH_CACHE": "on",
-  "ATOM_IMAGE_WORKERS": "3"
+  "ATOM_IMAGE_WORKERS": "3",
+  "ATOM_IMAGE_REVIEW_MODEL": "claude-sonnet-5-5"
 }

@@ -17,7 +17,7 @@ import tempfile
 import threading
 import time
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Mapping
 
 
 from atom_media import image_cache
@@ -28,14 +28,11 @@ class SceneAssetError(ValueError):
     pass
 
 
-WRITTEN_BEFORE_FALLBACK = 4  # pictures with words before the subject is one that cannot carry them
-SAFE_SUBJECTS = ("a long empty concrete hall with tall skylights and a clean polished floor and no machines", "a single brass lamp on a bare wooden desk against a plain wall",
-                 "a coil of smooth steel cable lying on a bare concrete floor", "a long steel footbridge over a quiet river at dawn")
+WRITTEN_BEFORE_FALLBACK = 4  # pictures with words before the subject is one that cannot carry them (the number is a default; the composition profile says the one that counts)
 OFF_MESSAGE_ATTEMPTS = 2  # pictures that the judge calls off-message before the next one is kept with the doubt on record
 _EVENTS_LOCK = threading.Lock()  # the events of the pictures are written by the thread that made them
 MAXIMUM_IMAGE_ATTEMPTS = 5  # pictures made for one scene before the Line stops: a scene that is hard for the model gets more tries, not a dead production
 SIMPLER_FROM_ATTEMPT = 3  # from here the prompt asks for less: what the model fails at is usually a crowded frame
-SIMPLER = "\nSimple composition: one single subject, one plain background, one photograph, no secondary objects."
 
 
 PREMIUM_STYLE_ID = "cinematic-premium-v2"
@@ -122,12 +119,21 @@ def _note_call(events: list[dict[str, Any]], purpose: str, scene_id: str, attemp
         events.append(event)
 
 
-def full_prompt_of(prompt: str, style_prompt_rules: list[str] | None) -> str:
-    """The prompt that is sent to the image model: the brief of the scene, the art direction of the style and the rules against words and collages."""
+def _words_of(imagery: Mapping[str, Any], key: str) -> str:
+    """A text that the image model is given, from the `imagery` of the composition profile. Atom holds no prompt of its own: a profile without it is refused, with the name of what is missing."""
+    value = imagery.get(key)
+    if not isinstance(value, str) or not value.strip():
+        raise SceneAssetError(f"The composition profile has no imagery.{key}: the words that the image model is given are written in the profile, not in Atom")
+    return value
+
+
+def full_prompt_of(prompt: str, imagery: Mapping[str, Any]) -> str:
+    """The prompt that is sent to the image model: the brief of the scene, the art direction of the style and the rules against words and collages, all of them from the composition profile."""
     full = prompt
-    if style_prompt_rules:
-        full += "\nArt direction: " + "; ".join(style_prompt_rules)
-    return full + "\nPhotographic still only. No lettering, words, pseudo-text, labels, numerals, logos, signatures, UI, screens, charts, diagrams, split panels, or before/after comparisons. Keep the designated negative space clean and empty."
+    rules = imagery.get("prompt_rules")
+    if rules:
+        full += "\n" + _words_of(imagery, "art_direction_prefix") + "; ".join(str(rule) for rule in rules)
+    return full + "\n" + _words_of(imagery, "prompt_suffix")
 
 
 def prefetch_items(blueprint: dict[str, Any], profile: dict[str, Any]) -> list[dict[str, Any]]:
@@ -135,7 +141,7 @@ def prefetch_items(blueprint: dict[str, Any], profile: dict[str, Any]) -> list[d
     Only for the premium profile, whose size and steps are fixed; the others draw when the Stage asks."""
     if (profile.get("quality") or {}).get("id") != "premium":
         return []
-    rules = (profile.get("imagery") or {}).get("prompt_rules", [])
+    imagery = profile.get("imagery") or {}
     prompts = [str(scene.get("image_prompt", "")).strip() for scene in blueprint.get("scenes", []) if isinstance(scene, dict) and scene.get("visual_mode") == "generated_image" and scene.get("asset_required") is True]
     for key in ("hook", "cta"):
         bookend = (blueprint.get("bookend_assets") or {}).get(key)
@@ -144,17 +150,17 @@ def prefetch_items(blueprint: dict[str, Any], profile: dict[str, Any]) -> list[d
     items = []
     for prompt in prompts:
         if prompt:
-            full = full_prompt_of(prompt, rules)
+            full = full_prompt_of(prompt, imagery)
             items.append({"prompt": full, "width": PREMIUM_WIDTH, "height": PREMIUM_HEIGHT, "steps": PREMIUM_STEPS, "seed": image_cache.first_seed(full)})
     return items
 
 
-def _prompt_for_subject(prompt: str, subject: str, full_prompt: str) -> str:
+def _prompt_for_subject(prompt: str, subject: str, full_prompt: str, imagery: Mapping[str, Any]) -> str:
     """The prompt again with another subject: the framing, light and negative space of the original brief stay (what follows its first comma), and so do the rules appended to it."""
     subject = subject.strip().rstrip(".")
     rest = full_prompt[len(prompt):] if full_prompt.startswith(prompt) else ""
     framing = prompt.split(",", 1)[1].strip() if "," in prompt else ""
-    return f"A photograph of {subject}" + (f", {framing}" if framing else ".") + rest
+    return _words_of(imagery, "subject_template").format(subject=subject) + (f", {framing}" if framing else ".") + rest
 
 
 def _premium_asset_required(scene: dict[str, Any]) -> bool:
@@ -291,7 +297,8 @@ def build_scene_assets(project_dir: Path, *, generate_missing: bool, scene_ids: 
     trace_events: list[dict[str, Any]] = json.loads(trace_path.read_text(encoding="utf-8")) if trace_path.is_file() else []
     guard = threading.RLock()
     rules = policy or {}  # the `imagery` of the composition profile that the production was given; the constants of this module are the default
-    safe_subjects = tuple(rules.get("safe_subjects") or SAFE_SUBJECTS)
+    safe_subjects = tuple(rules.get("safe_subjects") or ())
+    imagery = {**rules, **({"prompt_rules": style_prompt_rules} if style_prompt_rules is not None else {})}
     written_before_fallback = int(rules.get("words_before_safe_subject") or WRITTEN_BEFORE_FALLBACK)
     off_message_limit = int(rules.get("off_message_before_keeping") or OFF_MESSAGE_ATTEMPTS)
 
@@ -315,7 +322,7 @@ def build_scene_assets(project_dir: Path, *, generate_missing: bool, scene_ids: 
             target = project / "assets" / "generated" / f"{safe_id}.png"
         if target.exists() and not force:
             raise SceneAssetError(f"Refusing to overwrite {target}; use --force --scene {scene_id} to regenerate")
-        full_prompt = full_prompt_of(prompt, style_prompt_rules)
+        full_prompt = full_prompt_of(prompt, imagery)
         target.parent.mkdir(parents=True, exist_ok=True)
         with guard:
             others = {str(item.get("scene_id")): hashed for item in plan["assets"]
@@ -329,7 +336,7 @@ def build_scene_assets(project_dir: Path, *, generate_missing: bool, scene_ids: 
         seed: int | None = image_cache.first_seed(full_prompt) if can_seed else None
         while True:
             started = time.monotonic()
-            attempt_prompt = full_prompt + (SIMPLER if len(tries) + 1 >= SIMPLER_FROM_ATTEMPT else "")
+            attempt_prompt = full_prompt + ("\n" + _words_of(imagery, "simpler_suffix") if len(tries) + 1 >= SIMPLER_FROM_ATTEMPT else "")
             ahead = None
             name = None
             waited_ahead = 0.0
@@ -403,12 +410,12 @@ def build_scene_assets(project_dir: Path, *, generate_missing: bool, scene_ids: 
             if not found or len(tries) >= MAXIMUM_IMAGE_ATTEMPTS or not can_seed:
                 break
             written = sum(1 for item in tries if any(d["defect"] == "text-in-image" for d in item["defects"]))
-            if written >= written_before_fallback and any(item["defect"] == "text-in-image" for item in found):
+            if safe_subjects and written >= written_before_fallback and any(item["defect"] == "text-in-image" for item in found):
                 fallback = safe_subjects[int(hashlib.sha256(scene_id.encode()).hexdigest(), 16) % len(safe_subjects)]  # the judge's own subjects also got letters: one that cannot have them
                 found = [{**item, "better_subject": fallback} if item["defect"] == "text-in-image" else item for item in found]
             off_message = next((item for item in found if item.get("better_subject") and (item["defect"] == "off-message" or (item["defect"] == "text-in-image" and written >= 2))), None)
             if off_message:  # a new seed would draw the same wrong subject again (or a document that always gets writing): the subject the judge proposes replaces the old one
-                full_prompt = _prompt_for_subject(prompt, str(off_message["better_subject"]), full_prompt)
+                full_prompt = _prompt_for_subject(prompt, str(off_message["better_subject"]), full_prompt, imagery)
                 prompt_rewrite = {"reason": off_message["defect"], "from_subject": prompt.split(",", 1)[0], "better_subject": off_message["better_subject"], "attempt": len(tries)}
             target.unlink(missing_ok=True)  # another picture of the same prompt: a new seed, since the same request returns the same picture
             seed = secrets.randbelow(2**31)

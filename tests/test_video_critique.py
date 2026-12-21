@@ -14,6 +14,11 @@ def make_video(path: Path, seconds: float) -> None:
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"testsrc=size=540x960:rate=10:duration={seconds}", "-pix_fmt", "yuv420p", str(path)], check=True)
 
 
+from tests.media_support import reviewer_instructions as _reviewer_instructions
+
+_reviewer_instructions()  # the instructions that the reviewers are given in production, from the set of definitions
+
+
 class VideoCritiqueTests(unittest.TestCase):
     def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
@@ -53,11 +58,11 @@ class VideoCritiqueTests(unittest.TestCase):
 class LeanCommandTests(unittest.TestCase):
     def test_the_call_carries_no_more_than_what_the_reviewer_needs(self) -> None:
         from atom_media import claude_cli
-        argv = claude_cli.command("question", tools=("Read",), system="s")
+        argv = claude_cli.command("question", system="s", tools=("Read",))
         for flag in ("--strict-mcp-config", "--disable-slash-commands", "--setting-sources", "--system-prompt"):
             self.assertIn(flag, argv)
         self.assertEqual("Read", argv[argv.index("--tools") + 1])
-        self.assertEqual("", claude_cli.command("q")[claude_cli.command("q").index("--tools") + 1])
+        self.assertEqual("", claude_cli.command("q", system="s")[claude_cli.command("q", system="s").index("--tools") + 1])
 
 
 if __name__ == "__main__":

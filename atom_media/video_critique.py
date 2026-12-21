@@ -24,21 +24,26 @@ THUMB_WIDTH, THUMB_HEIGHT = 300, 533
 TIMEOUT_SECONDS = 240
 
 
-def use_prompts(sections: dict[str, str]) -> None:
-    """The prompts of the critic written in the policies of the set (`policies/video-critic.md`) replace the ones that this code was written with."""
-    global SYSTEM, PROMPT
-    SYSTEM = sections.get("system") or SYSTEM
-    PROMPT = sections.get("prompt") or PROMPT
 KINDS = ("caption-overlaps-text", "text-clipped", "text-too-small", "low-contrast", "subject-blurred", "empty-area", "picture-off-message", "scenes-look-alike", "awkward-crop", "other")
 
-SYSTEM = "You are the creative director who signs off a premium vertical video for LinkedIn. You are demanding and concrete, and you answer only with the JSON object that is asked."
-PROMPT = """Read the contact sheet images at the paths below. Together they show frames of ONE finished vertical video (1080x1920) taken every {step} s; each frame has its second written on it.
-Burned captions (white words, one of them in the accent colour) are meant to sit in the band at the bottom of the frame, below the headline and the cards. Judge the video as a viewer on a phone would.
-Answer ONLY with a JSON object:
-{{"findings": [{{"second": 0.0, "kind": "{kinds}", "severity": "blocker"|"minor", "note": "what is wrong, in one sentence"}}], "scores": {{"hook": 1-5, "legibility": 1-5, "imagery": 1-5, "polish": 1-5}}, "summary": "two sentences"}}
-blocker: a viewer would notice it at once (a caption over a headline, a headline cut by the frame, a subject that is a smear). minor: a refinement. List only what you SEE in the sheets, never what you guess. An empty list is a valid answer.
-Sheets:
-{paths}"""
+
+class InstructionsMissing(ValueError):
+    """The critic was not given its instructions: they are the `SKILL.md` of the Skill video.critique of the set of definitions, and Atom holds no prompt of its own."""
+
+
+_INSTRUCTIONS: dict[str, str] = {}
+
+
+def use_prompts(sections: dict[str, str]) -> None:
+    """The instructions of the critic, as the Skill video.critique of the set of definitions writes them (sections system and prompt)."""
+    _INSTRUCTIONS.clear()
+    _INSTRUCTIONS.update({name: text for name, text in sections.items() if text})
+
+
+def _instruction(name: str) -> str:
+    if not _INSTRUCTIONS.get(name):
+        raise InstructionsMissing(f"The video critic has no instructions '{name}': write the section `## {name}` in the SKILL.md of the Skill video.critique of the set of definitions")
+    return _INSTRUCTIONS[name]
 
 
 def sample_sheets(video: Path, directory: Path, duration: float) -> list[tuple[Path, list[float]]]:
@@ -75,8 +80,8 @@ def critique(video: Path, duration: float) -> dict[str, Any]:
         sheets = sample_sheets(video, work, duration)
         if not sheets:
             return {"unavailable": "no frame could be taken from the video"}
-        prompt = PROMPT.format(step=FRAME_EVERY_SECONDS, kinds="|".join(KINDS), paths="\n".join(str(path.resolve()) for path, _ in sheets))
-        account, verdict = claude_cli.run_json(claude_cli.command(prompt, tools=("Read",), system=SYSTEM), work, TIMEOUT_SECONDS)
+        prompt = _instruction("prompt").format(step=FRAME_EVERY_SECONDS, kinds="|".join(KINDS), paths="\n".join(str(path.resolve()) for path, _ in sheets))
+        account, verdict = claude_cli.run_json(claude_cli.command(prompt, tools=("Read",), system=_instruction("system")), work, TIMEOUT_SECONDS)
     if verdict is None:
         return account
     findings = [{"second": float(item.get("second", 0.0)), "kind": str(item.get("kind", "other")), "severity": "blocker" if item.get("severity") == "blocker" else "minor", "note": str(item.get("note", ""))[:300]}

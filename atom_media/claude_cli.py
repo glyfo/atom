@@ -15,15 +15,14 @@ from pathlib import Path
 from typing import Any, Sequence
 
 LEAN_FLAGS = ("--strict-mcp-config", "--disable-slash-commands", "--setting-sources", "")
-SYSTEM = "You are a precise reviewer inside an automated production line. Follow the instructions of the user message and answer only in the format that it asks for."
 
 
 def available() -> bool:
     return shutil.which("claude") is not None
 
 
-def command(prompt: str, *, tools: Sequence[str] = (), system: str = SYSTEM) -> list[str]:
-    """The command of a lean call. `tools` are the only tools the model may use ("Read" to look at a picture)."""
+def command(prompt: str, *, system: str, tools: Sequence[str] = ()) -> list[str]:
+    """The command of a lean call. `system` is the instruction of the reviewer, from the Factory (Atom has none of its own); `tools` are the only tools the model may use ("Read" to look at a picture)."""
     argv = ["claude", "-p", prompt, "--output-format", "json", *LEAN_FLAGS, "--tools", ",".join(tools), "--system-prompt", system]
     if tools:
         argv += ["--allowedTools", *tools]

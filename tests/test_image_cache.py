@@ -68,7 +68,7 @@ class ImageCacheTests(CacheCase):
 
 
 class PrefetchItemsTests(unittest.TestCase):
-    PROFILE = {"quality": {"id": "premium"}, "imagery": {"prompt_rules": ["motivated light"]}}
+    PROFILE = {"quality": {"id": "premium"}, "imagery": {"prompt_rules": ["motivated light"], "art_direction_prefix": "Art direction: ", "prompt_suffix": "No words."}}
 
     def test_the_pictures_to_make_ahead_are_those_of_the_scenes_that_need_one_and_of_the_bookends(self) -> None:
         blueprint = {"scenes": [{"id": "a", "visual_mode": "generated_image", "asset_required": True, "image_prompt": "a hall"}, {"id": "b", "visual_mode": "data_graphic"},

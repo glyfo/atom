@@ -9,6 +9,11 @@ from PIL import Image
 from atom_media.quality import _image_fingerprint
 
 
+from tests.media_support import reviewer_instructions as _reviewer_instructions
+
+_reviewer_instructions()  # the instructions that the reviewers are given in production, from the set of definitions
+
+
 class ImageFingerprintTest(unittest.TestCase):
     def test_two_names_for_one_picture_are_one_fingerprint(self) -> None:
         with TemporaryDirectory() as directory:

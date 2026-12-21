@@ -1,11 +1,42 @@
 {
   "id": "data-story",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Evidence-led scenes that give metrics and source excerpts clear visual hierarchy.",
   "pattern": "insight-breakdown-cta",
   "effects_recipe": "data-story",
-  "imagery": {"mode": "evidence-led", "prompt_rules": ["use only source-backed facts", "text-free images", "no invented logos"]},
-  "graphics": {"style": "data-editorial", "panel_radius": 16, "line_weight": 5, "chart_labels": "direct"},
-  "motion": {"image_modes": ["slow-push", "horizontal-drift"], "default_image_motion": "slow-push", "max_scale_change": 0.06},
-  "transitions": {"allowed": ["cut", "dissolve", "wipe"], "default": "cut", "wipe_seconds": 0.35}
+  "imagery": {
+    "mode": "evidence-led",
+    "prompt_rules": [
+      "use only source-backed facts",
+      "text-free images",
+      "no invented logos"
+    ],
+    "prompt_suffix": "Photographic still only. No lettering, words, pseudo-text, labels, numerals, logos, signatures, UI, screens, charts, diagrams, split panels, or before/after comparisons. Keep the designated negative space clean and empty.",
+    "simpler_suffix": "Simple composition: one single subject, one plain background, one photograph, no secondary objects.",
+    "subject_template": "A photograph of {subject}",
+    "art_direction_prefix": "Art direction: "
+  },
+  "graphics": {
+    "style": "data-editorial",
+    "panel_radius": 16,
+    "line_weight": 5,
+    "chart_labels": "direct"
+  },
+  "motion": {
+    "image_modes": [
+      "slow-push",
+      "horizontal-drift"
+    ],
+    "default_image_motion": "slow-push",
+    "max_scale_change": 0.06
+  },
+  "transitions": {
+    "allowed": [
+      "cut",
+      "dissolve",
+      "wipe"
+    ],
+    "default": "cut",
+    "wipe_seconds": 0.35
+  }
 }

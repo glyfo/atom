@@ -3,7 +3,12 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import json as _json
+from pathlib import Path as _Path
+
 from atom_media.assets import SceneAssetError, build_scene_assets, mark_scene_assets_reviewed
+
+IMAGERY = _json.loads((_Path(__file__).resolve().parents[1] / "media_profiles" / "compositions" / "editorial.json").read_text())["imagery"]  # the words of the image model are the composition profile's
 
 
 def png_fixture(width: int = 320, height: int = 180) -> bytes:
@@ -30,7 +35,7 @@ class SceneAssetsTest(unittest.TestCase):
                 calls.append((prompt, width, height, steps))
                 output.write_bytes(png_fixture())
                 return {"profile": "test-image-model"}
-            result = build_scene_assets(project, generate_missing=True, scene_ids=None, force=False, generate=fake_image, style_prompt_rules=["one clear subject"])
+            result = build_scene_assets(project, generate_missing=True, scene_ids=None, force=False, policy=IMAGERY, generate=fake_image, style_prompt_rules=["one clear subject"])
             self.assertEqual(len(calls), 1)
             self.assertIn("one clear subject", calls[0][0])
             self.assertEqual(result["generated"], 1)
@@ -49,7 +54,7 @@ class SceneAssetsTest(unittest.TestCase):
             story["scenes"][0]["image_path"] = "assets/source.png"
             (project / "storyboard.json").write_text(json.dumps(story))
             with self.assertRaisesRegex(SceneAssetError, "will not replace supplied images"):
-                build_scene_assets(project, generate_missing=False, scene_ids=["scene-1"], force=True, generate=lambda *_: {})
+                build_scene_assets(project, generate_missing=False, scene_ids=["scene-1"], force=True, policy=IMAGERY, generate=lambda *_: {})
 
     def test_premium_assets_use_portrait_dimensions_for_required_scenes(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -67,7 +72,7 @@ class SceneAssetsTest(unittest.TestCase):
                 output.write_bytes(png_fixture(width, height))
                 return {"profile": "test-image-model"}
 
-            result = build_scene_assets(project, generate_missing=True, scene_ids=None, force=False,
+            result = build_scene_assets(project, generate_missing=True, scene_ids=None, force=False, policy=IMAGERY,
                                         generate=fake_image, style_id="cinematic-premium-v2")
             self.assertEqual(result["generated"], 1)
             self.assertEqual(calls[0][1:], (1280, 1920, 28))  # premium: larger and with more sampling than the minimum
@@ -89,7 +94,7 @@ class SceneAssetsTest(unittest.TestCase):
                 calls.append((width, height))
                 output.write_bytes(png_fixture(width, height))
                 return {"profile": "test-image-model"}
-            result = build_scene_assets(project, generate_missing=True, scene_ids=None, force=False,
+            result = build_scene_assets(project, generate_missing=True, scene_ids=None, force=False, policy=IMAGERY,
                                         generate=fake_image, style_id="fieldnote-editorial-linkedin-premium")
             self.assertEqual(result["generated"], 1)
             self.assertEqual(calls, [(1280, 1920)])
@@ -112,7 +117,7 @@ class SceneAssetsTest(unittest.TestCase):
                 prompts.append(prompt)
                 output.write_bytes(png_fixture())
                 return {"profile": "test-image-model"}
-            result = build_scene_assets(project, generate_missing=True, scene_ids=None, force=True, generate=fake_image)
+            result = build_scene_assets(project, generate_missing=True, scene_ids=None, force=True, policy=IMAGERY, generate=fake_image)
             self.assertEqual(1, result["generated"])
             self.assertTrue(old_image.is_file())
             self.assertNotEqual("assets/generated/scene-1.png", result["assets"][0]["path"])

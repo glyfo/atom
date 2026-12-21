@@ -180,3 +180,12 @@ def up_to_timeline(pipeline: Pipeline) -> Pipeline:
         files[artifact] = work / relative
     files["approved-timeline"] = files["timeline"]
     return pipeline
+
+
+def reviewer_instructions() -> None:
+    """The instructions that the reviewers are given in production: the `SKILL.md` of the Skills image.review and video.critique of the set of definitions (Atom holds none of its own)."""
+    from atom_media import image_review, video_critique
+    from atom_skill.instructions import sections_of
+    media = DEFINITIONS / "skills" / "media"
+    image_review.use_prompts(sections_of(media / "image.generation" / "run.py", "image.review"))
+    video_critique.use_prompts(sections_of(media / "video.evaluation" / "run.py", "video.critique"))

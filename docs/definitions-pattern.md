@@ -1,5 +1,7 @@
 # Definitions own the policy; Atom owns the mechanism
 
+(The four layers, and where each kind of change goes: `docs/architecture-boundaries.md`.)
+
 Atom runs a Factory: it executes Skills, calls the models, keeps the records and the trace. What a Factory *wants* (what its director is told, what a reviewer looks for, how long a scene may last, what a picture
 may show) belongs to the Factory and is changed in its definitions. A change of that kind is never a release of Atom.
 

@@ -884,6 +884,7 @@ def render_factory_preview(args: argparse.Namespace, *, kind: str) -> dict[str, 
 def generate_scene_assets(args: argparse.Namespace, client: Optional[AtomClient] = None) -> dict[str, Any]:
     project = args.input_dir.expanduser().resolve()
     profile_rules: list[str] = []
+    profile_imagery: dict = {}
     style_id = None
     try:
         manifest = json.loads((project / "manifest.json").read_text(encoding="utf-8"))
@@ -896,6 +897,7 @@ def generate_scene_assets(args: argparse.Namespace, client: Optional[AtomClient]
             profile_source: str | Path = (project / style_path) if isinstance(style_path, str) else style_id
             loaded_style = load_style_profile(profile_source)
             profile_rules = loaded_style["imagery"].get("prompt_rules", [])
+            profile_imagery = dict(loaded_style["imagery"])
             quality = loaded_style.get("quality_profile", {})
             if isinstance(quality, dict) and quality.get("id") == "premium":
                 style_id = "cinematic-premium-v2"
@@ -914,6 +916,6 @@ def generate_scene_assets(args: argparse.Namespace, client: Optional[AtomClient]
             raise AtomClientError("Still-image generation needs a connected Atom server. Run: atom connect")
         generator = lambda prompt, path, width, height, steps: generate_image(client, prompt, path, width, height, steps)
     try:
-        return build_scene_assets(project, generate_missing=args.generate_missing, scene_ids=[args.scene] if args.scene else None, force=args.force, generate=generator, style_prompt_rules=profile_rules, style_id=style_id, width=args.width, height=args.height, steps=args.steps)
+        return build_scene_assets(project, generate_missing=args.generate_missing, scene_ids=[args.scene] if args.scene else None, force=args.force, generate=generator, style_prompt_rules=profile_rules, policy=profile_imagery, style_id=style_id, width=args.width, height=args.height, steps=args.steps)
     except (SceneAssetError, OSError) as error:
         raise AtomClientError(str(error)) from error

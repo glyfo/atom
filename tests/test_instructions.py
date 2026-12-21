@@ -21,21 +21,24 @@ class InstructionsTests(unittest.TestCase):
             self.assertEqual({"one": "first text", "two": "second\ntext"}, sections_of(media / "reader" / "run.py", "rules"))
             self.assertEqual({}, sections_of(media / "reader" / "run.py", "missing"))  # the code keeps its default
 
-    def test_the_set_ships_the_instructions_of_its_reviewers_and_they_are_what_the_code_was_written_with(self) -> None:
+    def test_the_set_ships_the_instructions_of_its_reviewers_and_atom_holds_none_of_its_own(self) -> None:
         judge = sections_of(SET / "image.generation" / "run.py", "image.review")
         self.assertEqual({"technical", "message", "repeat", "system"}, set(judge))
-        self.assertEqual(image_review.PROMPT.strip(), judge["technical"].strip())
         self.assertIn("{scene}", judge["message"])
         critic = sections_of(SET / "video.evaluation" / "run.py", "video.critique")
         self.assertEqual({"system", "prompt"}, set(critic))
-        self.assertEqual(video_critique.PROMPT.strip(), critic["prompt"].strip())
+        before = dict(image_review._INSTRUCTIONS)
+        self.addCleanup(lambda: image_review.use_prompts(before))
+        image_review.use_prompts({})
+        with self.assertRaises(image_review.InstructionsMissing) as caught:
+            image_review._instruction("technical")
+        self.assertIn("Skill image.review", str(caught.exception))  # it says where to write them
 
     def test_an_edited_instruction_is_what_the_reviewer_is_told(self) -> None:
-        before = (image_review.PROMPT, image_review.MESSAGE_PROMPT, image_review.REPEAT_PROMPT, image_review.JUDGE_SYSTEM)
-        self.addCleanup(lambda: image_review.use_prompts({"technical": before[0], "message": before[1].strip("\n"), "repeat": before[2], "system": before[3]}))
+        before = dict(image_review._INSTRUCTIONS)
+        self.addCleanup(lambda: image_review.use_prompts(before))
         image_review.use_prompts({"technical": "Judge it. Be kind.", "system": "You are a friend."})
-        self.assertEqual("Judge it. Be kind.", image_review.PROMPT)
-        self.assertEqual(before[1], image_review.MESSAGE_PROMPT)  # a section that is not given keeps its text
+        self.assertEqual("Judge it. Be kind.", image_review._instruction("technical"))
 
 
 if __name__ == "__main__":

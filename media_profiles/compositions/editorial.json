@@ -1,6 +1,6 @@
 {
   "id": "editorial",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "A director-led editorial system with source-backed story beats, consistent typography, image-led bookends, and a clear conclusion.",
   "pattern": "hook-story-cta",
   "effects_recipe": "premium-v2",
@@ -142,7 +142,11 @@
       "a long steel footbridge over a quiet river at dawn"
     ],
     "words_before_safe_subject": 4,
-    "off_message_before_keeping": 2
+    "off_message_before_keeping": 2,
+    "prompt_suffix": "Photographic still only. No lettering, words, pseudo-text, labels, numerals, logos, signatures, UI, screens, charts, diagrams, split panels, or before/after comparisons. Keep the designated negative space clean and empty.",
+    "simpler_suffix": "Simple composition: one single subject, one plain background, one photograph, no secondary objects.",
+    "subject_template": "A photograph of {subject}",
+    "art_direction_prefix": "Art direction: "
   },
   "graphics": {
     "style": "editorial",
