@@ -22,6 +22,8 @@ from typing import Any, Callable, Mapping, Sequence
 from factory_core.artifacts import FileArtifactStore
 from factory_core.coordinator import Executors
 from factory_core.definitions import Snapshot, load_definitions, validate_identifier
+from factory_adapters import runtime_snapshot
+from factory_adapters.evidence import EvidenceError, EvidenceStore, now
 from factory_adapters.gates import AtomHumanGate
 from factory_adapters.observing import EventKeepingExecutor, write_transcript
 from factory_adapters.revising import RevisingProduction
@@ -134,6 +136,22 @@ def definitions_root(name_or_path: str) -> Path:
     return root
 
 
+def require_explicit_executors(snapshots: Mapping[str, Snapshot]) -> None:
+    """A rule of Atom for the definitions that it runs: every Stage says its executor. Core would infer one, and an inferred executor is not a decision of anybody."""
+    missing = sorted({stage.id for snapshot in snapshots.values() for stage in snapshot.stages.values() if "executor" not in stage.raw.get("execution", {})})  # type: ignore[operator]
+    if missing:
+        raise ProduceError(f"Every Stage must declare execution.executor (logic, agent or human); these do not: {', '.join(missing)}")
+
+
+def evidence_kinds(definitions: Path) -> dict[str, str]:
+    """Which Artifacts of a set of definitions are reports, and of what kind of Evidence (`evidence.json`; the set says it, the adapter knows no Artifact)."""
+    try:
+        declared = json.loads((definitions / "evidence.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return {str(artifact): str(kind) for artifact, kind in declared.items()}
+
+
 @dataclass(frozen=True)
 class LineStateOf:
     """A Run that a revision replaced, to put it in the trace as the state of its Line."""
@@ -143,6 +161,8 @@ class LineStateOf:
 
 class Workbench:
     """One production: where it lives and what it uses."""
+
+    version = "unknown"  # the version of Atom, told by the command line, which is above this layer
 
     self_repair: dict[str, int] | None = None  # Lines that are made again by themselves, and how many times (read from the set of definitions when it is not given)
 
@@ -270,13 +290,43 @@ class Workbench:
             agent_routing.validate_against(config, snapshots)
         except agent_routing.AgentsConfigError as error:
             raise ProduceError(str(error)) from error
+        require_explicit_executors(snapshots)
         records, artifacts, gate = RecordStore(self.directory / "records"), FileArtifactStore(self.directory / "store"), AtomHumanGate(self.directory / "gates")
         self._skill_environment = skill_environment(definitions)
         self._skill_timeouts = skill_timeouts(definitions)
         if self.self_repair is None:
             self.self_repair = self_repair_allowance(definitions)
         production = RevisingProduction(load_recipe(folder / "recipes" / f"{recipe}.yaml"), snapshots, records, artifacts, lambda snapshot: self._executors(snapshot, artifacts, gate, config), Clock(), self.directory / "workspaces", keep_workspaces=False)
+        self._evidence_kinds = evidence_kinds(definitions)
+        code = runtime_snapshot.code_digest(REPOSITORY, definitions)
+
+        def guard(line: str, run_id: str, status: str) -> None:
+            self._check_runtime(snapshots[line], run_id, status, config, code)
+
+        production.guard = guard
         return production, gate, artifacts, records
+
+    def _check_runtime(self, snapshot: Snapshot, run_id: str, status: str, config: agent_routing.AgentsConfig, code: str) -> None:
+        routes = {stage.id: config.route_for(stage.id) for stage in snapshot.stages.values() if stage.executor == "agent"}
+        configuration = {
+            "definition_digest": snapshot.digest,
+            "atom": {"version": self.version, "code_digest": code},
+            "agents": {stage: {"cli": route.cli, "model": route.model or "default"} for stage, route in sorted(routes.items())},
+            "agent_flags": {"lean": os.environ.get("ATOM_AGENT_LEAN", "on").lower() != "off"},
+            "skill_environment": runtime_snapshot.without_secrets(self._skill_environment),
+            "skill_timeouts": dict(self._skill_timeouts),
+        }
+        known = runtime_snapshot.read(self.directory / "records", run_id)
+        observed: dict[str, object] = {}
+        if known is None and status == "requested" and routes:
+            used: dict[str, list[str]] = {}
+            for stage, route in routes.items():
+                used.setdefault(route.cli, []).append(stage)
+            observed["agent_cli_versions"] = {str(item["cli"]): item.get("version", "unknown") for item in agent_routing.check_clis(used)}
+        try:
+            runtime_snapshot.check(self.directory / "records", run_id, status, configuration, observed)
+        except runtime_snapshot.RuntimeChangedError as error:
+            raise ProduceError(str(error)) from error
 
     def _open(self):  # type: ignore[no-untyped-def]
         if not self._setup_path.is_file():
@@ -334,6 +384,9 @@ class Workbench:
 
         result: dict[str, object] = {"production": self.id, "status": status, "lines": [line_entry(state) for state in states],
                                      "decisions_wanted": wanted, "agents": config.to_json(), "cost": self.cost()}
+        evidence_problem = self._record_reports(production, artifacts, _records, states)
+        if evidence_problem:
+            result["evidence_error"] = evidence_problem
         problem = self._write_trace(production, artifacts, _records, states, _gate)
         if problem:
             result["trace_error"] = problem
@@ -360,8 +413,12 @@ class Workbench:
                     for record in records.attempts(state.run, stage_id):
                         if record["executors"] and record["executors"][0].get("executor") == "human" and record["inputs"]:
                             extra.setdefault((stage_id, record["number"]), {}).update(self._human_attributes(records, artifacts, gate, state.run, [(item.run, list(production.snapshots[item.line].line.stages)) for item in states if item.run], stage_id, record))
+                for stage_id in stages:
+                    for record in records.attempts(state.run, stage_id):
+                        extra.setdefault((stage_id, record["number"]), {}).update(self._executor_attributes(production.snapshots[state.line].stages[stage_id], record, state.run))
+                snapshot = runtime_snapshot.read(self.directory / "records", state.run)
                 trace = build_production_trace(records, artifacts, state.run, list(production.snapshots[state.line].line.stages), service_name="atom-factory", attempt_attributes=extra, seen_events=seen_events, attempt_events=attempt_events,
-                                    run_attributes={**({"aif.run.revision": revised[state.run]["revision"], "aif.run.revises": revised[state.run]["previous_run"], "aif.run.revision_reason": revised[state.run]["reason"]} if state.run in revised else {}),
+                                    run_attributes={"aif.runtime.digest": snapshot["digest"] if snapshot else None, **({"aif.run.revision": revised[state.run]["revision"], "aif.run.revises": revised[state.run]["previous_run"], "aif.run.revision_reason": revised[state.run]["reason"]} if state.run in revised else {}),
                                                     **({"aif.run.superseded_by": superseded[state.run]["run"]} if state.run in superseded else {})})
                 spans_by_run.extend(trace["resourceSpans"])  # type: ignore[arg-type]
             (self.directory / "trace.json").write_text(json.dumps({"resourceSpans": spans_by_run}, indent=1), encoding="utf-8")
@@ -376,11 +433,54 @@ class Workbench:
         if len(wanted) != 1:
             raise ProduceError("Nothing is waiting for a decision" if not wanted else f"{len(wanted)} decisions are waiting; name the Stage: " + ", ".join(item[1] for item in wanted))
         run_id, stage_id, ref = wanted[0]
+        # Checked before the decision is written: a Run that cannot continue takes no decision.
+        for state in production.advance_free(self.id):
+            if state.run == run_id:
+                production.guard(state.line, run_id, "running")
         gate.record(run_id, stage_id, ref, approved, role, reason, findings)
+        self._record_feedback(run_id, stage_id, ref.artifact_id, approved, role, reason, findings)
         with keep_awake():
             production.advance(self.id)
             self._repair(production)
         return self.progress()
+
+    @property
+    def evidence(self) -> EvidenceStore:
+        return EvidenceStore(self.directory / "records")
+
+    def _record_feedback(self, run_id: str, stage_id: str, artifact_id: str, approved: bool, role: str, reason: str, findings: Sequence[Mapping[str, str]]) -> None:
+        """What a person decided about an Artifact, as Evidence. The record only points; what was said is in the file it points to."""
+        at = now()
+        digest, location = self.evidence.keep_detail(run_id, {"stage": stage_id, "approved": approved, "role": role, "reason": reason, "findings": [dict(item) for item in findings], "decided_at": at})
+        self.evidence.append(run_id, {"id": f"feedback-{digest[:32]}", "artifact": artifact_id, "kind": "human_feedback", "recorded_at": at, "location": f"records/{location}"})
+
+    def _record_reports(self, production, artifacts, records, states) -> str | None:  # type: ignore[no-untyped-def]
+        """Point to each report that an accepted attempt made. It is safe to call again: a report that has its record is left alone."""
+        if not self._evidence_kinds:
+            return None
+        try:
+            for state in states:
+                for stage_id in production.snapshots[state.line].line.stages if state.run else ():
+                    for attempt in records.attempts(state.run, stage_id):
+                        for artifact_id in attempt["outputs"] if attempt["outcome"] == "accepted" else ():
+                            ref = artifacts.get(state.run, artifact_id)
+                            kind = self._evidence_kinds.get(ref.type)
+                            if kind and not self.evidence.exists(state.run, f"report-{ref.artifact_id}"):
+                                location = Path(artifacts.resolve(ref)).resolve().relative_to(self.directory).as_posix()
+                                self.evidence.append(state.run, {"id": f"report-{ref.artifact_id}", "artifact": ref.artifact_id, "kind": kind, "recorded_at": attempt.get("ended_at", attempt["started_at"]), "location": location})
+            return None
+        except (EvidenceError, OSError, ValueError) as error:
+            return f"{type(error).__name__}: {error}"
+
+    def evidence_of(self, run_id: str | None = None, artifact_id: str | None = None) -> dict[str, object]:
+        """The Evidence of the production: of one Run, about one Artifact, or all of it."""
+        production, *_ = self._open()
+        if artifact_id:
+            found = [item for item in self.evidence.for_artifact(artifact_id) if run_id is None or item in self.evidence.for_run(run_id)]
+            return {"production": self.id, "artifact": artifact_id, "evidence": found}
+        replaced = [str(item["previous_run"]) for item in production.revisions(self.id)]
+        runs = [run_id] if run_id else [state.run for state in production.advance_free(self.id) if state.run] + replaced
+        return {"production": self.id, "runs": {run: self.evidence.for_run(run) for run in runs}}
 
     def _workspace_events(self, run: str, stages: list[str], records) -> dict[tuple[str, int], list[dict[str, object]]]:  # type: ignore[no-untyped-def]
         """What a Skill wrote in `trace-events.json` of the workspace of its attempt: render provider and transfer, loudness before and after, and the like."""
@@ -394,6 +494,19 @@ class Workbench:
                     events = []
                 if events:
                     found[(stage_id, record["number"])] = [item for item in events if isinstance(item, dict)]
+        return found
+
+    def _executor_attributes(self, stage, record, run: str) -> dict[str, object]:  # type: ignore[no-untyped-def]
+        """The executor that the Stage declares next to the one that the attempt really used (they differ when an input is refused), and the model that answered."""
+        entry = record["executors"][-1]
+        found: dict[str, object] = {"aif.executor.declared": stage.executor, "aif.executor.observed": entry["executor"], "aif.executor.outcome": entry["result"],
+                                    "aif.executor.outcome_reason": entry.get("reason"), "aif.skills": ",".join(entry.get("skills", [])) or None}
+        try:
+            answer = json.loads((self.directory / "agents" / f"{run}--{stage.id}--{record['number']}.response.json").read_text(encoding="utf-8"))
+            models = json.loads(answer["stdout"]).get("modelUsage", {})
+            found["aif.agent.model_used"] = ",".join(sorted(models)) or None
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            pass
         return found
 
     @staticmethod

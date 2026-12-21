@@ -187,6 +187,10 @@ def main(argv: Optional[list[str]] = None) -> int:
     for command, help_text in (("progress", "Show where a production is and what it waits for"), ("cost", "Show what the Skills of a production reported as cost")):
         item = factory_sub.add_parser(command, help=help_text)
         item.add_argument("production_id")
+    evidence = factory_sub.add_parser("evidence", help="Show the Evidence records of a production: all of them, of one Run or about one Artifact")
+    evidence.add_argument("production_id")
+    evidence.add_argument("--run")
+    evidence.add_argument("--artifact")
     revise = factory_sub.add_parser("revise", help="Make again the Line that a person rejected, as a new Run, and continue the production")
     revise.add_argument("production_id")
     revise.add_argument("--line", help="The Line to make again, when more than one failed")
@@ -201,7 +205,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     report = factory_sub.add_parser("report", help="One line for each production: cost, time, pictures made again and why, what a person found, and the rating")
     report.add_argument("production_ids", nargs="*")
     report.add_argument("--productions-dir", type=Path)
-    for item in (produce, decide, revise, rate, *(factory_sub.choices[name] for name in ("progress", "cost"))):
+    for item in (produce, decide, revise, rate, *(factory_sub.choices[name] for name in ("progress", "cost", "evidence"))):
         item.add_argument("--productions-dir", type=Path, help="Where productions live (defaults to <atom-run>/productions)")
     approve_brand = factory_sub.add_parser("approve-brand-profile", help="Approve and store a reviewed Brand Profile candidate")
     approve_brand.add_argument("candidate", type=Path)
@@ -516,10 +520,11 @@ def main(argv: Optional[list[str]] = None) -> int:
                 except production_rating.RatingError as error:
                     raise AtomClientError(str(error)) from error
                 output = {"rated": args.production_id, "file": str(saved), "ratings": production_rating.ratings(folder)}
-            elif args.factory_command in ("produce", "decide", "revise", "progress", "cost"):
+            elif args.factory_command in ("produce", "decide", "revise", "progress", "cost", "evidence"):
                 from factory_adapters.produce import ProduceError, Workbench, parse_pairs
                 try:
                     bench = Workbench(args.productions_dir or factory_runs_root() / "productions", args.production_id)
+                    bench.version = CLIENT_VERSION
                     if args.factory_command == "produce":
                         if not bench._setup_path.is_file() and not (args.definitions and args.recipe):
                             raise ProduceError("Starting a production needs --definitions and --recipe")
@@ -535,6 +540,8 @@ def main(argv: Optional[list[str]] = None) -> int:
                         output = bench.decide(not args.reject, args.role, args.reason, args.stage, findings)
                     elif args.factory_command == "revise":
                         output = bench.revise(args.line, args.reason)
+                    elif args.factory_command == "evidence":
+                        output = bench.evidence_of(args.run, args.artifact)
                     elif args.factory_command == "progress":
                         output = bench.progress()
                     else:

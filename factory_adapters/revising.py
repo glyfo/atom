@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Callable
 
 from factory_core.coordinator import Coordinator  # noqa: F401 - the Runs are made by Core
 from factory_core.ports import ArtifactRef
@@ -15,6 +16,8 @@ from factory_core.safety import create_text_exclusive, read_json_object, validat
 
 
 class RevisingProduction(Production):
+    guard: Callable[[str, str, str], None] | None = None  # (line, run, status), asked before a Run that is not finished executes anything
+
     def _revisions_directory(self, production_id: str) -> Path:
         return self.records.root / "productions" / f"{validate_identifier(production_id, 'production id')}.revisions"
 
@@ -64,6 +67,9 @@ class RevisingProduction(Production):
                     states.append(LineState(line, None, "blocked"))
                     continue
                 self._coordinator(line).start({artifact: pool[artifact] for artifact in snapshot.line.inputs}, run_id=run_id)
+            current = self._latest(run_id)
+            if self.guard is not None and current is not None and current["status"] not in ("done", "failed"):
+                self.guard(line, run_id, str(current["status"]))
             run = self._coordinator(line).advance(run_id)
             if run["status"] == "done":
                 pool.update(self._delivered(line, run_id))

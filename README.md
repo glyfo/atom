@@ -203,6 +203,12 @@ Where Atom looks for the file, in this order:
 
 The routing is read once, when the production starts, and copied into its `production.json`, so `atom factory produce <id>` resumes with the same agents even if the file changed. `atom factory progress <id>` shows the agent of the Stage that waits, and `atom factory cost <id>` shows the CLI and model of each attempt. `atom factory doctor [--agents PATH]` checks that the binary of each CLI in use is installed and prints its version; a CLI that nothing uses is not checked.
 
+### What a Run records
+
+- **Executors.** Every Stage must declare `execution.executor`. The trace shows the declared executor, the one observed, the Skills and, for an agent, the model that answered.
+- **Configuration.** Each Run keeps `records/<run>/runtime.json`: definition digest, Atom version, digest of the runtime and Skill code, agent routing and the settings of the set, without secrets. If it differs when the Run is resumed, Atom refuses to continue: restore the same version and settings, or start a new production. Finish productions that wait for a decision before you upgrade Atom.
+- **Evidence.** `atom factory evidence <id> [--run R] [--artifact A]` shows the append-only records: decisions of people and the reports that accepted attempts made.
+
 ## Develop a Skill
 
 A Skill lives in `definitions/<set>/skills/<group>/<id>/` (`skill.yaml` plus `run.py` or `SKILL.md`). The commands that work with them:
@@ -261,7 +267,7 @@ For a new client, replace `brew upgrade` with `brew install glyfo/atom/atom`.
 
 Enter the Windows IP and pairing code from `atom start`. `atom connect` verifies the network connection and authorization.
 
-Release tags: `cli-v0.5.88` here and `v0.5.0` in [atom-server](https://github.com/glyfo/atom-server). The Mac client and Windows server have separate version numbers and release tags. Run `atom --version` on each machine to see the installed package version. Updating the Homebrew client does not update the Windows server. To install a Server release, run the installer of atom-server again on the Windows host, then run `atom start` there. `atom status` reports whether text inference actually offloads model layers to CUDA; a detected RTX alone does not count as proof.
+Release tags: `cli-v0.5.89` here and `v0.5.0` in [atom-server](https://github.com/glyfo/atom-server). The Mac client and Windows server have separate version numbers and release tags. Run `atom --version` on each machine to see the installed package version. Updating the Homebrew client does not update the Windows server. To install a Server release, run the installer of atom-server again on the Windows host, then run `atom start` there. `atom status` reports whether text inference actually offloads model layers to CUDA; a detected RTX alone does not count as proof.
 
 ## Test Skills
 

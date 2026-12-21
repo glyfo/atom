@@ -1,0 +1,6 @@
+{
+  "review-report": "quality_report",
+  "validation-report": "quality_report",
+  "audio-report": "quality_report",
+  "motion-report": "quality_report"
+}
