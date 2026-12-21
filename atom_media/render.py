@@ -31,6 +31,15 @@ def _render_limit_ms(quality: str) -> int | None:
     return int(seconds * 1000) if seconds > 0 else None
 
 
+def _render_workers() -> int | None:
+    """How many browser pages capture frames at once on the node, from the settings of the set of definitions (`ATOM_RENDER_WORKERS`); none when it says nothing (the server then uses one)."""
+    try:
+        workers = int(os.environ.get("ATOM_RENDER_WORKERS", "0"))
+    except ValueError:
+        return None
+    return workers if workers > 1 else None
+
+
 def render_project(project: Path, output: Path, quality: str = "high", provider: str | None = None, fps: int = 30) -> dict[str, object]:
     """Render the project here, or on the GPU of the Atom Server when a scene needs WebGL. A preview asks for `draft` quality; the server takes `draft`, `standard` or `high`."""
     # The renderer builds `hyperframes-project/` from the project. One that an earlier render left in the Artifact holds links to the same files,
@@ -48,8 +57,9 @@ def render_project(project: Path, output: Path, quality: str = "high", provider:
 
         info["reason"] = "a scene draws WebGL" if info["needs_gpu"] else "requested"
         try:
+            workers = _render_workers()
             limit = _render_limit_ms(quality)  # a render that hangs on the node is failed after this, not after the 4 hours that a client waits by default
-            result = remote_hyperframes_render(build_hyperframes_project(project), output, "remote.gpu", fps=fps, quality=quality, **({"max_render_ms": limit} if limit else {}))
+            result = remote_hyperframes_render(build_hyperframes_project(project), output, "remote.gpu", fps=fps, quality=quality, **({"max_render_ms": limit} if limit else {}), **({"workers": workers} if workers else {}))
         except (AtomClientError, HyperFramesRenderError) as error:
             raise MediaError(f"a scene needs the GPU of an Atom Server to be drawn, and the render failed: {error}") from error
         info.update({"provider": "remote.gpu", "render_elapsed_ms": result.get("render_elapsed_ms")})

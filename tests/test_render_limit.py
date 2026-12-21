@@ -35,7 +35,16 @@ class RenderLimitTests(unittest.TestCase):
                 mock.patch("atom_capabilities.atom_server.remote_hyperframes_render", side_effect=fake_remote), mock.patch("atom_media.hyperframes.build_hyperframes_project", return_value=Path(directory)):
             info = render.render_project(Path(directory), Path(directory) / "out.mp4", "draft", fps=4)
         self.assertEqual((4, "draft", 420_000), (sent["fps"], sent["quality"], sent["max_render_ms"]))
+        self.assertNotIn("workers", sent)  # nothing said: the server uses its own number
         self.assertEqual(4, info["fps"])
+
+
+    def test_the_workers_of_a_render_are_the_ones_that_the_settings_say(self) -> None:
+        with mock.patch.dict(os.environ, {"ATOM_RENDER_WORKERS": "8"}):
+            self.assertEqual(8, render._render_workers())
+        for value in ("", "1", "0", "many"):
+            with mock.patch.dict(os.environ, {"ATOM_RENDER_WORKERS": value}):
+                self.assertIsNone(render._render_workers())
 
 
 if __name__ == "__main__":
