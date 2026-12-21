@@ -31,6 +31,12 @@ def render(status: Mapping[str, Any]) -> str:
     inference = (status.get("inference") or {}).get("text_acceleration") or {}
     lines = [f"Atom Server {server.get('version', '?')} at {server.get('address', '?')}: {server.get('status', '?')}",
              f"GPU: {inference.get('device', 'unknown')}, text model layers on it: {inference.get('offloaded_layers', '?')}"]
+    gpu_now = status.get("gpu") or {}
+    if gpu_now.get("temperature_c") is not None:
+        slowed = ", ".join(gpu_now.get("throttle_reasons") or []) or "no"
+        lines.append(f"GPU now: {gpu_now['temperature_c']:.0f} C, {gpu_now.get('power_w') or 0:.0f} W, clock {gpu_now.get('sm_clock_mhz') or 0:.0f} of {gpu_now.get('max_sm_clock_mhz') or 0:.0f} MHz, slowed by: {slowed}")
+    elif status.get("server", {}).get("version", "") < "0.6.5":
+        lines.append("GPU telemetry: not in this server (0.6.5 adds temperature, clock, power and the reasons for a slowdown)")
     power = status.get("power") or {}
     if power:
         lines.append(f"Keeps the computer awake: {'yes' if power.get('keep_awake') else 'NO (the node can sleep in the middle of a production)'}")

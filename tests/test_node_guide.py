@@ -31,6 +31,25 @@ class NodeGuideTests(unittest.TestCase):
         self.assertIn("does not know the capability", text)
 
 
+class GpuHealthTests(unittest.TestCase):
+    def test_the_seconds_of_the_node_are_the_ones_that_the_server_says_and_not_a_difference_of_two_clocks(self) -> None:
+        from atom_capabilities.providers import _node_seconds
+        self.assertEqual(204.3, _node_seconds({"run_seconds": 204.34, "started_at": 10.0, "finished_at": 12.0}))
+        self.assertEqual(2.0, _node_seconds({"started_at": 10.0, "finished_at": 12.0}))  # a server before 0.6.5
+        self.assertIsNone(_node_seconds({}))
+
+    def test_how_the_gpu_was_is_written_in_the_event_of_the_picture_and_a_server_that_does_not_say_leaves_it_out(self) -> None:
+        from atom_media.assets import _gpu_of
+        said = _gpu_of({"execution": {"gpu": {"peak_temperature_c": 86.0, "mean_sm_clock_mhz": 1200, "max_sm_clock_mhz": 2100, "max_power_w": 95.0, "peak_utilization_gpu_percent": 99, "throttle_reasons_seen": ["software_thermal_slowdown"]}}})
+        self.assertEqual({"gpu_peak_temperature_c": 86.0, "gpu_mean_clock_mhz": 1200, "gpu_max_clock_mhz": 2100, "gpu_max_power_w": 95.0, "gpu_peak_utilization": 99, "gpu_slowed_by": "software_thermal_slowdown"}, said)
+        self.assertEqual({}, _gpu_of({}))
+
+    def test_the_report_of_the_node_says_how_the_gpu_is_now_and_that_an_old_server_does_not_say(self) -> None:
+        text = node_guide.render({**STATUS, "gpu": {"temperature_c": 83.0, "power_w": 70.0, "sm_clock_mhz": 1100.0, "max_sm_clock_mhz": 2100.0, "throttle_reasons": ["software_power_cap"]}})
+        self.assertIn("GPU now: 83 C, 70 W, clock 1100 of 2100 MHz, slowed by: software_power_cap", text)
+        self.assertIn("GPU telemetry: not in this server", node_guide.render(STATUS))
+
+
 class UsageTests(unittest.TestCase):
     def test_the_seconds_of_the_node_and_the_calls_of_claude_are_counted_by_stage_and_purpose(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

@@ -536,6 +536,16 @@ def build(productions: list[dict[str, Any]]) -> str:
         gpu = {"images": sum(picture_node_seconds(i) for i in production["images"]), "final render": sum(float(s.get("render_elapsed_ms", 0)) / 1000 for s in production["server"])}
         wall_rows.append((name, [("pictures", gpu["images"], "#4cc38a"), ("final render", gpu["final render"], "#56b6c2"), ("rest of the work (Mac and Claude)", max(0.0, total["work"] - total["node"]), "#6b7785")]))
     gpu_chart = stacked_h(wall_rows, unit=" s") + legend([("pictures (node)", "#4cc38a"), ("final render (node)", "#56b6c2"), ("rest of the work (Mac and Claude)", "#6b7785")])
+    health = []
+    for name, production in zip(names, productions):
+        drawn = [item for item in production["images"] if item.get("gpu_peak_temperature_c") is not None]
+        if drawn:
+            labels = [f"{item.get('scene')}#{item.get('attempt')}" for item in drawn]
+            health.append(f"<h4>{esc(name)}: the GPU while each picture was drawn</h4>" + line_chart(labels, [("seconds the node worked", [picture_node_seconds(item) for item in drawn]), ("peak temperature (C)", [float(item["gpu_peak_temperature_c"]) for item in drawn]),
+                         ("mean clock (MHz / 10)", [float(item.get("gpu_mean_clock_mhz") or 0) / 10 for item in drawn])], width=720, fmt="{:.0f}"))
+            slowed = sorted({str(item.get("gpu_slowed_by")) for item in drawn if item.get("gpu_slowed_by")})
+            health.append(f"<p class='muted'>Slowed by: {esc(', '.join(slowed) or 'nothing was reported')}.</p>")
+    gpu_health = "".join(health) or "<p class='muted'>No round of this comparison has the temperature and the clock of the GPU: they come from Atom Server 0.6.5.</p>"
     repairs = "".join(f"<li><b>{esc(n)}</b> · {esc(r['line'])}: {esc(r['reason'])}</li>" for n, p in zip(names, productions) for r in p["revisions"]) or "<li class='muted'>none</li>"
 
     sections = []
@@ -631,7 +641,7 @@ def build(productions: list[dict[str, Any]]) -> str:
                     "%IMAGES%": "".join(image_blocks) + legend(list(DEFECT_COLOURS.items())) + "<h4>Attempts by defect</h4>" + defect_chart,
                     "%CRITIC%": "".join(critic_blocks) or "<p class='muted'>no critic ran in these rounds</p>",
                     "%SERVER%": table(["Round", "Provider", "Render on node", "Transfer", "Total", "Project up", "Video down", "Link speed"], server_rows) if server_rows else "<p class='muted'>no render</p>",
-                    "%STATS%": stats, "%CALLS%": calls_table, "%GPUTABLE%": gpu_table, "%GPUCHART%": gpu_chart, "%REPAIRS%": repairs, "%SECTIONS%": "".join(sections)}
+                    "%GPUHEALTH%": gpu_health, "%STATS%": stats, "%CALLS%": calls_table, "%GPUTABLE%": gpu_table, "%GPUCHART%": gpu_chart, "%REPAIRS%": repairs, "%SECTIONS%": "".join(sections)}
     page = PAGE
     for key, value in replacements.items():
         page = page.replace(key, value)
@@ -668,7 +678,7 @@ table{border-collapse:collapse;width:100%;margin:8px 0 16px;font-size:12.5px}th{
 <h2 id="cost">3. Cost and tokens</h3><h3>Where the money goes</h3>%DONUTS%<h3>Tokens of every call of <code>claude</code> (input, cache created, cache read, output)</h3>%TOKENS%<h3>Cost of every call of an image judge (USD)</h3>%JUDGE%
 <h2 id="images">4. Images</h2>%IMAGES%
 <h2 id="critic">5. Video critic</h2>%CRITIC%
-<h2 id="server">6. GPU node: what it does and what it does not</h2><p class="muted">Four kinds of work go to the node: the pictures (<code>assets.produce</code>), the scene previews (<code>scenes.build</code>), the draft that evaluates the composition (<code>motion.design</code>) and the master render (<code>video.render</code>), because the set of definitions asks for <code>remote.gpu</code>. Rounds made before CLI 0.5.72 only recorded the pictures and the master render, so the other two renders show no node time here even though the node did them. A time here is what the Skill measured as the node working; a render that a stage reports as 160 s has 105 s of it on the node and the rest is upload and download.</p><h3>Seconds that the node worked, against the rest of the work</h3>%GPUCHART%<h3>Stage by stage: what ran on the node</h3>%GPUTABLE%<h3>Render round trip</h3>%SERVER%
+<h2 id="server">6. GPU node: what it does and what it does not</h2><p class="muted">Four kinds of work go to the node: the pictures (<code>assets.produce</code>), the scene previews (<code>scenes.build</code>), the draft that evaluates the composition (<code>motion.design</code>) and the master render (<code>video.render</code>), because the set of definitions asks for <code>remote.gpu</code>. Rounds made before CLI 0.5.72 only recorded the pictures and the master render, so the other two renders show no node time here even though the node did them. A time here is what the Skill measured as the node working; a render that a stage reports as 160 s has 105 s of it on the node and the rest is upload and download.</p><h3>Seconds that the node worked, against the rest of the work</h3>%GPUCHART%<h3>Stage by stage: what ran on the node</h3>%GPUTABLE%<h3>Health of the GPU while the pictures were drawn</h3>%GPUHEALTH%<h3>Render round trip</h3>%SERVER%
 <h2 id="stats">7. Statistics</h2><h3>Why claude is called</h3>%CALLS%<h3>Distributions</h3>%STATS%
 <h2 id="repairs">8. Automatic repairs (a rule failed a Line and it was made again)</h2><ul>%REPAIRS%</ul>
 <h2 id="detail">9. Detail by round</h2>%SECTIONS%

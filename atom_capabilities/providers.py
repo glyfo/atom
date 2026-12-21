@@ -52,6 +52,8 @@ def _to_png(data: bytes, width: int, height: int) -> bytes:
 
 def _node_seconds(state: dict[str, Any]) -> Optional[float]:
     """How long the node worked on a job, from its own clock (when it began, when it ended): the wait in its queue is not in it. None when the server does not say."""
+    if isinstance(state.get("run_seconds"), (int, float)):  # a server that says it (0.6.5): its own count, which is the one to trust
+        return round(float(state["run_seconds"]), 1)
     begin = state.get("started_at")
     for name in ("finished_at", "ended_at", "completed_at"):
         end = state.get(name)
@@ -96,12 +98,13 @@ class AtomServerImages:
                 pass
             raise
         node_seconds = _node_seconds(state)
+        execution = (state.get("result") or {}).get("execution") or {}  # what the node says about the work: its seconds and how the GPU was (temperature, clock, slowdowns)
         data = self.download(job_id)
         if not data.startswith(PNG):
             raise ProviderError("the Atom Server did not return a PNG")
         output.parent.mkdir(parents=True, exist_ok=True)
         output.write_bytes(data)
-        return {"result": "saved", "provider": self.name, "profile": state.get("profile") or (state.get("result") or {}).get("profile"), "file": str(output), "bytes": len(data), "cost_usd": 0.0, "job": job_id, "api": "jobs", **({"node_seconds": node_seconds} if node_seconds is not None else {}), **({"seed": (state.get("result") or {}).get("seed", seed)} if (state.get("result") or {}).get("seed", seed) is not None else {})}
+        return {"result": "saved", "provider": self.name, "profile": state.get("profile") or (state.get("result") or {}).get("profile"), "file": str(output), "bytes": len(data), "cost_usd": 0.0, "job": job_id, "api": "jobs", **({"node_seconds": node_seconds} if node_seconds is not None else {}), **({"queue_seconds": state["queue_seconds"]} if isinstance(state.get("queue_seconds"), (int, float)) else {}), **({"execution": execution} if execution else {}), **({"seed": (state.get("result") or {}).get("seed", seed)} if (state.get("result") or {}).get("seed", seed) is not None else {})}
 
     def download(self, job_id: str) -> bytes:
         """Fetch the result in parts, resuming from the bytes that arrived, and check the digest the server announced."""

@@ -155,6 +155,16 @@ def prefetch_items(blueprint: dict[str, Any], profile: dict[str, Any]) -> list[d
     return items
 
 
+def _gpu_of(generated: dict[str, Any]) -> dict[str, Any]:
+    """How the GPU was while the node drew the picture, as the node says it (0.6.5): temperature, clock, power and the reasons that it slowed down. Empty for a server that does not say."""
+    gpu = ((generated.get("execution") or {}).get("gpu") or {}) if isinstance(generated.get("execution"), dict) else {}
+    keys = {"peak_temperature_c": "gpu_peak_temperature_c", "mean_sm_clock_mhz": "gpu_mean_clock_mhz", "max_sm_clock_mhz": "gpu_max_clock_mhz", "max_power_w": "gpu_max_power_w", "peak_utilization_gpu_percent": "gpu_peak_utilization"}
+    found = {name: gpu[key] for key, name in keys.items() if gpu.get(key) is not None}
+    if gpu.get("throttle_reasons_seen"):
+        found["gpu_slowed_by"] = ", ".join(gpu["throttle_reasons_seen"])
+    return found
+
+
 def _prompt_for_subject(prompt: str, subject: str, full_prompt: str, imagery: Mapping[str, Any]) -> str:
     """The prompt again with another subject: the framing, light and negative space of the original brief stay (what follows its first comma), and so do the rules appended to it."""
     subject = subject.strip().rstrip(".")
@@ -394,7 +404,7 @@ def build_scene_assets(project_dir: Path, *, generate_missing: bool, scene_ids: 
                 image_cache.discard(name)
             event = {"name": "image.attempt", "attributes": {"scene": scene_id, "attempt": len(tries), "seed": tries[-1]["seed"], "elapsed_ms": elapsed,
                                                                          "sha256": tries[-1]["sha256"], "defects": ", ".join(str(item["defect"]) for item in found) or "none",
-                                                                         "job": generated.get("job") or "", "waited_for_ahead_s": waited_ahead, "made_ahead": generated.get("profile") == "made ahead of time", "node_seconds_ahead": generated.get("node_seconds_ahead") or 0.0, "node_seconds": generated.get("node_seconds") or 0.0,
+                                                                         "job": generated.get("job") or "", "waited_for_ahead_s": waited_ahead, "queue_seconds": generated.get("queue_seconds") or 0.0, **_gpu_of(generated), "made_ahead": generated.get("profile") == "made ahead of time", "node_seconds_ahead": generated.get("node_seconds_ahead") or 0.0, "node_seconds": generated.get("node_seconds") or 0.0,
                                                                          "ocr": measured["ocr"], "vision": measured.get("vision", "not-made"), "vision_cost_usd": tries[-1]["vision_cost_usd"]}}
             with _EVENTS_LOCK:
                 trace_events.append(event)
