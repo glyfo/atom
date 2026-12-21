@@ -274,7 +274,7 @@ def compose(storyboard: dict[str, Any], pattern: str, output_dir: Path, *, sourc
         "theme": theme,
         "type_scale": style_profile["type_scale"],
         "safe_area": style_profile["safe_area"],
-        "style_profile": {**{key: style_profile[key] for key in ("style_id", "version", "sha256", "font_hashes", "canvas", "safe_area", "palette", "fonts", "type_scale", "screen_text", "imagery", "graphics", "editorial_system", "motion", "transitions", "captions", "narration", "quality_policy", "quality_profile", "brand_profile", "composition_profile", "format_profile") if key in style_profile}, "profile_path": str(project_profile_path.relative_to(output_dir))},
+        "style_profile": {**{key: style_profile[key] for key in ("style_id", "version", "sha256", "font_hashes", "canvas", "safe_area", "palette", "fonts", "type_scale", "screen_text", "imagery", "graphics", "editorial_system", "layout", "call_to_action", "motion", "transitions", "captions", "narration", "quality_policy", "quality_profile", "brand_profile", "composition_profile", "format_profile") if key in style_profile}, "profile_path": str(project_profile_path.relative_to(output_dir))},
         "target_duration_seconds": storyboard["target_duration_seconds"],
         "scenes": scenes,
         "assets": assets,

@@ -50,6 +50,14 @@ class SceneAssemblyTests(unittest.TestCase):
         result = self.pipeline.run(skill("scene.composition").handle, "components-moved", files)
         self.assertTrue(all(item["passed"] for item in result["verdicts"].values()), result)
 
+    def test_the_sizes_of_the_scenes_and_the_call_to_action_reach_the_project_that_is_rendered(self) -> None:
+        """The profile said them and the renderer never saw them: the project keeps only the parts of the style that it names."""
+        folder = self.pipeline.files["scene-components"]
+        project = json.loads((folder / "project" / "scene.json").read_text()) if (folder / "project" / "scene.json").is_file() else json.loads((folder / "scene.json").read_text())
+        style = project["style_profile"]
+        self.assertEqual(340, style["layout"]["metric"]["figure_px"])
+        self.assertIn("call_to_action", style)
+
     def test_a_still_of_every_scene_is_made_from_a_local_render(self) -> None:
         work = self.pipeline.root / "previews"
         work.mkdir()
