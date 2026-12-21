@@ -22,6 +22,15 @@ def needs_gpu(project: Path) -> bool:
     return any(isinstance(item, dict) and (item.get("render_requirements") or {}).get("webgl") is True for item in read_json(plan).get("scenes", []))  # type: ignore[union-attr]
 
 
+def _render_limit_ms(quality: str) -> int | None:
+    """How long a render of this quality may take on the node, from the settings of the set of definitions (`ATOM_RENDER_MAX_SECONDS_DRAFT`, `..._HIGH` in its environment.json); none when it says nothing."""
+    try:
+        seconds = float(os.environ.get(f"ATOM_RENDER_MAX_SECONDS_{quality.upper()}", "0"))
+    except ValueError:
+        return None
+    return int(seconds * 1000) if seconds > 0 else None
+
+
 def render_project(project: Path, output: Path, quality: str = "high", provider: str | None = None) -> dict[str, object]:
     """Render the project here, or on the GPU of the Atom Server when a scene needs WebGL. A preview asks for `draft` quality; the server takes `draft`, `standard` or `high`."""
     # The renderer builds `hyperframes-project/` from the project. One that an earlier render left in the Artifact holds links to the same files,
@@ -39,7 +48,8 @@ def render_project(project: Path, output: Path, quality: str = "high", provider:
 
         info["reason"] = "a scene draws WebGL" if info["needs_gpu"] else "requested"
         try:
-            result = remote_hyperframes_render(build_hyperframes_project(project), output, "remote.gpu", fps=30, quality=quality)
+            limit = _render_limit_ms(quality)  # a render that hangs on the node is failed after this, not after the 4 hours that a client waits by default
+            result = remote_hyperframes_render(build_hyperframes_project(project), output, "remote.gpu", fps=30, quality=quality, **({"max_render_ms": limit} if limit else {}))
         except (AtomClientError, HyperFramesRenderError) as error:
             raise MediaError(f"a scene needs the GPU of an Atom Server to be drawn, and the render failed: {error}") from error
         info.update({"provider": "remote.gpu", "render_elapsed_ms": result.get("render_elapsed_ms")})
