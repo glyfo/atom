@@ -210,6 +210,9 @@ class ProduceTests(unittest.TestCase):
         self.assertIn("scene 3 lasts 8.5 s", body["reason"])
         self.assertTrue(body["reason"].startswith("Made again by itself"))
         self.assertEqual("faceless-intake", body["line"])
+        previous = body["feedback"][0].get("previous", {})
+        notes = bench._revision_notes(type("R", (), {"run_id": body["run"]})())
+        self.assertIn("A rule rejected the previous version" if previous else "Reason:", notes)
         # a person's rejection is never repaired by itself, whatever the allowance
         human = Workbench(self.root / "productions", "p4", executors)
         human.self_repair = {"faceless-intake": 2, "short-video-production": 2}
@@ -220,6 +223,26 @@ class ProduceTests(unittest.TestCase):
         stopped = Workbench(self.root / "productions", "p3", flaky)
         stopped.self_repair = {}
         self.assertEqual("failed", stopped.produce("short-video", "short-video", self.inputs, {"source": "faceless"})["status"])
+
+    def test_the_agent_that_makes_a_line_again_after_a_rule_is_given_the_draft_that_the_rule_refused(self) -> None:
+        """The second pass of the director wrote everything again (0.58 USD): now it gets the draft and is told to change only what the rule named."""
+        from types import SimpleNamespace
+        bench = Workbench(self.root / "productions", "p5", executors)
+        data = self.root / "productions" / "p5" / "store" / "instances" / "draft-abc123" / "data"
+        data.mkdir(parents=True)
+        (data / "draft.json").write_text('{"scenes": ["one"]}', encoding="utf-8")
+        (self.root / "productions" / "p5" / "store" / "instances" / "big-ffff" / "data").mkdir(parents=True)
+        (self.root / "productions" / "p5" / "store" / "instances" / "big-ffff" / "data" / "big.json").write_text("x" * 30000, encoding="utf-8")
+        records = SimpleNamespace(attempts=lambda run, stage: [{"outcome": "done", "outputs": ["draft-abc123", "big-ffff"]}] if stage == "writing" else [{"outcome": "failed", "outputs": []}])
+        snapshot = SimpleNamespace(line=SimpleNamespace(stages=("writing", "checking")))
+        self.assertEqual({"draft": '{"scenes": ["one"]}'}, bench._previous_work(records, snapshot, "r"))  # what does not fit the budget stays out
+        directory = self.root / "productions" / "p5" / "records" / "productions"
+        directory.mkdir(parents=True)
+        (directory / "p5.revisions").mkdir()
+        (directory / "p5.revisions" / "1.json").write_text(json.dumps({"run": "r2", "reason": "scene 1 is too long", "feedback": [{"gate": "automatic", "findings": [], "previous": {"draft": '{"scenes": ["one"]}'}}]}), encoding="utf-8")
+        notes = bench._revision_notes(SimpleNamespace(run_id="r2"))
+        self.assertIn("Change ONLY what the points", notes)
+        self.assertIn('Previous draft:\n{"scenes": ["one"]}', notes)
 
     def test_an_existing_production_refuses_new_inputs_and_an_unknown_one_is_not_found(self) -> None:
         self.start()

@@ -197,9 +197,31 @@ class Workbench:
             if body.get("run") == request.run_id:
                 lines = ["A person rejected the previous version of this work. Do not repeat it: make it again taking this into account.", f"Reason: {body.get('reason', '')}"]
                 for item in body.get("feedback", []):
+                    if item.get("previous"):
+                        lines = ["A rule rejected the previous version of this work. It is below. Change ONLY what the points of the reason name and keep everything else exactly as it is, word for word: do not rewrite what the rule did not name, and do not read the inputs again unless a fix needs them.", f"Reason: {body.get('reason', '')}"]
+                        lines += [f"Previous {name}:\n{text}" for name, text in item["previous"].items()]
+                        continue
                     lines += [f"- {finding.get('target')}: {finding.get('defect')}" + (f" ({finding['note']})" if finding.get("note") else "") for finding in item.get("findings", [])]
                 return "\n".join(lines)
         return ""
+
+    MAXIMUM_PREVIOUS_BYTES = 24000
+
+    def _previous_work(self, records, snapshot, run: str) -> dict[str, str]:  # type: ignore[no-untyped-def]
+        """What the Line had made when a rule failed it: the Artifacts that the Stages of the same Run wrote before the rule failed it (the draft that the rule refused).
+        The agent that makes the Line again is given them, so that it changes what the rule named and keeps the rest, and does not write everything again. Nothing here knows what the Artifacts are."""
+        produced: list[str] = []
+        for stage_id in snapshot.line.stages:
+            for attempt in records.attempts(run, stage_id):
+                produced += [str(item) for item in attempt.get("outputs", []) if str(item) not in produced]
+        found: dict[str, str] = {}
+        budget = self.MAXIMUM_PREVIOUS_BYTES
+        for artifact_id in produced:
+            for path in sorted((self.directory / "store" / "instances" / artifact_id / "data").glob("*")):
+                if path.is_file() and path.suffix in {".json", ".md", ".txt"} and path.stat().st_size <= budget:
+                    budget -= path.stat().st_size
+                    found[artifact_id.rsplit("-", 1)[0]] = path.read_text(encoding="utf-8")
+        return found
 
     @staticmethod
     def _failure_reason(records, snapshot, run: str) -> str | None:  # type: ignore[no-untyped-def]
@@ -227,7 +249,8 @@ class Workbench:
             reason = self._failure_reason(records, production.snapshots[state.line], str(state.run))
             if reason is None:
                 return
-            production.revise(self.id, state.line, "Made again by itself because a rule failed it: " + reason, [{"gate": "automatic", "reason": reason, "findings": []}])
+            previous = self._previous_work(records, production.snapshots[state.line], str(state.run))
+            production.revise(self.id, state.line, "Made again by itself because a rule failed it: " + reason, [{"gate": "automatic", "reason": reason, "findings": [], **({"previous": previous} if previous else {})}])
             production.advance(self.id)
 
     def _record_transcript(self, request, prompt: str, stdout: str, stderr: str, returncode: int, timing: dict | None = None) -> None:  # type: ignore[no-untyped-def]
