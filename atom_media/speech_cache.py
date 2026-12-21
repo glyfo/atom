@@ -11,6 +11,7 @@ import hashlib
 import json
 import os
 import shutil
+import threading
 from pathlib import Path
 
 
@@ -57,9 +58,12 @@ def keep_speech(key: str, output: Path) -> None:
     if off() or not output.is_file():
         return
     directory().mkdir(parents=True, exist_ok=True)
-    partial = directory() / f"{key}.partial"
-    shutil.copyfile(output, partial)
-    partial.replace(directory() / f"{key}.wav")
+    partial = directory() / f"{key}.{os.getpid()}.{threading.get_ident()}.partial"
+    try:
+        shutil.copyfile(output, partial)
+        partial.replace(directory() / f"{key}.wav")
+    except OSError:
+        partial.unlink(missing_ok=True)  # the cache never fails a Stage
 
 
 def take_hearing(key: str, output: Path) -> dict[str, object] | None:

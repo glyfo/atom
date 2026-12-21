@@ -13,6 +13,7 @@ import os
 import shutil
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 from typing import Any, Mapping, Sequence
@@ -70,9 +71,12 @@ def put(name: str, source: Path, seconds: float | None = None) -> None:
         directory().mkdir(parents=True, exist_ok=True)
         picture(name).with_suffix(".json").write_text(json.dumps({"seconds": round(seconds, 1)}), encoding="utf-8")
     directory().mkdir(parents=True, exist_ok=True)
-    partial = directory() / f"{name}.partial"
-    shutil.copyfile(source, partial)
-    partial.replace(picture(name))  # the picture appears whole or not at all
+    partial = directory() / f"{name}.{os.getpid()}.{threading.get_ident()}.partial"  # one file for each writer: the worker and the Stage may keep the same picture at the same time
+    try:
+        shutil.copyfile(source, partial)
+        partial.replace(picture(name))  # the picture appears whole or not at all
+    except OSError:
+        partial.unlink(missing_ok=True)  # a cache that cannot keep a picture is a cache that does not help, never a Stage that fails
 
 
 def discard(name: str) -> None:

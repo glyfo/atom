@@ -40,6 +40,27 @@ class ImageCacheTests(CacheCase):
         image_cache.put("k", self.picture())
         self.assertTrue(image_cache.get("k").is_file())  # type: ignore[union-attr]
 
+    def test_two_writers_of_the_same_picture_do_not_break_each_other_and_a_cache_that_cannot_write_does_not_fail(self) -> None:
+        import threading
+        source = self.picture()
+        errors: list[BaseException] = []
+
+        def keep() -> None:
+            try:
+                for _ in range(40):
+                    image_cache.put("same", source)
+            except BaseException as error:  # noqa: BLE001
+                errors.append(error)
+
+        threads = [threading.Thread(target=keep) for _ in range(4)]
+        [thread.start() for thread in threads]
+        [thread.join() for thread in threads]
+        self.assertEqual([], errors)
+        self.assertIsNotNone(image_cache.get("same"))
+        with mock.patch.object(image_cache.shutil, "copyfile", side_effect=OSError("disk full")):
+            image_cache.put("other", source)  # no exception
+        self.assertIsNone(image_cache.get("other"))
+
     def test_a_picture_in_the_making_is_waited_for_and_one_that_nobody_makes_is_not(self) -> None:
         self.assertIsNone(image_cache.wait_for("nobody", 0.2))
         image_cache.directory().mkdir(parents=True)
