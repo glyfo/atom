@@ -1,11 +1,12 @@
 id: video.review
-version: 1.2.0
+version: 2.0.0
 name: Review video
 objective: Review the final video against the quality policy.
 
 input_artifacts:
   - captioned-video
   - approved-timeline
+  - finishing-report
   - resolved-media-profile
 
 output_artifacts:

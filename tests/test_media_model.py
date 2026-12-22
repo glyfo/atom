@@ -28,7 +28,7 @@ class MediaModelTests(unittest.TestCase):
         cls.stages = {stage_id: stage for snapshot in cls.lines.values() for stage_id, stage in snapshot.stages.items()}
 
     def test_every_line_loads_with_the_rules_of_core(self) -> None:
-        self.assertEqual(sorted(self.lines), ["asset-production", "content-adaptation", "editorial-development", "master-render", "narration-intake", "narration-synthesis", "newsletter-intake", "profile-resolution", "scene-assembly", "soundtrack-ambient", "soundtrack-music", "soundtrack-silence", "video-composition", "video-delivery"])
+        self.assertEqual(sorted(self.lines), ["asset-production", "content-adaptation", "editorial-development", "master-render", "narration-intake", "narration-synthesis", "newsletter-intake", "profile-resolution", "scene-assembly", "soundtrack-ambient", "soundtrack-music", "soundtrack-silence", "video-composition", "video-delivery", "video-finishing"])
 
     def test_no_line_is_long_and_the_stages_are_not_listed_twice(self) -> None:
         for name, snapshot in self.lines.items():
@@ -122,13 +122,13 @@ class MediaModelTests(unittest.TestCase):
             self.assertNotIn(retired, self.stages)
 
     def test_independent_stages_are_free_to_run_together(self) -> None:
-        delivery = self.lines["video-delivery"]
-        independent = ["subtitles.generate", "thumbnail.generate", "video.validate", "video.review", "video.approve"]
-        # The stages of delivery do not wait for each other; they wait for the captions to be burned into the video, and only for that.
-        produced_here = {artifact for stage_id, stage in delivery.stages.items() if stage_id != "captions.burn" for artifact in stage.outputs}
-        self.assertEqual({"captioned-video"}, set(delivery.stages["captions.burn"].outputs))
-        for stage_id in independent:
+        delivery, finishing = self.lines["video-delivery"], self.lines["video-finishing"]
+        # The stages of delivery do not wait for each other: the finished video and its review come from the Line before.
+        produced_here = {artifact for stage in delivery.stages.values() for artifact in stage.outputs}
+        for stage_id in ["subtitles.generate", "thumbnail.generate", "video.validate", "video.approve"]:
             self.assertEqual(set(delivery.stages[stage_id].inputs) & produced_here, set(), stage_id)
+        self.assertEqual({"captioned-video", "finishing-report"}, set(finishing.stages["video.finish"].outputs))
+        self.assertTrue({"captioned-video", "finishing-report"} <= set(finishing.stages["video.review"].inputs))  # nothing is reviewed before it is finished and measured
         editorial = self.lines["editorial-development"].stages
         narration = self.lines["narration-synthesis"].stages["narration.produce"]
         self.assertEqual(set(narration.inputs) & set(editorial["storyboard.plan"].outputs), set())

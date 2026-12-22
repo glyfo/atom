@@ -18,7 +18,7 @@ scenes.forEach((s,i)=>{
   if(head){const w=split(head), said=w.map(x=>norm(x.textContent));let at=-1;
     for(let j=0;j+said.length<=F.words.length;j++){if(F.words[j].start>=a-.6&&F.words[j].start<a+d&&said.every((x,k)=>norm(F.words[j+k].word)===x)){at=j;break;}}
     if(at>=0&&i===0){ // the opening is readable in its first frame: each word lights up as it is said
-      w.forEach((x,k)=>{tl.fromTo(x,{opacity:.55,scale:1},{opacity:1,scale:1.05,duration:.14},Math.max(0,F.words[at+k].start-.05));tl.to(x,{scale:1,duration:.2},F.words[at+k].end);});}
+      w.forEach((x,k)=>{tl.fromTo(x,{opacity:.85,scale:1},{opacity:1,scale:1.05,duration:.14},Math.max(0,F.words[at+k].start-.05));tl.to(x,{scale:1,duration:.2},F.words[at+k].end);});}
     else if(at>=0){w.forEach((x,k)=>tl.fromTo(x,blurIn,{...sharp,duration:.34},Math.max(a,F.words[at+k].start-.08)));}
     else tl.fromTo(w,blurIn,{...sharp,duration:.55,stagger:.07},a+.08);
     const key=[...w].sort((x,y)=>y.textContent.length-x.textContent.length)[0];key.parentNode.classList.add('key');
@@ -47,11 +47,11 @@ scenes.forEach((s,i)=>{
   }else{
     box.innerHTML=`<div class="fig"><div class="big"><b>0%</b></div><p class="label">${esc(m.label)}</p><div class="grid">${'<i></i>'.repeat(100)}</div><p class="key"><i></i><span>${esc(T.of_every.replace('{n}',value))}</span></p></div>`;
     const cells=[...box.querySelectorAll('.grid i')], lit=cells.slice(100-value), rest=cells.slice(0,100-value);
-    tl.fromTo(box.querySelector('.label'),{opacity:0,y:30},{opacity:1,y:0,duration:.4},a+.05);
-    tl.fromTo(cells,{opacity:0,scale:.2},{opacity:1,scale:1,duration:.3,ease:'back.out(2)',stagger:.008},a+.1);
+    tl.fromTo(box.querySelector('.label'),{opacity:1,y:30},{opacity:1,y:0,duration:.4},a);
+    tl.fromTo(cells,{opacity:.45,scale:.7},{opacity:1,scale:1,duration:.3,ease:'back.out(2)',stagger:.004},a);
     tl.to(rest,{opacity:.28,scale:.82,duration:.5,ease:'power2.inOut',stagger:{each:.004,from:'center'}},hit-.1);
     if(lit.length)tl.to(lit,{backgroundColor:F.accent,boxShadow:'0 0 34px '+F.accent,scale:1.18,duration:.35,ease:'back.out(3)',stagger:Math.min(.09,.6/lit.length)},hit);
-    tl.fromTo(box.querySelector('.big'),{opacity:0,scale:.85},{opacity:1,scale:1,duration:.45,ease:'back.out(1.7)'},Math.max(a+.3,hit-.5));
+    tl.fromTo(box.querySelector('.big'),{opacity:1,scale:.85},{opacity:1,scale:1,duration:.45,ease:'back.out(1.7)'},Math.max(a,hit-.5));
     tl.fromTo(box.querySelector('.key'),{opacity:0,y:24},{opacity:1,y:0,duration:.4},hit+.7);
   }
   const big=box.querySelector('b'), o={v:0};
@@ -68,8 +68,8 @@ scenes.forEach((s,i)=>{
   const rows=[...box.querySelectorAll('.row')], fill=box.querySelector('.rail u');
   box.querySelector('.rail').style.height=(180*(rows.length-1))+'px';
   let last=a+.5; const at=steps.map(n=>{const wanted=n.split(/\s+/).map(norm).filter(w=>w.length>=3);const x=heard(w=>wanted.includes(w),last,a+d+.3,Math.min(a+d-.6,last+(d-1.4)/steps.length));last=x+.15;return x;});
-  tl.fromTo(box.querySelector('h2'),{opacity:0,y:40},{opacity:1,y:0,duration:.45},a+.05);
-  tl.fromTo(rows,{opacity:0,x:80},{opacity:1,x:0,duration:.45,ease:'power3.out',stagger:.07},a+.15);
+  tl.fromTo(box.querySelector('h2'),{opacity:1,y:40},{opacity:1,y:0,duration:.45},a);
+  tl.fromTo(rows,{opacity:.55,x:80},{opacity:1,x:0,duration:.45,ease:'power3.out',stagger:.07},a);
   rows.forEach((r,k)=>{const card=r.querySelector('.card'),node=r.querySelector('.node'),ok=r.querySelector('.ok'),x=at[k],end=k+1<rows.length?at[k+1]:Math.min(a+d-.25,x+.8);
     if(rows.length>1)tl.to(fill,{height:(k/(rows.length-1))*100+'%',duration:.3,ease:'power2.inOut'},x-.15);
     tl.to(node,{backgroundColor:F.accent,borderColor:F.accent,color:'#10131e',scale:1.16,duration:.22,ease:'back.out(3)'},x);
@@ -92,7 +92,7 @@ scenes.forEach((s,i)=>{
    ${comments?`<div class="post"><div class="bar"><span>${ico('M7 11v9H4v-9zM7 11l4-8c2 0 3 1 2.5 3L13 9h6c1.5 0 2 1 1.7 2.4l-1.6 7c-.3 1-1 1.6-2.1 1.6H7')}${esc(T.like)}</span>
       <span class="cbtn">${ico('M4 5h16v11H10l-5 4v-4H4z')}${esc(T.comment)}<i class="rip"></i></span><span>${ico('M17 3l4 4-4 4M21 7H8a4 4 0 0 0-4 4M7 21l-4-4 4-4M3 17h13a4 4 0 0 0 4-4')}${esc(T.repost)}</span></div>
     <div class="comment"><div class="av">${ico('M4 20h16M6 20V9l5 3V9l5 3V5h2v15')}</div><div class="bubble"><p><b>${esc(T.author)}</b><small>${esc(T.badge)}</small></p><q>${esc(F.cta.label)}</q><div class="link">${ico('M10 14l4-4M9 7l2-2a4 4 0 0 1 6 6l-2 2M15 17l-2 2a4 4 0 0 1-6-6l2-2')}<span>${esc(T.open)}</span><i class="rip"></i></div></div></div></div>
-   <div class="down">${ico('M6 5l6 6 6-6M6 13l6 6 6-6')}</div><div class="cursor"><svg viewBox="0 0 24 24"><path d="M5 3l14 9-6.2 1.2L16 20l-3.2 1.4-3-6.8L5 19z"/></svg></div>`
+   <div class="down" data-overlay>${ico('M6 5l6 6 6-6M6 13l6 6 6-6')}</div><div class="cursor" data-overlay><svg viewBox="0 0 24 24"><path d="M5 3l14 9-6.2 1.2L16 20l-3.2 1.4-3-6.8L5 19z"/></svg></div>`
    :`<div class="cta solo"><b>${esc(F.cta.label)}</b><small>${esc(F.cta.detail)}</small></div>`}</div>`;
   const q=x=>box.querySelector(x), end=q('.end');
   // the pieces are stacked, so none covers another; a headline that takes three lines makes the picture of the card shorter, down to none
@@ -116,7 +116,7 @@ scenes.forEach((s,i)=>{
   tl.fromTo(cur,{x:900,y:1500,opacity:0},{x:onComment.x,y:onComment.y,opacity:1,duration:.8*k,ease:'power3.inOut'},at(2.7));
   press(q('.cbtn'),at(3.55)); tl.to(q('.cbtn'),{color:F.accent,duration:.15},at(3.6));
   tl.fromTo(q('.comment'),{height:0,opacity:0},{height:300,opacity:1,duration:.55,ease:'power3.out'},at(3.75));
-  tl.to(cur,{x:onLink.x,y:onLink.y,duration:.8*k,ease:'power3.inOut'},at(4.6)); press(q('.link'),at(5.5));
+  tl.to(cur,{x:onLink.x+190,y:onLink.y+18,duration:.8*k,ease:'power3.inOut'},at(4.6)); press(q('.link'),at(5.5));
   tl.to(q('.link'),{backgroundColor:F.accent,color:'#10131e',duration:.2},at(5.55)); tl.to(cur,{x:900,y:1600,opacity:0,duration:.6},at(6.3));
   tl.fromTo(q('.down'),{opacity:0,y:-24},{opacity:1,y:0,duration:.4},at(6.6)); tl.to(q('.down'),{y:22,duration:.42,yoyo:true,repeat:3,ease:'sine.inOut'},at(6.9));
 });

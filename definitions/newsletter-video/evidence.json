@@ -2,5 +2,6 @@
   "review-report": "quality_report",
   "validation-report": "quality_report",
   "audio-report": "quality_report",
-  "motion-report": "quality_report"
+  "motion-report": "quality_report",
+  "finishing-report": "quality_report"
 }

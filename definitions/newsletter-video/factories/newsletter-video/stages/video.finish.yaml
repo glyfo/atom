@@ -1,0 +1,30 @@
+id: video.finish
+version: 1.0.0
+name: Finish video
+objective: Compose the finished video with its captions, graphics and end card, and measure it before anybody sees it.
+
+input_artifacts:
+  - video
+  - narrative
+  - approved-timeline
+  - resolved-media-profile
+
+output_artifacts:
+  - captioned-video
+  - finishing-report
+
+execution:
+  mode: deterministic
+  executor: logic
+
+skills:
+  - video.finishing
+
+acceptance:
+  nothing-overlaps: No text covers other text.
+  inside-zones: Every text is inside the frame and above the band of the captions.
+  text-readable: No text is smaller than the limit of the profile.
+  no-empty-frames: No frame of the video is empty.
+  captions-visible: The captions change the picture where they are shown.
+  captions-inside-frame: Every caption is inside the frame and above the area of the platform interface.
+  video-unchanged: The finished video has the duration, the size and the untouched audio of the video.

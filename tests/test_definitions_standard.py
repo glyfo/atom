@@ -33,6 +33,8 @@ class DefinitionsStandardTests(unittest.TestCase):
             for folder in sorted((root / "skills").glob("*/*")):
                 names = sorted(path.name for path in folder.iterdir() if path.name != "__pycache__")
                 kind = read(folder / "skill.yaml")["implementation"]["type"]
+                if kind == "executable":
+                    names = [name for name in names if name != "design"]  # the files that a Skill draws with: the look of the Factory, kept with the Skill that uses it
                 self.assertEqual(["run.py", "skill.yaml"] if kind == "executable" else ["SKILL.md", "skill.yaml"], names, str(folder.relative_to(ROOT)))
 
     def test_skills_and_artifacts_are_not_defined_twice_in_different_ways(self) -> None:

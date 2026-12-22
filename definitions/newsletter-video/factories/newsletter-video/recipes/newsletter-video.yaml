@@ -10,6 +10,7 @@ lines:
   - scene-assembly
   - video-composition
   - master-render
+  - video-finishing
   - video-delivery
 
 slots:

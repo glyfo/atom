@@ -1,0 +1,7 @@
+id: video.finishing
+version: 1.0.0
+name: Video finishing
+description: Compose the finished video with its captions, graphics and end card, render it, measure it and report what was found.
+implementation:
+  type: executable
+  entrypoint: run.py

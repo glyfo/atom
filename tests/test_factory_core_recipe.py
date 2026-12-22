@@ -53,7 +53,7 @@ class RecipeTests(unittest.TestCase):
 
     def test_the_default_plan_runs_ten_lines_in_an_order_that_gives_each_what_it_receives(self) -> None:
         result = plan(self.recipe, self.lines)
-        self.assertEqual(len(result.lines), 10)
+        self.assertEqual(len(result.lines), 11)
         delivered = set(result.externals)
         for name in result.lines:
             self.assertTrue(set(self.lines[name].line.inputs) <= delivered, name)

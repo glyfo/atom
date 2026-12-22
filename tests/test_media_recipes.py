@@ -62,7 +62,7 @@ class DrawnSceneTest(unittest.TestCase):
             (timeline / "storyboard.json").write_text(json.dumps({"scenes": []}), encoding="utf-8")
             (timeline / "asset-plan.json").write_text(json.dumps({"approved_assets": []}), encoding="utf-8")
             with patch("atom_media.hyperframes.require_premium_quality"):
-                project, data = finishing.build(timeline, [], root / "work", "signature", rules=PROFILE["captions"], config=PROFILE["layout"]["finishing"])
+                project, data = finishing.build(timeline, [], root / "work", "signature", finishing.design_of(ROOT / "definitions" / "newsletter-video"), rules=PROFILE["captions"], config=PROFILE["layout"]["finishing"])
             self.assertEqual(3, sum(1 for item in data["drawn"] if item))
             script = root / "look.js"
             script.write_text(LOOK, encoding="utf-8")

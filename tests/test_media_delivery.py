@@ -41,7 +41,7 @@ def request(workspace: Path, inputs: dict[str, Path], produced: dict[str, Path] 
 class DefinitionsTests(unittest.TestCase):
     def test_the_line_loads_and_every_skill_has_an_entrypoint(self) -> None:
         snapshot = load_definitions(DEFINITIONS, "newsletter-video", "video-delivery")
-        self.assertEqual(7, len(snapshot.stages))
+        self.assertEqual(5, len(snapshot.stages))
         for skill in snapshot.skills.values():
             self.assertTrue((skill.directory / "run.py").is_file(), skill.id)
 
@@ -106,7 +106,7 @@ class DeliverySkillsTests(unittest.TestCase):
     def test_the_review_binds_to_the_video_and_leaves_the_timeline_untouched(self) -> None:
         before = sorted(path.relative_to(self.timeline).as_posix() for path in self.timeline.rglob("*"))
         review = self.review()
-        self.assertEqual([], contract_problems(load_definitions(DEFINITIONS, "newsletter-video", "video-delivery").artifacts["review-report"], review))
+        self.assertEqual([], contract_problems(load_definitions(DEFINITIONS, "newsletter-video", "video-finishing").artifacts["review-report"], review))
         self.assertEqual(hashlib.sha256(self.video.read_bytes()).hexdigest(), json.loads((review / "report.json").read_text())["final_video_sha256"])
         self.assertEqual(before, sorted(path.relative_to(self.timeline).as_posix() for path in self.timeline.rglob("*")))
 

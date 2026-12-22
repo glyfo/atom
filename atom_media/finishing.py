@@ -1,8 +1,8 @@
 """Finish a video in its composition: the captions, the motion, the graphics and the end card are drawn with the scenes by HyperFrames, in one render.
 
 The captions were burned on top of a finished video, so no layout knew where they were. Here the same timed words go into the composition. The voice, the music and the
-pictures are those of the video that was approved: only the picture is drawn again. What a video looks like comes from `layout.finishing` of the composition profile,
-which may hold more than one variant; this module has no text and no colour of its own."""
+pictures are those of the video that was approved: only the picture is drawn again. This module is the engine and has no design of its own: how a video looks is the `design`
+folder of the Skill video.finishing of the set of definitions, and what may be chosen comes from `layout.finishing` of the composition profile."""
 from __future__ import annotations
 
 import json
@@ -16,7 +16,8 @@ from atom_media import caption_burn, recipes
 from atom_media.errors import MediaError
 from atom_media.hyperframes import HYPERFRAMES_DIR, build_hyperframes_project, hyperframes_executable
 
-ASSETS = Path(__file__).resolve().parent / "finish"
+MEASURE_SCRIPT = Path(__file__).resolve().parent / "measure_layout.js"
+DEFAULT_MINIMUM_TEXT_PX = 28
 RENDER_TIMEOUT_SECONDS = 1200
 
 
@@ -71,7 +72,15 @@ def caption_pages(words: Sequence[dict[str, Any]], scenes: Sequence[dict[str, An
     return made
 
 
-def build(timeline: Path, words: Sequence[dict[str, Any]], workspace: Path, variant: str, rules: Mapping[str, Any] | None = None, config: Mapping[str, Any] | None = None) -> tuple[Path, dict[str, Any]]:
+def design_of(definitions: Path) -> Path:
+    """The design folder of the Skill video.finishing of a set of definitions."""
+    found = sorted(definitions.glob("skills/*/video.finishing/design"))
+    if not found:
+        raise FinishingError(f"The definitions at {definitions} have no video.finishing design")
+    return found[0]
+
+
+def build(timeline: Path, words: Sequence[dict[str, Any]], workspace: Path, variant: str, design: Path, rules: Mapping[str, Any] | None = None, config: Mapping[str, Any] | None = None) -> tuple[Path, dict[str, Any]]:
     """The composition of the approved timeline with its finishing layer, in a copy under `workspace`: (project directory, what went into it)."""
     source = timeline if (timeline / "scene.json").is_file() else timeline / "project"
     bundle = workspace / f"finish-{variant}"
@@ -96,16 +105,17 @@ def build(timeline: Path, words: Sequence[dict[str, Any]], workspace: Path, vari
         "variant": config["variants"][variant], "texts": config["texts"], "title": _title(bundle, str(scene.get("title") or "")),
         "cta": {"label": "", "detail": "", **(style.get("call_to_action") or {})}, "accent": str(theme.get("accent") or "#ff7757"),
     }
-    css = (ASSETS / "style.css").read_text(encoding="utf-8") + f":root{{--cap-top:{caption_burn.top_of_band() + 6}px}}"
-    shutil.copyfile(ASSETS / "layer.js", project / "atom-finish.js")
+    css = (design / "style.css").read_text(encoding="utf-8") + f":root{{--cap-top:{caption_burn.top_of_band() + 6}px}}"
+    shutil.copyfile(design / "layer.js", project / "atom-finish.js")
     scripts = '<script src="atom-finish.js"></script>'
+    recipes_of_design = sorted(path for path in design.glob("*.js") if path.name != "layer.js")
     if any(data["drawn"]):
         three = sorted((HYPERFRAMES_DIR / "node_modules" / "three" / "build").glob("three*.min.js"))
         if not three:
             raise FinishingError("A drawn scene needs the pinned three.js of the HyperFrames runtime")
-        for item in [*three, ASSETS / "accumulate.js"]:
+        for item in [*three, *recipes_of_design]:
             shutil.copyfile(item, project / item.name)
-        scripts += '<script type="module" src="accumulate.js"></script>'
+        scripts += "".join(f'<script type="module" src="{item.name}"></script>' for item in recipes_of_design)
     page = (project / "index.html").read_text(encoding="utf-8")
     encoded = json.dumps(data, ensure_ascii=False).replace("<", "\\u003c")
     page = page.replace("</style>", css + "</style>", 1).replace("</body>", f'<script>window.__finish={encoded}</script>{scripts}</body>')
@@ -126,6 +136,29 @@ def render(project: Path, audio_from: Path, output: Path) -> None:
         if done.returncode != 0:
             raise FinishingError(f"{Path(command[0]).name} failed: {(done.stderr or done.stdout).strip()[-1500:]}")
     silent.unlink(missing_ok=True)
+
+
+def measure(project: Path, data: Mapping[str, Any], content_bottom: int, minimum_text: int) -> dict[str, Any]:
+    """What the browser finds in the composition, scene by scene, at the middle and near the end of each: the report that the acceptance of the Stage reads."""
+    times, start = [], 0.0
+    for scene, seconds in enumerate(data["durations"]):
+        # The band of the captions is kept free where captions are shown. A scene without any (its words are the headline) may use it, down to what the platform covers.
+        captioned = any(page["start"] < start + seconds and page["end"] > start + 0.5 for page in data.get("pages", []))
+        bottom = content_bottom if captioned else caption_burn.LOWER_BOTTOM
+        times += [{"scene": scene, "bottom": bottom, "time": round(start + seconds * 0.6, 3)}, {"scene": scene, "bottom": bottom, "time": round(start + max(0.0, seconds - 0.4), 3)}]
+        start += seconds
+    done = subprocess.run(["node", str(MEASURE_SCRIPT), str(HYPERFRAMES_DIR / "node_modules" / "puppeteer"), str(project / "index.html"), json.dumps({"times": times, "content_bottom": content_bottom})],
+                          capture_output=True, text=True, check=False, timeout=600)
+    if done.returncode != 0:
+        raise FinishingError(f"The composition could not be measured: {done.stderr.strip()[-800:]}")
+    seen = json.loads(done.stdout)
+    scenes = []
+    for scene in range(len(data["durations"])):
+        moments = [item for item in seen["moments"] if item["scene"] == scene]
+        small = sorted({f'"{text["text"]}" at {text["size"]} px' for item in moments for text in item["texts"] if text["size"] < minimum_text})
+        scenes.append({"scene": scene + 1, "overlaps": sorted({found for item in moments for found in item["overlaps"]}), "outside": sorted({found for item in moments for found in item["outside"]}),
+                       "small_text": small, "smallest_text_px": min((text["size"] for item in moments for text in item["texts"]), default=None)})
+    return {"scenes": scenes, "errors": seen["errors"], "minimum_text_px": minimum_text, "content_bottom_px": content_bottom}
 
 
 def captions_seen(video: Path, pages: Sequence[dict[str, Any]], sample: int = 8) -> tuple[int, int]:

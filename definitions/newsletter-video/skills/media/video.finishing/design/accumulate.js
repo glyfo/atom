@@ -8,7 +8,7 @@ section.classList.remove('split-editorial','has-image','evidence-card','hero-ima
 const headline=(section.querySelector('.headline')||{textContent:''}).textContent.trim();
 section.querySelector('.image-layer').innerHTML='';section.querySelector('.shade').style.display='none';
 const box=section.querySelector('.content');
-box.innerHTML=`<div class="nt"><p class="k">${esc(S.kicker)}</p><h2>${esc(headline)}</h2><canvas></canvas><div class="count"><b>0</b><span></span></div><div class="stamp">${esc(S.stamp)}</div><p class="note">Illustration</p></div>`;
+box.innerHTML=`<div class="nt"><p class="k">${esc(S.kicker)}</p><h2>${esc(headline)}</h2><canvas></canvas><div class="count"><b>0</b><span></span></div><div class="stamp" data-overlay>${esc(S.stamp)}</div><p class="note">Illustration</p></div>`;
 // ---- objects: the shapes a director may choose
 const OBJECTS={
   note:{w:4.2,h:2.8,t:.1,paper:'#f4f1ea',side:0xcfc9bb,ink:'#141a28',tag:'#8a93a8'},
@@ -22,8 +22,8 @@ function face(tag,lines,kind){const c=document.createElement('canvas'),W=768,H=M
   let x=48,y=0,w=W-96;
   if(O.label&&!sum){g.strokeStyle='rgba(70,40,10,.35)';g.lineWidth=34;g.beginPath();g.moveTo(W/2,0);g.lineTo(W/2,H);g.stroke();g.fillStyle=bad?ACCENT:'#fbfaf6';g.fillRect(60,60,W-120,H-120);x=100;y=44;w=W-200;}
   if(O.flap&&!sum){g.strokeStyle=bad?'rgba(60,10,0,.35)':'rgba(60,90,160,.28)';g.lineWidth=6;g.beginPath();g.moveTo(0,0);g.lineTo(W/2,H*.34);g.lineTo(W,0);g.stroke();y=H*.2;}
-  g.fillStyle=bad?'#3a0f05':O.tag;fit(g,tag,46,w,800);g.fillText(tag,x,y+86);
-  g.fillStyle=bad?'#1a0601':O.ink;lines.forEach((line,i)=>{fit(g,line,68,w,800);g.fillText(line,x,y+184+i*84);});
+  g.fillStyle=bad?'#3a0f05':O.tag;fit(g,tag,60,w,800);g.fillText(tag,x,y+86);
+  g.fillStyle=bad?'#1a0601':O.ink;lines.forEach((line,i)=>{fit(g,line,88,w,800);g.fillText(line,x,y+200+i*104);});
   const tex=new THREE.CanvasTexture(c);tex.colorSpace=THREE.SRGBColorSpace;tex.anisotropy=8;return tex;}
 function solid(tex,w,h,t){const side=new THREE.MeshStandardMaterial({color:O.side,roughness:.8}),top=new THREE.MeshStandardMaterial({map:tex,roughness:.7});
   const m=new THREE.Mesh(new THREE.BoxGeometry(w,t,h),[side,side,top,side,side,side]);m.castShadow=true;return m;}
@@ -59,7 +59,7 @@ function draw(){const time=tl.time();if(time<start-.5||time>start+D+.5)return;co
     if(fall>=1&&press<.5)top=Math.max(top,u.y);});
   const reading=S.reread&&p>.14&&p<.56, cycle=((p-.14)/.11)%1;scan.visible=reading;scan.position.y=cycle*(top+.2);scan.material.opacity=reading?.55*Math.sin(Math.PI*cycle):0;
   if(summary){const s=out((p-.72)/.12);summary.visible=s>0;summary.position.set(0,.3+(1-s)*3,0);summary.rotation.set((1-s)*-.6,-.06,0);summary.scale.setScalar(.6+.4*s);
-    const hl=out((p-.83)/.08);mark.position.set(0,summary.position.y+.06,O.h*1.3*((184+S.ending.highlight*84-24)/(768*O.h/O.w)-.5));mark.rotation.z=.06;mark.material.opacity=hl*.5;mark.scale.x=Math.max(.001,hl);}
+    const hl=out((p-.83)/.08);mark.position.set(0,summary.position.y+.06,O.h*1.3*((200+S.ending.highlight*104-30)/(768*O.h/O.w)-.5));mark.rotation.z=.06;mark.material.opacity=hl*.5;mark.scale.x=Math.max(.001,hl);}
   counter.textContent=press>.5?'1':String(landed);label.textContent=press>.5?S.ending.counter:S.counter;
   const st=out((p-.85)/.07);stamp.style.opacity=st;stamp.style.transform=`translateX(-50%) rotate(-4deg) scale(${1.5-.5*st})`;window.__drawn=(window.__drawn||0)+1;
   // the camera frames what there is: the pile, and the card that matters wherever it is. No size is written for any object

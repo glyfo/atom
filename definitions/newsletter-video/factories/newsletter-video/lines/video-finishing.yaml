@@ -1,0 +1,19 @@
+id: video-finishing
+version: 1.0.0
+name: Video finishing
+description: Draw the finished video, measure it and review it.
+
+input_artifacts:
+  - video
+  - narrative
+  - approved-timeline
+  - resolved-media-profile
+
+output_artifacts:
+  - captioned-video
+  - finishing-report
+  - review-report
+
+stages:
+  - video.finish
+  - video.review

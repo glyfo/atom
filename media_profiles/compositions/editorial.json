@@ -271,8 +271,9 @@
     "finishing": {
       "default": "signature",
       "caption_characters": 28,
+      "limits": {"minimum_text_px": 28},
       "variants": {
-        "signature": {"transition": "wipe", "figure": "grid", "end": "comments", "grain": true},
+        "signature": {"transition": "blur", "figure": "grid", "end": "comments", "grain": true},
         "momentum": {"transition": "push", "figure": "ring", "end": "comments", "grain": true},
         "minimal": {"transition": "blur", "figure": "grid", "end": "card", "grain": false}
       },

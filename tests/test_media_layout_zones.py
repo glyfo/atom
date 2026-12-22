@@ -88,7 +88,7 @@ class ZonesTests(unittest.TestCase):
             (timeline / "storyboard.json").write_text(json.dumps({"scenes": []}), encoding="utf-8")
             (timeline / "asset-plan.json").write_text(json.dumps({"approved_assets": []}), encoding="utf-8")
             with patch("atom_media.hyperframes.require_premium_quality"):
-                project, _data = finishing.build(timeline, [], root / "work", "signature", rules=profile["captions"], config=profile["layout"]["finishing"])
+                project, _data = finishing.build(timeline, [], root / "work", "signature", finishing.design_of(ROOT / "definitions" / "newsletter-video"), rules=profile["captions"], config=profile["layout"]["finishing"])
             script = root / "measure.js"
             script.write_text(END_CARD, encoding="utf-8")
             done = subprocess.run(["node", str(script), str(HYPERFRAMES_DIR / "node_modules" / "puppeteer"), str(project / "index.html")], capture_output=True, text=True, timeout=120, check=True)

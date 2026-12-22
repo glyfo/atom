@@ -19,7 +19,7 @@ def _newest(production: Path, pattern: str) -> Path:
     return found[-1]
 
 
-def make(production: Path, wanted: Sequence[str] = (), profile: Path | None = None) -> dict[str, Any]:
+def make(production: Path, wanted: Sequence[str] = (), profile: Path | None = None, definitions: Path | None = None) -> dict[str, Any]:
     """Write `<production>/variants/<name>.mp4` for each variant."""
     timeline = _newest(production, "store/instances/approved-timeline-*/data/project")
     video = _newest(production, "store/instances/video-package-*/data/package/video.mp4")
@@ -28,6 +28,11 @@ def make(production: Path, wanted: Sequence[str] = (), profile: Path | None = No
     config = finishing.settings(layout)
     if config is None:
         raise finishing.FinishingError("The composition profile has no layout.finishing; name one that has it with --profile")
+    setup = json.loads((production / "production.json").read_text(encoding="utf-8"))
+    used = definitions or Path(setup["definitions"])
+    if not used.is_dir():  # the version of Atom that made the production is gone: its set of definitions is found again by name
+        used = Path(__file__).resolve().parents[1] / "definitions" / str(setup.get("definitions_name"))
+    design = finishing.design_of(used)
     names = list(wanted) or list(config["variants"])
     folder = production / "variants"
     folder.mkdir(exist_ok=True)
@@ -39,7 +44,7 @@ def make(production: Path, wanted: Sequence[str] = (), profile: Path | None = No
         raise finishing.FinishingError("The narration could not be matched to the speech of the video")
     made = {}
     for name in names:
-        project, _data = finishing.build(timeline, words, folder / "work", name, config=config)
+        project, _data = finishing.build(timeline, words, folder / "work", name, design, config=config)
         finishing.render(project, video, folder / f"{name}.mp4")
         made[name] = str(folder / f"{name}.mp4")
     return {"production": production.name, "variants": made}

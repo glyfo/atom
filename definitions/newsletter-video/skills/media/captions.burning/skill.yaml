@@ -1,7 +1,0 @@
-id: captions.burning
-version: 1.0.0
-name: Captions burning
-description: Burn the words of the narration into the picture, timed by the speech, with the word being said highlighted.
-implementation:
-  type: executable
-  entrypoint: run.py

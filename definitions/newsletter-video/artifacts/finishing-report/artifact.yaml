@@ -1,0 +1,8 @@
+id: finishing-report
+version: 1.0.0
+name: Finishing report
+description: What was measured in the finished video, scene by scene.
+format: json
+contract:
+  required_fields:
+    - scenes

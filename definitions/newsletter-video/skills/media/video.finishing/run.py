@@ -1,4 +1,4 @@
-"""Burn the narration into the picture of the video as large captions, with the spoken word highlighted."""
+"""Finish the video: captions, graphics and end card drawn with the scenes (or, for a profile without finishing, the captions burned on the picture), and measured."""
 
 from __future__ import annotations
 
@@ -10,11 +10,13 @@ from typing import Mapping
 from atom_media import caption_burn, finishing
 from atom_media.captions import align, heard_words
 from atom_media.errors import MediaError
+from atom_media.frames import blank_runs
 from atom_media.speech import narration_text, transcribe
 from atom_media.tools import json_object
 from atom_skill import AtomSkillError
 from atom_skill import input_path
 from atom_skill import local, serve
+from pathlib import Path as _Path
 from atom_skill import verdict
 
 
@@ -25,6 +27,9 @@ def _accent(request: Mapping[str, object]) -> str:
         palette = {}
     value = palette.get("accent") if isinstance(palette, dict) else None
     return value if isinstance(value, str) and len(value) == 7 and value.startswith("#") else caption_burn.DEFAULT_ACCENT
+
+
+DESIGN = _Path(__file__).resolve().parent / "design"
 
 
 def timed_words(video: Path, narrative: Path, workspace: Path) -> list[dict[str, object]]:
@@ -60,7 +65,14 @@ def handle(request: Mapping[str, object], workspace: Path) -> dict[str, object]:
         return finished
     if runs:
         words = caption_burn.without_headlines(words, runs)  # type: ignore[arg-type]
-    return burn_words(video, words, workspace, _accent(request), spans, _caption_rules(request))
+    burned = burn_words(video, words, workspace, _accent(request), spans, _caption_rules(request))
+    empty = blank_runs(workspace / "captioned-video.mp4")
+    (workspace / "finishing-report.json").write_text(json.dumps({"scenes": [], "variant": "burned-captions", "empty_frames": empty}) + "\n", encoding="utf-8")
+    burned["outputs"]["finishing-report"] = "finishing-report.json"  # type: ignore[index]
+    not_measured = "the profile has no finishing: captions are burned and the layout is not measured"
+    burned["verdicts"].update({name: verdict(True, not_measured) for name in ("nothing-overlaps", "inside-zones", "text-readable")})  # type: ignore[union-attr]
+    burned["verdicts"]["no-empty-frames"] = verdict(not empty, "no frame of the video is empty" if not empty else "the video has empty frames")  # type: ignore[index]
+    return burned
 
 
 def _finished(request: Mapping[str, object], video: Path, words: list[dict[str, object]], workspace: Path) -> dict[str, object] | None:
@@ -75,7 +87,9 @@ def _finished(request: Mapping[str, object], video: Path, words: list[dict[str, 
         return None
     output = workspace / "captioned-video.mp4"
     try:
-        project, data = finishing.build(source, words, workspace, str(config["default"]), _caption_rules(request) or None)
+        project, data = finishing.build(source, words, workspace, str(config["default"]), DESIGN, _caption_rules(request) or None)
+        layout = (json_object(source / "scene.json").get("style_profile") or {}).get("layout") or {}
+        report = finishing.measure(project, data, int((layout.get("zones") or {}).get("content_bottom_px", 1320)), int((config.get("limits") or {}).get("minimum_text_px", finishing.DEFAULT_MINIMUM_TEXT_PX)))
         finishing.render(project, video, output)
     except MediaError as error:
         raise AtomSkillError(str(error)) from error
@@ -89,7 +103,21 @@ def _finished(request: Mapping[str, object], video: Path, words: list[dict[str, 
     drawn = [item for item in data["drawn"] if item]
     (workspace / "trace-events.json").write_text(json.dumps([{"name": "finishing", "attributes": {"variant": config["default"], "scenes": len(data["durations"]), "captions": len(pages), "longest_caption": longest,
         "drawn": ",".join(f"{item['recipe']}/{item['object']}/{item['ending']['type']}" for item in drawn)}}]), encoding="utf-8")
-    return {"outputs": {"captioned-video": "captioned-video.mp4"}, "verdicts": {
+    empty = blank_runs(output)
+    report = {**report, "variant": config["default"], "drawn": [item["recipe"] for item in drawn], "empty_frames": empty}
+    (workspace / "finishing-report.json").write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+    def found(key: str) -> list[str]:
+        return [f"scene {scene['scene']}: {item}" for scene in report["scenes"] for item in scene[key]]
+
+    def said(problems: list[str], good: str) -> tuple[bool, str]:
+        return not problems, good if not problems else "; ".join(problems[:6])
+
+    return {"outputs": {"captioned-video": "captioned-video.mp4", "finishing-report": "finishing-report.json"}, "verdicts": {
+        "nothing-overlaps": verdict(*said(found("overlaps") + report["errors"], "no text covers other text at the measured moments")),
+        "inside-zones": verdict(*said(found("outside"), f"all text is inside the frame and above {report['content_bottom_px']} px")),
+        "text-readable": verdict(*said(found("small_text"), f"no text under {report['minimum_text_px']} px")),
+        "no-empty-frames": verdict(not empty, "no frame of the video is empty" if not empty else "empty frames at " + ", ".join(f"{item['start']:.2f} s" for item in empty[:6])),
         "captions-visible": verdict(looked > 0 and seen == looked, f"lettering in the caption band in {seen} of {looked} sampled captions; {len(pages)} captions drawn in the composition"),
         "captions-inside-frame": verdict(0 < longest <= int(config.get("caption_characters", 28)) + 16, f"captions are laid out in the band of the profile, above the bottom {caption_burn.PLATFORM_BOTTOM} px; the longest has {longest} characters"),
         "video-unchanged": verdict(abs(before - after) <= 0.1 and same_audio and size[0] == size[1], f"duration {before:.2f} s to {after:.2f} s, audio {'copied untouched' if same_audio else 'CHANGED'}, size {size[1]}"),

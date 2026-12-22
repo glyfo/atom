@@ -100,7 +100,7 @@ class BurnTests(unittest.TestCase):
     def burn(self, video: Path | None = None) -> dict:
         work = self.root / "work"
         work.mkdir(exist_ok=True)
-        return skill("captions.burning").burn_words(video or self.video, timed(WORDS), work, "#ff7757")
+        return skill("video.finishing").burn_words(video or self.video, timed(WORDS), work, "#ff7757")
 
     def test_the_captions_are_burned_and_the_rest_of_the_video_is_the_same(self) -> None:
         result = self.burn()

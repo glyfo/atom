@@ -121,7 +121,7 @@ class RunTests(unittest.TestCase):
         status, decisions = rig.finish(production, "p1")
         self.assertEqual(status.status, "done")
         self.assertEqual(decisions, 6)
-        self.assertEqual([state.status for state in status.lines], ["done"] * 10)
+        self.assertEqual([state.status for state in status.lines], ["done"] * 11)
         self.assertIn("video-package", status.outputs)
         self.assertEqual(rig.records.latest_run("p1--video-delivery")["status"], "done")
 
