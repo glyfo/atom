@@ -34,6 +34,12 @@ class CaptionPagesTest(unittest.TestCase):
         self.assertTrue(all(first["end"] <= second["start"] for first, second in zip(pages, pages[1:])))
 
 
+    def test_a_long_sentence_is_cut_after_a_comma_and_before_the_word_that_opens_a_phrase(self) -> None:
+        pages = finishing.caption_pages(words("The AI rereads everything before each answer, and the old mistakes stay inside."), [], PROFILE["captions"], 28)
+        texts = [" ".join(word["word"] for word in page["words"]) for page in pages]
+        self.assertIn("before each answer,", texts)
+
+
 class CaptionsSeenTest(unittest.TestCase):
     def test_a_dark_word_on_the_accent_is_lettering_and_an_empty_band_is_not(self) -> None:
         def frame(*boxes: tuple[int, int, int, int, int]) -> bytes:

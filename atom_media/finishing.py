@@ -37,31 +37,50 @@ def _title(bundle: Path, fallback: str) -> str:
     return found.group(1).strip() if found else fallback
 
 
+def _split_sentence(words: Sequence[dict[str, Any]], characters: int, open_ended: set[str]) -> list[list[dict[str, Any]]]:
+    """A sentence cut into pages as a whole, not filled from the left: pages of similar length, cut after a comma or before a word that opens a phrase,
+    never a word alone when it can be helped and never after a word that the profile says a page does not end with."""
+    bare = [str(word["word"]).strip(",;.?!:").lower() for word in words]
+    best: list[tuple[float, int]] = [(0.0, 0)]
+    for end in range(1, len(words) + 1):
+        choices = []
+        for start in range(end - 1, -1, -1):
+            length = len(" ".join(str(item["word"]) for item in words[start:end]))
+            if length > characters and end - start > 1:
+                break
+            cost = 40.0 + max(0, characters - length) ** 2 / 8  # fewer pages, of similar length
+            if end - start == 1 and len(words) > 1:
+                cost += 120
+            if end < len(words):
+                if str(words[end - 1]["word"]).rstrip().endswith((",", ";")):
+                    cost -= 30
+                elif bare[end - 1] in open_ended:
+                    cost += 200
+                elif bare[end] in open_ended:
+                    cost -= 20
+            choices.append((best[start][0] + cost, start))
+        best.append(min(choices))
+    pages, end = [], len(words)
+    while end:
+        start = best[end][1]
+        pages.append(list(words[start:end]))
+        end = start
+    return pages[::-1]
+
+
 def caption_pages(words: Sequence[dict[str, Any]], scenes: Sequence[dict[str, Any]], rules: Mapping[str, Any], characters: int) -> list[dict[str, Any]]:
-    """Short pages that are read at a glance, without what a headline says word for word. A page ends with its sentence, at a pause, or before it grows past `characters`,
-    and never on a word that the profile says a page does not end with."""
+    """Short pages that are read at a glance, without what a headline says word for word. A page does not run into the next sentence or across a pause,
+    and a sentence longer than `characters` is cut by phrase."""
     spoken = caption_burn.without_headlines(words, caption_burn.headline_runs(scenes))
     open_ended = {str(item).lower() for item in rules.get("never_end_a_page_with") or []}
     pages: list[list[dict[str, Any]]] = []
-    page: list[dict[str, Any]] = []
+    sentence: list[dict[str, Any]] = []
     for index, word in enumerate(spoken):
-        page.append(word)
+        sentence.append(word)
         following = spoken[index + 1] if index + 1 < len(spoken) else None
-        text = str(word["word"])
-        length = len(" ".join(str(item["word"]) for item in page))
-        ends = following is None or text.rstrip().endswith((".", "?", "!", ":")) or float(following["start"]) - float(word["end"]) > 0.5
-        full = following is not None and (length + 1 + len(str(following["word"])) > characters or (text.rstrip().endswith((",", ";")) and length > characters // 2))
-        if ends or (full and text.strip(",;").lower() not in open_ended):
-            pages.append(page)
-            page = []
-    # a word left alone at the end of its sentence joins the page before it
-    index = 1
-    while index < len(pages):
-        previous, items = pages[index - 1], pages[index]
-        if len(items) == 1 and not str(previous[-1]["word"]).rstrip().endswith((".", "?", "!")) and len(" ".join(str(item["word"]) for item in previous + items)) <= characters + 12:
-            previous.extend(pages.pop(index))
-        else:
-            index += 1
+        if following is None or str(word["word"]).rstrip().endswith((".", "?", "!", ":")) or float(following["start"]) - float(word["end"]) > 0.5:
+            pages.extend(_split_sentence(sentence, characters, open_ended))
+            sentence = []
     made = []
     for index, items in enumerate(pages):
         end = float(items[-1]["end"]) + 0.4
