@@ -6,6 +6,7 @@ import copy
 import hashlib
 import json
 import os
+import shutil
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -437,6 +438,67 @@ class AssetTests(unittest.TestCase):
         self.assertTrue((folder / record["path"]).is_file())
         scene = json.loads((folder / "storyboard.json").read_text())["scenes"][0]
         self.assertEqual(record["path"], scene["image_path"])
+
+    def test_a_refused_picture_is_made_again_and_every_other_one_is_kept_byte_for_byte(self) -> None:
+        from unittest import mock
+
+        blueprint = self.with_image()
+        second = blueprint["scenes"][1]
+        second.update({"visual_mode": "generated_image", "visual_direction": "a closed gate", "image_prompt": "a closed gate on a farm track, morning light, open space at the top", "asset_required": True})
+        calls: list[str] = []
+        takes: list[int] = []
+
+        def take(prompt: str, path: Path, width: int, height: int, steps: int) -> dict:
+            calls.append(prompt)
+            takes.append(1)
+            shade = hashlib.sha256(f"{prompt}{len(takes)}".encode()).digest()  # another take of a prompt is another picture
+            Image.new("RGB", (width, height), (shade[0], shade[1], shade[2])).save(path)
+            return {"profile": "fake-model"}
+
+        _result, work = self.produce(blueprint, take)
+        before = self.root / "delivered"
+        shutil.copytree(work / "asset-set", before / "asset-set")
+        digests = {item["scene_id"]: item["sha256"] for item in json.loads((before / "asset-set" / "asset-plan.json").read_text())["assets"]}
+        refused, kept = sorted(digests)[0], sorted(digests)[1]
+        asked = self.root / "asked.json"
+        asked.write_text(json.dumps({"findings": [{"target": refused, "defect": "picture", "note": "no"}], "delivered": {"approved-asset-set": str(before)}}), encoding="utf-8")
+        shutil.rmtree(work)
+        calls.clear()
+        with mock.patch.dict(os.environ, {"ATOM_CORRECTION": str(asked)}):
+            _result, work = self.produce(blueprint, take)
+        after = {item["scene_id"]: item for item in json.loads((work / "asset-set" / "asset-plan.json").read_text())["assets"]}
+        self.assertEqual(1, len(calls))
+        self.assertEqual(digests[kept], after[kept]["sha256"])
+        self.assertNotEqual(digests[refused], after[refused]["sha256"])
+        self.assertTrue(after[kept]["reused"])
+
+    def test_what_a_person_said_to_draw_is_not_replaced_by_the_judge(self) -> None:
+        from unittest import mock
+
+        from atom_media import image_review
+
+        blueprint = self.with_image()
+        drawn: list[str] = []
+
+        def take(prompt: str, path: Path, width: int, height: int, steps: int) -> dict:
+            drawn.append(prompt)
+            shade = hashlib.sha256(f"{prompt}{len(drawn)}".encode()).digest()
+            Image.new("RGB", (width, height), (shade[0], shade[1], shade[2])).save(path)
+            return {"profile": "fake-model"}
+
+        _result, work = self.produce(blueprint, take)
+        shutil.copytree(work / "asset-set", self.root / "delivered" / "asset-set")
+        scene_id = json.loads((work / "asset-set" / "asset-plan.json").read_text())["assets"][0]["scene_id"]
+        asked = self.root / "asked.json"
+        asked.write_text(json.dumps({"findings": [{"target": scene_id, "defect": "picture", "note": "no", "show": "a red gate across a lane"}], "delivered": {"approved-asset-set": str(self.root / "delivered")}}), encoding="utf-8")
+        shutil.rmtree(work)
+        drawn.clear()
+        doubt = {"off_message": True, "better_subject": "a taped pipe"}
+        with mock.patch.dict(os.environ, {"ATOM_CORRECTION": str(asked)}), mock.patch.object(image_review, "available", return_value=True), \
+                mock.patch.object(image_review, "review", return_value=doubt), mock.patch.object(image_review, "defects_of", return_value=[{"defect": "off-message", "better_subject": "a taped pipe"}]):
+            self.produce(blueprint, take)
+        self.assertEqual(1, len(drawn), drawn)
+        self.assertIn("a red gate across a lane", drawn[0])
 
     def test_without_a_server_a_storyboard_that_needs_an_image_is_refused_and_says_so(self) -> None:
         from unittest import mock

@@ -244,6 +244,35 @@ class ProduceTests(unittest.TestCase):
         self.assertIn("Change ONLY what the points", notes)
         self.assertIn('Previous draft:\n{"scenes": ["one"]}', notes)
 
+    def finished(self) -> None:
+        state = self.start()
+        while state["status"] == "waiting":
+            state = self.bench.decide(True, "editor")
+        self.assertEqual("done", state["status"])
+
+    def test_a_correction_makes_again_the_line_that_answers_for_it_and_what_follows_and_leaves_the_rest(self) -> None:
+        self.finished()
+        self.bench.correction_kinds = {"picture": "short-video-production"}
+        state = self.bench.correct([{"where": "scene-1", "kind": "picture", "note": "it does not say the idea"}], "editor")
+        self.assertEqual(["short-video-production"], state["made_again"])
+        self.assertEqual([{"target": "scene-1", "defect": "picture", "note": "it does not say the idea"}], state["corrected"])
+        records = self.bench.directory / "records"
+        self.assertTrue((records / "p1--short-video-production--r2").is_dir())
+        self.assertFalse((records / "p1--faceless-intake--r2").is_dir())
+        self.assertTrue((self.bench.directory / "corrections" / "short-video-production.json").is_file())
+
+    def test_correcting_the_first_line_makes_again_everything_that_used_it(self) -> None:
+        self.finished()
+        self.bench.correction_kinds = {"script": "faceless-intake"}
+        state = self.bench.correct([{"where": "scene-1", "kind": "script", "note": "weak opening"}], "editor")
+        self.assertEqual(["faceless-intake", "short-video-production"], state["made_again"])
+
+    def test_a_correction_needs_a_kind_that_the_definitions_know(self) -> None:
+        self.finished()
+        self.bench.correction_kinds = {"picture": "short-video-production"}
+        with self.assertRaises(ProduceError):
+            self.bench.correct([{"where": "scene-1", "kind": "music", "note": "x"}], "editor")
+
     def test_an_existing_production_refuses_new_inputs_and_an_unknown_one_is_not_found(self) -> None:
         self.start()
         with self.assertRaises(ProduceError):

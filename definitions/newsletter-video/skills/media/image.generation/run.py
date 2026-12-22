@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import shutil
 from pathlib import Path
 from typing import Mapping
@@ -38,11 +39,19 @@ def handle(request: Mapping[str, object], workspace: Path, generate: Generator |
     planned = {str(item.get("scene_id")): item for item in plan["scenes"] if isinstance(item, dict)}  # type: ignore[union-attr]
     wanted = [scene for scene in storyboard["scenes"] if isinstance(scene, dict) and scene.get("visual_mode") == "generated_image" and not scene.get("image_path")]  # type: ignore[union-attr]
     plan_path = project.path("asset-plan.json")
+    # What a person asked to be corrected after watching the video, and what this Line had delivered then.
+    asked = read_json(Path(os.environ["ATOM_CORRECTION"])) if os.environ.get("ATOM_CORRECTION") else {}
+    redo = {str(item["target"]): str(item.get("show", "")) for item in asked.get("findings", []) if item.get("defect") == "picture"}  # type: ignore[union-attr]
+    delivered = (asked.get("delivered") or {}).get("approved-asset-set")  # type: ignore[union-attr]
+    unknown = sorted(set(redo) - {str(item.get("id")) for item in storyboard["scenes"]} - set(storyboard.get("bookend_assets") or {}))  # type: ignore[union-attr,arg-type]
+    if unknown:
+        raise AtomSkillError(f"There is no scene {', '.join(unknown)} with a picture to make again")
     if wanted:
         try:
             build_scene_assets(
                 project.root, generate_missing=True, scene_ids=None, force=False, generate=generate or images.server_generator(),
                 style_prompt_rules=(profile.get("imagery") or {}).get("prompt_rules", []),  # type: ignore[union-attr]
+                previous=Path(delivered) if delivered else None, redo=redo,
                 style_id="cinematic-premium-v2" if (profile.get("quality") or {}).get("id") == "premium" else None, policy=profile.get("imagery") if isinstance(profile.get("imagery"), dict) else None, quality=profile.get("quality_policy") if isinstance(profile.get("quality_policy"), dict) else None,  # type: ignore[union-attr]
             )
         except SceneAssetError as error:

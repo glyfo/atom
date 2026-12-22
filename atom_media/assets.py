@@ -17,7 +17,7 @@ import tempfile
 import threading
 import time
 from pathlib import Path
-from typing import Any, Callable, Mapping
+from typing import Any, Callable, Mapping, Sequence
 
 
 from atom_media import image_cache
@@ -227,6 +227,32 @@ def _asset_scenes(storyboard: dict[str, Any]) -> list[dict[str, Any]]:
     return scenes
 
 
+def _keep_pictures(project: Path, previous: Path, eligible: Sequence[dict[str, Any]], redo: set[str], plan: dict[str, Any], storyboard: dict[str, Any]) -> list[dict[str, Any]]:
+    """Copy from an earlier set the picture of every scene that was not refused and whose description is the same as then."""
+    found = next(iter(sorted(previous.rglob("asset-plan.json"))), None)
+    if found is None or not (found.parent / "storyboard.json").is_file():
+        raise SceneAssetError(f"There is no earlier set of pictures at {previous} to keep pictures from")
+    records = {str(item.get("scene_id")): item for item in json.loads(found.read_text(encoding="utf-8")).get("assets", []) if isinstance(item, dict)}
+    described = {str(scene.get("id")): scene.get("image_prompt") for scene in _asset_scenes(json.loads((found.parent / "storyboard.json").read_text(encoding="utf-8")))}
+    kept = []
+    for scene in eligible:
+        scene_id = str(scene.get("id"))
+        record = records.get(scene_id)
+        if scene_id in redo or not record or described.get(scene_id) != scene.get("image_prompt") or not (found.parent / str(record.get("path"))).is_file():
+            continue
+        target = project / str(record["path"])
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(found.parent / str(record["path"]), target)
+        record = {**record, "reused": True, "cost_usd": 0.0, "attempts": [], "elapsed_ms": 0, "total_elapsed_ms": 0}  # what it cost was counted when it was made
+        plan["assets"] = [item for item in plan["assets"] if item.get("scene_id") != scene_id] + [record]
+        if scene_id in {"hook", "cta"} and isinstance(storyboard.get("bookend_assets"), dict):
+            storyboard["bookend_assets"][scene_id]["image_path"] = record["path"]
+        else:
+            scene["image_path"] = record["path"]
+        kept.append(record)
+    return kept
+
+
 def _require_premium_dimensions(width: int, height: int) -> None:
     if width < PREMIUM_MINIMUM_WIDTH or height < PREMIUM_MINIMUM_HEIGHT or width >= height:
         raise SceneAssetError(
@@ -234,7 +260,9 @@ def _require_premium_dimensions(width: int, height: int) -> None:
         )
 
 
-def build_scene_assets(project_dir: Path, *, generate_missing: bool, scene_ids: list[str] | None, force: bool, generate: Callable[[str, Path, int, int, int], dict[str, Any]] | None, style_prompt_rules: list[str] | None = None, style_id: str | None = None, width: int = 1024, height: int = 576, steps: int = 12, policy: dict[str, Any] | None = None, quality: dict[str, Any] | None = None) -> dict[str, Any]:
+def build_scene_assets(project_dir: Path, *, generate_missing: bool, scene_ids: list[str] | None, force: bool, generate: Callable[[str, Path, int, int, int], dict[str, Any]] | None, style_prompt_rules: list[str] | None = None, style_id: str | None = None, width: int = 1024, height: int = 576, steps: int = 12, policy: dict[str, Any] | None = None, quality: dict[str, Any] | None = None, previous: Path | None = None, redo: Mapping[str, str] | None = None) -> dict[str, Any]:
+    """`previous` is the set of pictures that an earlier Run of the Stage delivered, and `redo` the scenes that a person asked to be made again (scene -> the
+    description to draw instead, or nothing for another take of the same one). Every other picture whose description did not change is kept, byte for byte."""
     project = project_dir.expanduser().resolve()
     story_path = project / "storyboard.json"
     if not story_path.is_file():
@@ -326,7 +354,8 @@ def build_scene_assets(project_dir: Path, *, generate_missing: bool, scene_ids: 
         scene_id = str(scene["id"])
         if scene.get("image_path") and not force:
             return
-        prompt = str(scene.get("image_prompt", "")).strip()
+        fresh = scene_id in (redo or {})  # a person refused the picture: neither the cache nor its seed gives another one
+        prompt = str((redo or {}).get(scene_id) or scene.get("image_prompt", "")).strip()
         if not prompt:
             raise SceneAssetError(f"Scene {scene_id} needs an image_prompt before image generation")
         prompt_rewrite = None
@@ -353,14 +382,14 @@ def build_scene_assets(project_dir: Path, *, generate_missing: bool, scene_ids: 
         can_seed = "seed" in inspect.signature(generate).parameters  # type: ignore[arg-type]
         # The seed is chosen here and sent, so that it is always known: the server answered -1 when it chose one, and that picture could not be made again.
         # The first attempt has the seed that its prompt gives, so that the picture may have been made ahead of time (image_cache); the attempts after a defect have random seeds.
-        seed: int | None = image_cache.first_seed(full_prompt) if can_seed else None
+        seed: int | None = (secrets.randbelow(2**31) if fresh else image_cache.first_seed(full_prompt)) if can_seed else None
         while True:
             started = time.monotonic()
             attempt_prompt = full_prompt + ("\n" + _words_of(imagery, "simpler_suffix") if len(tries) + 1 >= SIMPLER_FROM_ATTEMPT else "")
             ahead = None
             name = None
             waited_ahead = 0.0
-            if seed is not None and not tries and not force:
+            if seed is not None and not tries and not force and not fresh:
                 name = image_cache.key(attempt_prompt, width, height, steps, seed)
                 waiting = time.monotonic()
                 ahead = image_cache.wait_for(name)
@@ -412,6 +441,11 @@ def build_scene_assets(project_dir: Path, *, generate_missing: bool, scene_ids: 
                 measured["vision"] = "unavailable" if "unavailable" in judgment else "made"
                 _note_call(trace_events, "image.review", scene_id, len(tries) + 1, judgment)
                 found = image_review.defects_of(judgment)
+                if (redo or {}).get(scene_id):  # a person said what to draw: the judge may say that it doubts it, and does not put its own subject in its place
+                    doubts = [item for item in found if item["defect"] == "off-message"]
+                    if doubts:
+                        measured["advisory"] = [{"defect": "off-message", "notes": item.get("notes", []), "better_subject": item.get("better_subject", "")} for item in doubts]
+                        found = [item for item in found if item["defect"] != "off-message"]
             tries.append({"attempt": len(tries) + 1, "seed": seed if seed is not None else generated.get("resolved_seed", generated.get("seed")), "elapsed_ms": elapsed, "sha256": _digest(target),
                           "defects": found, "measured": measured, "vision_cost_usd": round((judgment or {}).get("cost_usd", 0.0) + repeat_cost, 6),
                           "vision_tokens": {name: int(((judgment or {}).get("tokens") or {}).get(name, 0)) + repeat_tokens[name] for name in repeat_tokens},
@@ -477,6 +511,12 @@ def build_scene_assets(project_dir: Path, *, generate_missing: bool, scene_ids: 
             _write_json(story_path, storyboard)
             _write_json(plan_path, plan)
 
+    if previous is not None:
+        kept = _keep_pictures(project, previous, eligible, set(redo or {}), plan, storyboard)
+        results.extend(kept)
+        eligible = [scene for scene in eligible if str(scene.get("id")) not in {str(record["scene_id"]) for record in kept}]
+        _write_json(story_path, storyboard)
+        _write_json(plan_path, plan)
     workers = max(1, min(len(eligible), int(os.environ.get("ATOM_IMAGE_WORKERS", "1") or 1)))
     if workers == 1:
         for scene in eligible:

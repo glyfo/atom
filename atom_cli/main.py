@@ -200,6 +200,11 @@ def main(argv: Optional[list[str]] = None) -> int:
     revise.add_argument("production_id")
     revise.add_argument("--line", help="The Line to make again, when more than one failed")
     revise.add_argument("--reason", default="", help="Why; by default, the reason of the rejection")
+    correct = factory_sub.add_parser("correct", help="Say what is wrong in the video and where; the Line that answers for it, and what follows it, are made again")
+    correct.add_argument("production_id")
+    correct.add_argument("--role", required=True, help="The role in which the person decides")
+    correct.add_argument("--fix", action="append", required=True, metavar="WHERE:KIND:NOTE", help="One per defect: the second of the video or the scene id, the kind (picture, script, design) and what is wrong")
+    correct.add_argument("--show", action="append", default=[], metavar="WHERE:DESCRIPTION", help="For a picture: what it should show instead, in English (without it, another take of the same description)")
     usage = factory_sub.add_parser("usage", help="How much of the Atom Server a production used and what it asked of Claude, stage by stage"); usage.add_argument("production_id"); usage.add_argument("--productions-dir", type=Path); usage.add_argument("--json", action="store_true")
     rate = factory_sub.add_parser("rate", help="Say what you think of a finished video: five scores from 1 to 5 (hook, clarity, pacing, imagery, brand)")
     rate.add_argument("production_id")
@@ -210,7 +215,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     report = factory_sub.add_parser("report", help="One line for each production: cost, time, pictures made again and why, what a person found, and the rating")
     report.add_argument("production_ids", nargs="*")
     report.add_argument("--productions-dir", type=Path)
-    for item in (produce, decide, revise, rate, *(factory_sub.choices[name] for name in ("progress", "cost", "evidence"))):
+    for item in (produce, decide, revise, correct, rate, *(factory_sub.choices[name] for name in ("progress", "cost", "evidence"))):
         item.add_argument("--productions-dir", type=Path, help="Where productions live (defaults to <atom-run>/productions)")
     approve_brand = factory_sub.add_parser("approve-brand-profile", help="Approve and store a reviewed Brand Profile candidate")
     approve_brand.add_argument("candidate", type=Path)
@@ -531,7 +536,7 @@ def main(argv: Optional[list[str]] = None) -> int:
                     output = production_variants.make((args.productions_dir or factory_runs_root() / "productions") / args.production_id, args.variant, args.profile)
                 except (production_variants.MediaError, OSError, ValueError) as error:
                     raise AtomClientError(str(error)) from error
-            elif args.factory_command in ("produce", "decide", "revise", "progress", "cost", "evidence"):
+            elif args.factory_command in ("produce", "decide", "revise", "correct", "progress", "cost", "evidence"):
                 from factory_adapters.produce import ProduceError, Workbench, parse_pairs
                 try:
                     bench = Workbench(args.productions_dir or factory_runs_root() / "productions", args.production_id)
@@ -549,6 +554,18 @@ def main(argv: Optional[list[str]] = None) -> int:
                                 raise ProduceError(f"A finding is TARGET:DEFECT[:NOTE]; '{text}' is not")
                             findings.append({"target": target.strip(), "defect": defect.strip(), **({"note": note.strip()} if note.strip() else {})})
                         output = bench.decide(not args.reject, args.role, args.reason, args.stage, findings)
+                    elif args.factory_command == "correct":
+                        shows = dict(parse_pairs([text.replace(":", "=", 1) for text in args.show], "show"))
+                        fixes = []
+                        for text in args.fix:
+                            where, _, rest = text.partition(":")
+                            kind, _, note = rest.partition(":")
+                            if not where.strip() or not kind.strip() or not note.strip():
+                                raise ProduceError(f"A correction is WHERE:KIND:NOTE; '{text}' is not")
+                            fixes.append({"where": where.strip(), "kind": kind.strip(), "note": note.strip(), **({"show": shows.pop(where.strip())} if where.strip() in shows else {})})
+                        if shows:
+                            raise ProduceError(f"--show {', '.join(shows)} has no --fix at the same place")
+                        output = bench.correct(fixes, args.role)
                     elif args.factory_command == "revise":
                         output = bench.revise(args.line, args.reason)
                     elif args.factory_command == "evidence":

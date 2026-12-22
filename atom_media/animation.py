@@ -61,7 +61,7 @@ def animate_assets(project: Path, plan: dict[str, Any], trace_events: list[dict[
     """Animate the `hook` and `cta` assets of the plan in place; `write` saves the plan and the trace after each one."""
     for record in plan.get("assets", []):
         scene_id = str(record.get("scene_id")) if isinstance(record, dict) else ""
-        if scene_id not in ANIMATED_SCENES or not record.get("path"):
+        if scene_id not in ANIMATED_SCENES or not record.get("path") or (record.get("reused") and record.get("animation")):  # a picture that was kept keeps its camera move
             continue
         still = project / str(record["path"])
         animation = animate(scene_id, still, scene_seconds(project, scene_id) or (3.0 if scene_id == "hook" else 6.0), animator)

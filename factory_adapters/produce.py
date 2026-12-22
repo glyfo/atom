@@ -164,6 +164,8 @@ class Workbench:
 
     version = "unknown"  # the version of Atom, told by the command line, which is above this layer
 
+    correction_kinds: dict[str, str] | None = None  # which Line corrects each kind of defect (read from the set of definitions when it is not given)
+
     self_repair: dict[str, int] | None = None  # Lines that are made again by themselves, and how many times (read from the set of definitions when it is not given)
 
     def __init__(self, root: Path, production_id: str, executors_for: ExecutorsFor = real_executors) -> None:
@@ -215,6 +217,15 @@ class Workbench:
         for path in sorted(directory.glob("*.json")) if directory.is_dir() else []:
             body = json.loads(path.read_text(encoding="utf-8"))
             if body.get("run") == request.run_id:
+                asked = body.get("feedback", [])
+                if asked and all(item.get("gate") == "downstream" for item in asked):
+                    return ""  # made again only because a Line before it was corrected: its work was not rejected
+                correction = next((item for item in asked if item.get("gate") == "correction"), None)
+                if correction is not None:
+                    lines = ["A person watched the finished video and asked for the corrections below. Change ONLY what they name and keep everything else exactly as it is, word for word."]
+                    lines += [f"- {finding['target']}: {finding['defect']} ({finding.get('note', '')})" for finding in correction["findings"]]
+                    lines += [f"Previous {name}:\n{text}" for name, text in (correction.get("previous") or {}).items()]
+                    return "\n".join(lines)
                 lines = ["A person rejected the previous version of this work. Do not repeat it: make it again taking this into account.", f"Reason: {body.get('reason', '')}"]
                 for item in body.get("feedback", []):
                     if item.get("previous"):
@@ -263,7 +274,7 @@ class Workbench:
             if not failed:
                 return
             state = failed[0]
-            used = len([item for item in production.revisions(self.id) if item["line"] == state.line])
+            used = len([item for item in production.revisions(self.id) if item["line"] == state.line and not any(entry.get("gate") in ("correction", "downstream") for entry in item["feedback"])])  # what a person asked for does not spend the repairs of the rules
             if used >= (self.self_repair or {}).get(state.line, 0):
                 return
             reason = self._failure_reason(records, production.snapshots[state.line], str(state.run))
@@ -279,7 +290,8 @@ class Workbench:
 
     def _executors(self, snapshot: Snapshot, artifacts: FileArtifactStore, gate: FileHumanGate, config: agent_routing.AgentsConfig) -> Executors:
         accepted = inspect.signature(self.executors_for).parameters
-        extra = {name: value for name, value in (("agents", config), ("journal", self._record_routing), ("transcript", self._record_transcript), ("records_root", self.directory / "records"), ("environment", self._skill_environment), ("timeouts", self._skill_timeouts), ("notes_for", self._revision_notes)) if name in accepted}
+        environment = {**self._skill_environment, **self._correction_environment(snapshot.line.id)}
+        extra = {name: value for name, value in (("agents", config), ("journal", self._record_routing), ("transcript", self._record_transcript), ("records_root", self.directory / "records"), ("environment", environment), ("timeouts", self._skill_timeouts), ("notes_for", self._revision_notes)) if name in accepted}
         return self.executors_for(snapshot, artifacts, gate, **extra)
 
     def _production(self, definitions: Path, factory: str, recipe: str, config: agent_routing.AgentsConfig | None = None) -> tuple[Production, AtomHumanGate, FileArtifactStore, RecordStore]:
@@ -332,10 +344,14 @@ class Workbench:
         if not self._setup_path.is_file():
             raise ProduceError(f"There is no production '{self.id}' in {self.directory.parent}")
         setup = json.loads(self._setup_path.read_text(encoding="utf-8"))
-        root = Path(setup["definitions"])
+        return self._production(self._definitions_of(setup), setup["factory"], setup["recipe"], agent_routing.from_saved(setup.get("agents")))
+
+    @staticmethod
+    def _definitions_of(setup: Mapping[str, object]) -> Path:
+        root = Path(str(setup["definitions"]))
         if not root.is_dir() and setup.get("definitions_name") in DEFINITION_SETS:
-            root = DEFINITION_SETS[setup["definitions_name"]]  # the install moved (an upgrade): the set is found again by its name, and the digest still says if it changed
-        return self._production(root, setup["factory"], setup["recipe"], agent_routing.from_saved(setup.get("agents")))
+            root = DEFINITION_SETS[str(setup["definitions_name"])]  # the install moved (an upgrade): the set is found again by its name, and the digest still says if it changed
+        return root
 
     # -- the commands -------------------------------------------------------------------------------------------------
 
@@ -365,6 +381,74 @@ class Workbench:
             production.advance(self.id)
             self._repair(production)
         return self.progress()
+
+    def _correction_environment(self, line: str) -> dict[str, str]:
+        """Where the Skills of a Line that a person corrected find what was asked and what the Line had delivered before (`ATOM_CORRECTION`)."""
+        path = self.directory / "corrections" / f"{line}.json"
+        return {"ATOM_CORRECTION": str(path)} if path.is_file() else {}
+
+    def correct(self, fixes: Sequence[Mapping[str, str]], role: str) -> dict[str, object]:
+        """A person watched the video and says what is wrong and where: {"where": seconds or scene id, "kind": ..., "note": ..., "show": ...}.
+        Which Line answers for each kind of defect is said by the set of definitions (`corrections.json`). That Line and what follows it are made again."""
+        production, gate, artifacts, records = self._open()
+        setup = json.loads(self._setup_path.read_text(encoding="utf-8"))
+        definitions = self._definitions_of(setup)
+        try:
+            kinds = self.correction_kinds or json.loads((definitions / "corrections.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError) as error:
+            raise ProduceError("The set of definitions of this production does not say which Line corrects what (corrections.json)") from error
+        unknown = sorted({fix["kind"] for fix in fixes} - set(kinds))
+        if not fixes or unknown:
+            raise ProduceError(f"A correction is one of: {', '.join(sorted(kinds))}" + (f"; not {', '.join(unknown)}" if unknown else ""))
+        line_names = [str(item) for item in production._load(self.id)["lines"]]  # type: ignore[union-attr]
+        lines = sorted({str(kinds[fix["kind"]]) for fix in fixes}, key=line_names.index)
+        if len(lines) > 1:
+            raise ProduceError("These corrections belong to different Lines (" + ", ".join(lines) + "): ask for one kind at a time")
+        line = lines[0]
+        findings = [{"target": self._scene_at(production, artifacts, fix["where"]), "defect": fix["kind"], "note": fix.get("note", ""), **({"show": fix["show"]} if fix.get("show") else {})} for fix in fixes]
+        previous_run = production.run_of(self.id, line)
+        delivered = production._delivered(line, previous_run) if production._latest(previous_run) is not None else {}
+        reason = "; ".join(f"{item['target']}: {item['defect']}: {item['note']}" for item in findings)
+        for run_id, stage_id, ref in production.decisions_wanted(self.id):  # a video that waits for its approval is rejected by the correction
+            gate.record(run_id, stage_id, ref, False, role, reason, findings)
+            self._record_feedback(run_id, stage_id, ref.artifact_id, False, role, reason, findings)
+        if delivered:
+            ref = next(iter(delivered.values()))
+            self._record_feedback(previous_run, "correction", ref.artifact_id, False, role, reason, findings)
+        path = self.directory / "corrections" / f"{line}.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({"findings": findings, "delivered": {name: str(artifacts.resolve(ref)) for name, ref in delivered.items()}}, indent=2), encoding="utf-8")
+        previous = self._previous_work(records, production.snapshots[line], previous_run)
+        before = {name: production._delivered(name, production.run_of(self.id, name)) for name in line_names if production._latest(production.run_of(self.id, name)) is not None}
+        remade = production.reopen(self.id, line, reason, [{"gate": "correction", "reason": reason, "findings": findings, "previous": previous}])
+        for name in remade[1:]:  # what follows was not refused: it is told what it delivered, so that it can keep what did not change
+            (path.parent / f"{name}.json").write_text(json.dumps({"findings": [], "delivered": {key: str(artifacts.resolve(ref)) for key, ref in before.get(name, {}).items()}}, indent=2), encoding="utf-8")
+        with keep_awake():
+            production.advance(self.id)
+            self._repair(production)
+        return {**self.progress(), "corrected": findings, "made_again": remade}
+
+    def _scene_at(self, production, artifacts, where: str) -> str:  # type: ignore[no-untyped-def]
+        """The scene that a person points to, by its id or by the second of the video where it is seen."""
+        try:
+            second = float(where)
+        except ValueError:
+            return where
+        for line in production._load(self.id)["lines"]:
+            run = production.run_of(self.id, str(line))
+            found = production._delivered(str(line), run).get("approved-timeline") if production._latest(run) is not None else None
+            if found is None:
+                continue
+            scene_file = next(iter(sorted(Path(artifacts.resolve(found)).rglob("scene.json"))), None)
+            if scene_file is None:
+                break
+            end = 0.0
+            for scene in json.loads(scene_file.read_text(encoding="utf-8"))["scenes"]:
+                end += float(scene["duration_seconds"])
+                if 0 <= second < end:
+                    return str(scene["id"])
+            raise ProduceError(f"The video ends at {end:.1f} s; there is nothing at {where} s")
+        raise ProduceError("This production has no approved timeline to find the second in; name the scene")
 
     def progress(self) -> dict[str, object]:
         production, _gate, artifacts, _records = self._open()

@@ -41,8 +41,34 @@ class RevisingProduction(Production):
         latest = self._latest(current)
         if latest is None or latest["status"] != "failed":
             raise ProductionError(f"Only a Line that failed can be revised; '{line}' is {'not started' if latest is None else latest['status']}")
+        return self._new_revision(production_id, line, reason, feedback or [])
+
+    def reopen(self, production_id: str, line: str, reason: str, feedback: list[dict[str, object]]) -> list[str]:
+        """Make again a Line that had already finished, because a person found a defect in what came out at the end, and with it every Line that used
+        what it delivered. Each gets a new Run; the Runs before keep their records. Returns the Lines, in the order of the production."""
+        lines = [str(item) for item in self._load(production_id)["lines"]]  # type: ignore[union-attr]
+        if line not in lines:
+            raise ProductionError(f"The production has no Line '{line}'")
+        if not reason.strip():
+            raise ProductionError("A revision needs the reason that the Line is made again")
+        latest = self._latest(self.run_of(production_id, line))
+        if latest is None or latest["status"] not in ("done", "failed"):
+            raise ProductionError(f"'{line}' has not finished, so there is nothing of it to correct yet")
+        changed, after = set(self.snapshots[line].line.outputs), []
+        for other in lines[lines.index(line) + 1:]:
+            if changed & set(self.snapshots[other].line.inputs) and self._latest(self.run_of(production_id, other)) is not None:
+                after.append(other)
+                changed |= set(self.snapshots[other].line.outputs)
+        # The Lines that follow are written first: stopped half way, a Line is made once too often and none is left with an input that was replaced.
+        for other in after:
+            self._new_revision(production_id, other, f"Made again because '{line}' was corrected", [{"gate": "downstream"}])
+        self._new_revision(production_id, line, reason, feedback)
+        return [line, *after]
+
+    def _new_revision(self, production_id: str, line: str, reason: str, feedback: list[dict[str, object]]) -> str:
+        current = self.run_of(production_id, line)
         number = len([item for item in self.revisions(production_id) if item["line"] == line]) + 2
-        body = {"line": line, "revision": number, "run": f"{production_id}--{line}--r{number}", "previous_run": current, "reason": reason, "feedback": feedback or [],
+        body = {"line": line, "revision": number, "run": f"{production_id}--{line}--r{number}", "previous_run": current, "reason": reason, "feedback": feedback,
                 "at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
         directory = self._revisions_directory(production_id)
         directory.mkdir(parents=True, exist_ok=True)
