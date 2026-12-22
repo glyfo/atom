@@ -46,6 +46,9 @@ scenes.forEach((s,i)=>{
     tl.fromTo(box.querySelector('.ringlabel'),{opacity:0,y:30},{opacity:1,y:0,duration:.45},a+.5);
   }else{
     box.innerHTML=`<div class="fig"><div class="big"><b>${value}%</b></div><p class="label">${esc(m.label)}</p><div class="grid">${'<i></i>'.repeat(100)}</div><p class="key"><i></i><span>${esc(T.of_every.replace('{n}',value))}</span></p></div>`;
+    // a long label pushes the count below its zone: the cells of the grid give it the room
+    const fig=box.querySelector('.fig'), count=fig.querySelector('.key');
+    for(let h=40;h>=24&&count.offsetTop+count.offsetHeight>fig.clientHeight;h-=2)fig.style.setProperty('--cell',h+'px');
     const cells=[...box.querySelectorAll('.grid i')], lit=cells.slice(100-value), rest=cells.slice(0,100-value);
     tl.fromTo(box.querySelector('.label'),{opacity:1,y:30},{opacity:1,y:0,duration:.4},a);
     tl.fromTo(cells,{opacity:.45,scale:.7},{opacity:1,scale:1,duration:.3,ease:'back.out(2)',stagger:.004},a);
@@ -93,6 +96,9 @@ scenes.forEach((s,i)=>{
    <div class="down" data-overlay>${ico('M6 5l6 6 6-6M6 13l6 6 6-6')}</div><div class="cursor" data-overlay><svg viewBox="0 0 24 24"><path d="M5 3l14 9-6.2 1.2L16 20l-3.2 1.4-3-6.8L5 19z"/></svg></div>`
    :`<div class="cta solo"><b>${esc(F.cta.label)}</b><small>${esc(F.cta.detail)}</small></div>`}</div>`;
   const q=x=>box.querySelector(x), end=q('.end');
+  // the last two words stay on one line, so their size comes down until they fit the width of the card
+  const big=q('.end h2 em');
+  for(let px=128;px>=72&&big.offsetWidth>end.clientWidth;px-=4)big.style.fontSize=px+'px';
   // the pieces are stacked, so none covers another; a headline that takes three lines makes the picture of the card shorter, down to none
   for(let h=280;h>=0&&end.offsetTop+end.offsetHeight+(comments?300:0)>1540;h-=20)end.style.setProperty('--thumb',h+'px');
   // where the cursor goes is read from the layout, before anything moves
@@ -100,7 +106,7 @@ scenes.forEach((s,i)=>{
   const onComment=comments?centre('.cbtn'):null, onLink=comments?centre('.link'):null;
   [...box.querySelectorAll('.end h2 span')].forEach((w,k)=>tl.fromTo(w,{yPercent:30,opacity:.85},{yPercent:0,opacity:1,duration:.3,ease:'power3.out'},a+k*.05));
   const key=a+.25;
-  tl.fromTo(q('.end h2 em'),{scale:1.5,opacity:0,filter:'blur(18px)'},{scale:1,opacity:1,filter:'blur(0px)',duration:.45,ease:'back.out(1.8)'},key);
+  tl.fromTo(q('.end h2 em'),{scale:1.15,opacity:0,filter:'blur(18px)'},{scale:1,opacity:1,filter:'blur(0px)',duration:.45,ease:'back.out(1.8)'},key);
   tl.fromTo(q('.end h2 u'),{scaleX:0},{scaleX:1,duration:.5,ease:'power3.inOut'},key+.3);
   tl.fromTo(q('.art'),{y:120,opacity:0,rotationX:35,transformPerspective:1200},{y:0,opacity:1,rotationX:0,duration:.8,ease:'power4.out'},a+.35);
   if(q('.shine')){tl.fromTo(q('.thumb img'),{scale:1.35},{scale:1.05,duration:d-.35,ease:'none'},a+.35);tl.fromTo(q('.shine'),{xPercent:-200},{xPercent:420,duration:1.1,ease:'power1.inOut'},a+2.1);}
