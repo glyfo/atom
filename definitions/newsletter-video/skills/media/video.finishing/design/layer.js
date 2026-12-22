@@ -88,8 +88,8 @@ scenes.forEach((s,i)=>{
   const rows=[...box.querySelectorAll('.row')], fill=box.querySelector('.rail u');
   if(V.steps==='one'){ // one step is on the screen at a time, as it is said
     const each=(d-.6)/rows.length;
-    rows.forEach((r,k)=>{const from=a+.3+k*each;r.insertAdjacentHTML('afterbegin',`<i class="count">${k+1} / ${rows.length}</i>`);
-      tl.fromTo(r,{opacity:0,y:50},{opacity:1,y:0,duration:.4,ease:'power3.out'},from);if(k+1<rows.length)tl.to(r,{opacity:0,y:-40,duration:.25},from+each-.25);});
+    rows.forEach((r,k)=>{const from=k?a+k*each:a;r.insertAdjacentHTML('afterbegin',`<i class="count">${k+1} / ${rows.length}</i>`);
+      tl.fromTo(r,{opacity:k?0:1,y:k?50:0},{opacity:1,y:0,duration:.3,ease:'power3.out'},from);if(k+1<rows.length)tl.to(r,{opacity:0,duration:.15},a+(k+1)*each-.1);});
     return;}
   box.querySelector('.rail').style.height=(180*(rows.length-1))+'px';
   let last=a+.5; const at=steps.map(n=>{const wanted=n.split(/\s+/).map(norm).filter(w=>w.length>=3);const x=heard(w=>wanted.includes(w),last,a+d+.3,Math.min(a+d-.6,last+(d-1.4)/steps.length));last=x+.15;return x;});
