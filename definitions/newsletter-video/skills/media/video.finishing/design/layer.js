@@ -17,7 +17,10 @@ const split=h=>{h.innerHTML=h.textContent.trim().split(/\s+/).map(w=>`<span clas
 scenes.forEach((s,i)=>{
   const a=starts[i], d=F.durations[i];
   const head=s.querySelector('.headline:not(.is-repeat)');
-  if(head){const w=split(head), said=w.map(x=>norm(x.textContent));let at=-1;
+  if(head&&V.look){ // one move: the headline arrives whole, and is made to fit at the size of the look
+    for(let px=parseFloat(getComputedStyle(head).fontSize);px>64&&(head.offsetHeight>px*4.6||head.scrollWidth>head.clientWidth+2);px-=6)head.style.setProperty('font-size',(px-6)+'px','important');
+    tl.fromTo(head,{opacity:i===0?.9:0,y:36},{opacity:1,y:0,duration:.6,ease:'power3.out'},a+(i===0?0:.1));}
+  else if(head){const w=split(head), said=w.map(x=>norm(x.textContent));let at=-1;
     for(let j=0;j+said.length<=F.words.length;j++){if(F.words[j].start>=a-.6&&F.words[j].start<a+d&&said.every((x,k)=>norm(F.words[j+k].word)===x)){at=j;break;}}
     if(at>=0&&i===0){ // the opening is readable in its first frame: each word lights up as it is said
       w.forEach((x,k)=>{tl.fromTo(x,{opacity:.85,scale:1},{opacity:1,scale:1.05,duration:.14},Math.max(0,F.words[at+k].start-.05));tl.to(x,{scale:1,duration:.2},F.words[at+k].end);});}
@@ -36,6 +39,9 @@ scenes.forEach((s,i)=>{
   else if(i)tl.fromTo(s,{scale:1.06,filter:'blur(8px)'},{scale:1,filter:'blur(0px)',duration:.35,ease:'power3.out',immediateRender:false},a);
 });
 
+// in a look the scenes with a picture take turns in where the picture and the words are, so no two in a row are alike
+if(V.look)scenes.filter(s=>s.matches('.split-editorial,.evidence-card')&&!s.querySelector('.metric,.nt')).forEach((s,k)=>{if(k%2)s.classList.add('alt');});
+
 // a percentage that can be counted
 scenes.forEach((s,i)=>{
   const metric=s.querySelector('.metric'), m=F.metrics[i]; if(!metric||!m)return;
@@ -43,10 +49,18 @@ scenes.forEach((s,i)=>{
   const value=+found[1], a=starts[i], d=F.durations[i], box=s.querySelector('.content');
   const hit=heard(w=>w===norm(m.value)||w===String(value),a,a+d,a+1.4);
   s.classList.add('g-figure');
-  if(V.figure==='ring'){
+  if(V.figure==='rule'){ // one numeral and one line that reaches as far as the share
+    box.innerHTML=`<div class="fig"><div class="big"><b>${value}%</b></div><p class="label">${esc(m.label)}</p><div class="line"><u></u></div><p class="key"><span>${esc(T.of_every.replace('{n}',value))}</span></p></div>`;
+    tl.fromTo(box.querySelector('.big'),{opacity:0,y:40},{opacity:1,y:0,duration:.7,ease:'power3.out'},a);
+    tl.fromTo(box.querySelector('.line u'),{width:'0%'},{width:value+'%',duration:1.4,ease:'power2.inOut'},hit);
+  }else if(V.figure==='column'){ // the share is a block of the whole height
+    box.innerHTML=`<div class="fig"><div class="col"><u></u></div><div class="big"><b>${value}%</b></div><p class="label">${esc(m.label)}</p></div>`;
+    tl.fromTo(box.querySelector('.col u'),{height:'0%'},{height:value+'%',duration:1.1,ease:'power4.out'},hit);
+    tl.fromTo(box.querySelector('.big'),{opacity:0,x:-60},{opacity:1,x:0,duration:.35,ease:'power4.out'},a);
+  }else if(V.figure==='ring'){
     box.innerHTML=`<div class="ringfig"><svg viewBox="0 0 100 100"><circle class="bg" cx="50" cy="50" r="44"/><circle class="fg" cx="50" cy="50" r="44" pathLength="100" stroke-dasharray="100" stroke-dashoffset="100"/></svg><b>${value}%</b></div><p class="ringlabel">${esc(m.label)}</p>`;
     tl.fromTo(box.querySelector('.fg'),{strokeDashoffset:100},{strokeDashoffset:100-value,duration:1.1,ease:'power2.out'},hit);
-    tl.fromTo(box.querySelector('.ringfig'),{scale:.8,opacity:0},{scale:1,opacity:1,duration:.55,ease:'back.out(1.6)'},a+.1);
+    tl.fromTo(box.querySelector('.ringfig'),{scale:V.look?.94:.8,opacity:V.look?1:0},{scale:1,opacity:1,duration:.55,ease:'back.out(1.6)'},a+.1);
     tl.fromTo(box.querySelector('.ringlabel'),{opacity:0,y:30},{opacity:1,y:0,duration:.45},a+.5);
   }else{
     box.innerHTML=`<div class="fig"><div class="big"><b>${value}%</b></div><p class="label">${esc(m.label)}</p><div class="grid">${'<i></i>'.repeat(100)}</div><p class="key"><i></i><span>${esc(T.of_every.replace('{n}',value))}</span></p></div>`;
@@ -72,6 +86,11 @@ scenes.forEach((s,i)=>{
   s.classList.add('g-flow'); s.querySelectorAll('.three-panel').forEach(e=>e.remove());
   box.innerHTML=`<div class="flow"><h2>${esc(head)}</h2><div class="rail"><u></u></div>${steps.map((n,k)=>`<div class="row"><span class="node">${ico(icons[k===steps.length-1?4:k%4])}</span><div class="card"><small>${esc(T.stage)} ${k+1}</small><b>${esc(n)}</b></div><span class="ok">${ico('M5 12.5l4.5 4.5L19 7')}</span></div>`).join('')}</div>`;
   const rows=[...box.querySelectorAll('.row')], fill=box.querySelector('.rail u');
+  if(V.steps==='one'){ // one step is on the screen at a time, as it is said
+    const each=(d-.6)/rows.length;
+    rows.forEach((r,k)=>{const from=a+.3+k*each;r.insertAdjacentHTML('afterbegin',`<i class="count">${k+1} / ${rows.length}</i>`);
+      tl.fromTo(r,{opacity:0,y:50},{opacity:1,y:0,duration:.4,ease:'power3.out'},from);if(k+1<rows.length)tl.to(r,{opacity:0,y:-40,duration:.25},from+each-.25);});
+    return;}
   box.querySelector('.rail').style.height=(180*(rows.length-1))+'px';
   let last=a+.5; const at=steps.map(n=>{const wanted=n.split(/\s+/).map(norm).filter(w=>w.length>=3);const x=heard(w=>wanted.includes(w),last,a+d+.3,Math.min(a+d-.6,last+(d-1.4)/steps.length));last=x+.15;return x;});
   tl.fromTo(box.querySelector('h2'),{opacity:1,y:40},{opacity:1,y:0,duration:.45},a);

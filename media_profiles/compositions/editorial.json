@@ -273,9 +273,9 @@
       "caption_characters": 28,
       "limits": {"minimum_text_px": 32, "headline_characters": 40},
       "variants": {
-          "editorial": {"look": "editorial", "transition": "settle", "figure": "grid", "end": "card", "grain": true},
-          "swiss": {"look": "swiss", "transition": "cut", "figure": "grid", "end": "card", "grain": false},
-          "gallery": {"look": "gallery", "transition": "settle", "figure": "grid", "end": "card", "grain": false},
+          "editorial": {"look": "editorial", "captions": "none", "transition": "settle", "figure": "rule", "end": "card", "grain": true},
+          "swiss": {"look": "swiss", "captions": "none", "transition": "cut", "figure": "column", "end": "card", "grain": false},
+          "gallery": {"look": "gallery", "captions": "none", "transition": "settle", "figure": "ring", "steps": "one", "end": "card", "grain": false},
         "signature": {"transition": "blur", "figure": "grid", "cursor": false, "end": "comments", "grain": true},
         "momentum": {"transition": "push", "figure": "ring", "end": "comments", "grain": true},
         "minimal": {"transition": "blur", "figure": "grid", "end": "card", "grain": false}

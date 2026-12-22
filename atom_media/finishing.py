@@ -115,7 +115,8 @@ def build(timeline: Path, words: Sequence[dict[str, Any]], workspace: Path, vari
         rules = (resolved.get("composition_rules") or {}).get("captions") or {}
     project = build_hyperframes_project(bundle)
     caption_burn.use_band(rules.get("band") if isinstance(rules.get("band"), Mapping) else None)
-    pages = caption_pages(words, scene["scenes"], rules, int(config.get("caption_characters", 28)))
+    # a look that asks for one thing at a time shows no captions: the headline is the text of the scene, and the subtitles are delivered as a file
+    pages = [] if config["variants"][variant].get("captions") == "none" else caption_pages(words, scene["scenes"], rules, int(config.get("caption_characters", 28)))
     theme = scene.get("theme") or {}
     data = {
         "durations": [float(item["duration_seconds"]) for item in scene["scenes"]], "words": list(words), "pages": pages,

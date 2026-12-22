@@ -139,7 +139,7 @@ def _finished(request: Mapping[str, object], video: Path, words: list[dict[str, 
         finishing.render(project, video, output)
     except MediaError as error:
         raise AtomSkillError(str(error)) from error
-    pages = data["pages"]
+    pages, quiet = data["pages"], data["variant"].get("captions") == "none"
     looked, seen = finishing.captions_seen(output, pages)
     before, after = caption_burn.duration_of(video), caption_burn.duration_of(output)
     size = [(caption_burn.probe_stream(item, "v").get("width"), caption_burn.probe_stream(item, "v").get("height")) for item in (video, output)]
@@ -171,8 +171,8 @@ def _finished(request: Mapping[str, object], video: Path, words: list[dict[str, 
         "captions-one-line": verdict(*said(found("wrapped_captions"), "every caption is one line")),
         "text-readable": verdict(*said(found("small_text"), f"no text under {report['minimum_text_px']} px")),
         "no-empty-frames": verdict(not empty, "no frame of the video is empty" if not empty else "empty frames at " + ", ".join(f"{item['start']:.2f} s" for item in empty[:6])),
-        "captions-visible": verdict(looked > 0 and seen == looked, f"lettering in the caption band in {seen} of {looked} sampled captions; {len(pages)} captions drawn in the composition"),
-        "captions-inside-frame": verdict(0 < longest <= int(config.get("caption_characters", 28)) + 16, f"captions are laid out in the band of the profile, above the bottom {caption_burn.PLATFORM_BOTTOM} px; the longest has {longest} characters"),
+        "captions-visible": verdict(quiet or (looked > 0 and seen == looked), "this look shows no captions: one thing at a time" if quiet else f"lettering in the caption band in {seen} of {looked} sampled captions; {len(pages)} captions drawn in the composition"),
+        "captions-inside-frame": verdict(quiet or 0 < longest <= int(config.get("caption_characters", 28)) + 16, f"captions are laid out in the band of the profile, above the bottom {caption_burn.PLATFORM_BOTTOM} px; the longest has {longest} characters"),
         "video-unchanged": verdict(abs(before - after) <= 0.1 and same_audio and size[0] == size[1], f"duration {before:.2f} s to {after:.2f} s, audio {'copied untouched' if same_audio else 'CHANGED'}, size {size[1]}"),
     }}
 

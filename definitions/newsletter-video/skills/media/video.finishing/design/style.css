@@ -75,77 +75,96 @@
 
 .evidence-card.no-metric:not(.g-figure):not(.g-end):not(.g-flow) .content{padding-bottom:690px!important}
 
-/* ---- Looks. Shared by the three: flat surfaces, no glow, no colour gradients, no pills, no highlighted box on a word. Every colour is the brand's. ---- */
-.look{--ink:var(--foreground);--paper:var(--background);--soft:color-mix(in srgb,var(--foreground) 62%,var(--background));--rule:color-mix(in srgb,var(--foreground) 24%,var(--background))}
-.look .sweep,.look .shine,.look .vignette,.look .ring,.look .down,.look .flow .ok,.look .flow .rail,.look .three-panel,.look .total{display:none!important}
+/* ---- Looks. One thing to look at: a large headline or a large figure, no captions over it. Flat, no glow, no pills. Every colour is the brand's. ---- */
+.look{--ink:var(--foreground);--paper:var(--background);--soft:color-mix(in srgb,var(--foreground) 64%,var(--background));--rule:color-mix(in srgb,var(--foreground) 26%,var(--background))}
+.look .sweep,.look .shine,.look .vignette,.look .ring,.look .down,.look .flow .ok,.look .flow .rail,.look .three-panel,.look .total,.look .split-editorial .content::after{display:none!important}
 .look .headline .w{background:none!important}
-.look .cap{font-weight:500!important}.look .cap span{background:none!important;color:var(--ink)!important;border-radius:0;text-shadow:0 2px 12px rgba(0,0,0,.7)!important}
-.look.g-figure,.look .g-flow,.look .g-drawn,.look .g-end{background:var(--paper)!important}
+.look.g-figure,.look .g-figure,.look .g-flow,.look .g-drawn,.look .g-end{background:var(--paper)!important}
 .look .g-figure .image-layer,.look .g-end .image-layer{display:none}
-.look .fig .label,.look .fig .big b,.look .fig .key span,.look .ringfig b,.look .ringlabel,.look .flow h2,.look .flow .card b,.look .nt h2,.look .end h2,.look .end h2 em b{color:var(--ink)!important}
-.look .fig .grid i{background:var(--rule)!important;border-radius:0!important;box-shadow:none!important}
+.look .headline,.look .flow h2,.look .nt h2{color:var(--ink)!important;text-shadow:none!important;text-wrap:balance}
+.look .hero-image .headline,.look .split-editorial .headline{text-shadow:0 2px 30px rgba(0,0,0,.55)!important}
+.look .split-editorial .content,.look .evidence-card.no-metric:not(.g-figure):not(.g-end):not(.g-flow) .content{top:0!important;bottom:430px!important;justify-content:flex-end!important;padding-bottom:0!important;background:transparent!important;border:0!important}
+.look .fig{top:330px!important;height:1100px}.look .fig .label{font-size:74px!important;line-height:1.1;max-width:900px;color:var(--ink)!important}
+.look .fig .big b,.look .fig .key span,.look .ringfig b,.look .ringlabel,.look .flow .card b,.look .end h2,.look .end h2 em b{color:var(--ink)!important}
+.look .fig .big b{font-size:390px!important}.look .fig .key span{font-size:58px}
+.look .fig .grid i{background:var(--rule)!important;border-radius:0!important;box-shadow:none!important;height:30px!important}.look .fig .grid i.lit{background:var(--accent)!important;transform:none!important}
 .look .fig .key i{border-radius:0;box-shadow:none}
-.look .flow .card{background:transparent!important;border:0!important;border-top:2px solid var(--rule)!important;border-radius:0;transform:none!important;padding:0 8px}
-.look .flow .card small{color:var(--soft)}
-.look .flow .node{background:transparent!important;border:0!important;color:var(--soft)!important;transform:none!important}
-.look .end h2{text-wrap:balance}.look .end h2 u,.look .end h2 br{display:none}.look .end h2 em{display:inline;font-size:inherit!important;white-space:normal}.look .end h2 em b{padding:0;font-weight:inherit}
-.look .art{background:transparent;border-radius:0;box-shadow:none}.look .thumb{border-radius:0}
-.look .meta{padding:28px 0 0}.look .meta small{color:var(--accent)}.look .meta h3{color:var(--ink)}
-.look .cta.solo{background:transparent;color:var(--ink);border-radius:0;box-shadow:none;padding:28px 0 0;align-self:stretch;margin-top:0}
+.look .flow{top:240px!important;height:1240px}.look .flow h2{font-size:104px!important;line-height:1.02;height:250px}
+.look .flow .row{height:172px}.look .flow .card{height:172px;background:transparent!important;border:0!important;border-top:2px solid var(--rule)!important;border-radius:0;transform:none!important;padding:0 8px}
+.look .flow .card b{font-size:64px;white-space:normal!important;line-height:1.08;overflow-wrap:anywhere}.look .flow .card small{display:none}
+.look .flow .node{background:transparent!important;border:0!important;color:var(--accent)!important;transform:none!important}
+.look .nt h2{font-size:100px!important;line-height:1.02!important}
+.look .end h2{text-wrap:balance;font-size:118px}.look .end h2 u,.look .end h2 br,.look .end .art{display:none}
+.look .end h2 em{display:inline;font-size:inherit!important;white-space:normal}.look .end h2 em b{padding:0;font-weight:inherit}
+.look .cta.solo{background:transparent;color:var(--ink);border-radius:0;box-shadow:none;padding:44px 0 0;align-self:stretch;margin-top:30px;border-top:3px solid var(--accent)}
+.look .cta.solo b{font-size:62px;color:var(--ink)}.look .cta.solo small{font-size:44px;color:var(--accent);opacity:1}
+.look .split-editorial .image-layer{transform:none!important;scale:none!important;translate:none!important;overflow:hidden!important}
 
-/* Editorial: a printed magazine. Serif, hairlines, air. */
-.look-editorial .headline,.look-editorial .flow h2,.look-editorial .nt h2,.look-editorial .end h2,.look-editorial .fig .big b,.look-editorial .meta h3,.look-editorial .flow .card b,.look-editorial .fig .label{font-family:Georgia,'Times New Roman',serif!important;font-weight:400!important;letter-spacing:-.012em!important}
-.look-editorial .headline{font-size:88px!important;line-height:1.1!important}
-.look-editorial .split-editorial .content::after{width:100%;height:2px;border-radius:0;background:color-mix(in srgb,var(--foreground) 45%,transparent)}
-.look-editorial .cap{font-family:Georgia,serif;font-style:italic}
-.look-editorial .fig .big b{font-size:290px!important}
-.look-editorial .fig .grid{gap:18px}.look-editorial .fig .grid i{height:6px!important}
-.look-editorial .flow .card b{font-size:54px}
-.look-editorial .cta.solo{border-top:2px solid var(--rule)}.look-editorial .cta.solo b{font-family:Georgia,serif;font-weight:400;font-style:italic;color:var(--accent)}
-.look-editorial .meta{border-top:2px solid var(--rule);margin-top:28px}
+/* Editorial: a printed magazine. A high-contrast serif, very large, over a full photograph. */
+.look-editorial .headline,.look-editorial .flow h2,.look-editorial .nt h2,.look-editorial .end h2,.look-editorial .fig .big b,.look-editorial .flow .card b,.look-editorial .fig .label,.look-editorial .cta.solo b{font-family:Didot,'Bodoni 72',Baskerville,Georgia,serif!important;font-weight:400!important;letter-spacing:-.01em!important}
+.look-editorial .headline{font-size:134px!important;line-height:1.04!important}
+.look-editorial .hero-image .headline{font-size:150px!important}
+.look-editorial .scene.split-editorial.has-image .shade{background:linear-gradient(180deg,rgba(0,0,0,0) 34%,rgba(0,0,0,.66) 66%,rgba(0,0,0,.9) 100%)!important}
 
-/* Swiss: a poster on a grid. Heavy sans, flush left, flat blocks, hard cuts. */
-.look-swiss .headline,.look-swiss .flow h2,.look-swiss .nt h2,.look-swiss .end h2{font-family:Helvetica,Arial,sans-serif!important;font-weight:700!important;letter-spacing:-.035em!important;line-height:1!important}
-.look-swiss .split-editorial .content::after{width:180px;height:26px;border-radius:0;align-self:flex-start}
-.look-swiss .split-editorial .image-layer{height:1010px!important;bottom:auto!important}.look-swiss .scene.split-editorial.has-image .shade{display:none}
+/* Swiss: a poster on a grid. Heavy sans, flush left, a picture block, hard cuts. */
+.look-swiss .headline,.look-swiss .flow h2,.look-swiss .nt h2,.look-swiss .end h2,.look-swiss .fig .big b,.look-swiss .flow .card b,.look-swiss .fig .label,.look-swiss .cta.solo b{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif!important;font-weight:700!important;letter-spacing:-.04em!important}
+.look-swiss .headline{font-size:142px!important;line-height:.98!important}
 .look-swiss .split-editorial{background:var(--paper)}
-.look-swiss .cap{justify-content:flex-start;left:88px;font-weight:700!important}
-.look-swiss .fig .big b{font-size:360px!important;letter-spacing:-.08em}
-.look-swiss .fig .grid{gap:4px}.look-swiss .fig .grid i{height:38px!important}
-.look-swiss .flow .card{border-top:8px solid var(--ink)!important}
-.look-swiss .cta.solo{background:var(--accent);color:var(--paper);padding:40px 44px}.look-swiss .cta.solo b{font-weight:700}
-.look-swiss .meta{border-top:8px solid var(--ink);margin-top:28px}
+.look-swiss .split-editorial .image-layer{height:860px!important;bottom:auto!important}.look-swiss .scene.split-editorial.has-image .shade{display:none}
+.look-swiss .split-editorial .content{top:930px!important;bottom:380px!important;justify-content:flex-start!important}
+.look-swiss .cta.solo{background:var(--accent);color:var(--paper);border:0;padding:48px}.look-swiss .cta.solo b,.look-swiss .cta.solo small{color:var(--paper)!important}
 
-/* Gallery: an exhibition catalogue. The picture in a frame with margins, light type, tracked labels, very slow moves. */
+/* Gallery: an exhibition catalogue. A framed picture with margins and a calm geometric sans. */
+.look-gallery .headline,.look-gallery .flow h2,.look-gallery .nt h2,.look-gallery .end h2,.look-gallery .fig .big b,.look-gallery .flow .card b,.look-gallery .fig .label,.look-gallery .cta.solo b{font-family:'Avenir Next',Avenir,Helvetica,sans-serif!important;font-weight:500!important;letter-spacing:-.015em!important}
+.look-gallery .headline{font-size:112px!important;line-height:1.08!important}
 .look-gallery .split-editorial{background:var(--paper)}
-.look-gallery .split-editorial .image-layer{left:80px!important;right:80px!important;top:120px!important;bottom:auto!important;width:920px!important;height:880px!important;overflow:hidden}
+.look-gallery .split-editorial .image-layer{left:80px!important;right:80px!important;top:130px!important;bottom:auto!important;width:920px!important;height:860px!important}
 .look-gallery .scene.split-editorial.has-image .shade{display:none}
-.look-gallery .split-editorial .content::after{display:none}
-.look-gallery .headline,.look-gallery .flow h2,.look-gallery .nt h2,.look-gallery .end h2{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif!important;font-weight:300!important;letter-spacing:-.01em!important;line-height:1.14!important}
-.look-gallery .headline{font-size:72px!important}
-.look-gallery .cap{font-size:46px;font-weight:300!important;letter-spacing:.01em}
-.look-gallery .fig .big b{font-weight:200!important;font-size:300px!important}
-.look-gallery .fig .label,.look-gallery .flow .card b{font-weight:300!important}
-.look-gallery .fig .grid{gap:26px}.look-gallery .fig .grid i{height:14px!important;border-radius:50%!important;width:14px}
-.look-gallery .meta small{letter-spacing:.34em}
-.look-gallery .cta.solo{border-top:1px solid var(--rule)}.look-gallery .cta.solo b{font-weight:300;letter-spacing:.14em;text-transform:uppercase;font-size:34px}
+.look-gallery .split-editorial .content{top:1060px!important;bottom:360px!important;justify-content:flex-start!important}
+/* a word is never broken: the size comes down until the longest one fits */
+.look .headline{overflow-wrap:normal!important;word-break:normal!important;hyphens:none!important}
+/* the tails of a serif figure need their own room above the label */
+.look-editorial .fig .big{margin-bottom:56px}
 
-/* the looks: the figure and the steps sit in the middle of the space above the captions */
-.look .fig .grid i.lit{background:var(--accent)!important}
-.look .fig{top:270px!important;height:1000px}.look .flow{top:205px!important;height:1100px}
-.look-editorial .hero-image .headline{font-size:108px!important}
-.look-editorial .fig .big b{font-size:340px!important}.look-editorial .fig .label{font-size:62px}
-.look-editorial .flow h2{font-size:92px}.look-editorial .flow .card b{font-size:62px}
-.look-gallery .flow .card b{font-size:56px}
+/* ---- Each look composes in its own way, not only in its own letters. ---- */
+.look .fig .line{height:6px;background:var(--rule);margin-top:60px}.look .fig .line u{display:block;height:100%;background:var(--accent)}
 
-/* a step of the process wraps when its words do not fit on one line */
-.look .flow .card b{white-space:normal!important;line-height:1.1;overflow-wrap:anywhere}
-.look-swiss .flow .card b{font-size:46px}
-/* swiss: the picture ends above the headline; the cells of the figure stay apart */
-.look-swiss .split-editorial .image-layer{height:860px!important}
-.look-swiss .fig .grid{gap:10px}.look-swiss .fig .grid i{height:30px!important;transform:none!important}
+/* Editorial: centred, symmetric, words at the foot of the picture and, in turn, at its head. Roman numerals. A ruled line for a figure. */
+.look-editorial .hero-image .content{justify-content:center!important;text-align:center;align-items:center!important}
+.look-editorial .split-editorial .content{text-align:center;align-items:center!important}
+.look-editorial .split-editorial.alt .content{top:190px!important;bottom:auto!important;justify-content:flex-start!important}
+.look-editorial .scene.split-editorial.alt.has-image .shade{background:linear-gradient(0deg,rgba(0,0,0,0) 40%,rgba(0,0,0,.62) 68%,rgba(0,0,0,.86) 100%)!important}
+.look-editorial .fig,.look-editorial .flow h2,.look-editorial .end{text-align:center}
+.look-editorial .fig .big{justify-content:center}.look-editorial .fig .big b{min-width:0}.look-editorial .fig .label{margin:0 auto}.look-editorial .fig .key{justify-content:center}
+.look-editorial .flow{counter-reset:step}.look-editorial .flow .node{counter-increment:step}.look-editorial .flow .node svg{display:none}
+.look-editorial .flow .node::after{content:counter(step,upper-roman);font:400 60px Didot,serif}
 
-/* a framed picture keeps its frame: what moves is the photograph inside it */
-.look-swiss .split-editorial .image-layer,.look-gallery .split-editorial .image-layer{transform:none!important;scale:none!important;translate:none!important;overflow:hidden!important}
-.look-swiss .split-editorial .image-layer{height:800px!important}
-.look-gallery .split-editorial .image-layer{height:840px!important}
+/* Swiss: flush left. Picture above and words below, in turn the other way round. A column for a figure. Steps as full blocks. A closing page in the accent. */
+.look-swiss .hero-image .content{justify-content:flex-start!important;padding-top:200px!important}
+.look-swiss .split-editorial.alt .image-layer{top:auto!important;bottom:0!important}
+.look-swiss .split-editorial.alt .content{top:170px!important;bottom:auto!important}
+.look-swiss .fig .col{position:absolute;right:0;top:0;width:260px;height:1100px;background:var(--rule)}.look-swiss .fig .col u{position:absolute;left:0;bottom:0;width:100%;background:var(--accent)}
+.look-swiss .fig .big{margin-top:260px}.look-swiss .fig .big b{font-size:300px!important;min-width:0}.look-swiss .fig .label{max-width:560px;font-size:62px!important}
+.look-swiss .flow .card{border:0!important;background:color-mix(in srgb,var(--foreground) 9%,var(--background))!important;padding:0 30px}
+.look-swiss .flow .row:nth-of-type(even) .card{background:color-mix(in srgb,var(--accent) 42%,var(--background))!important}
+.look-swiss .flow .row{margin-top:12px}.look-swiss .flow .node{display:none}
+#root.look-swiss .g-end{background:var(--accent)!important}
+.look-swiss .end h2,.look-swiss .end h2 em b{color:var(--paper)!important}.look-swiss .end h2{font-size:130px;line-height:1}
+.look-swiss .cta.solo{background:var(--paper)!important}.look-swiss .cta.solo b,.look-swiss .cta.solo small{color:var(--ink)!important}
+
+/* Gallery: centred under a framed picture, in turn above it. A ring for a figure. One step at a time. A closing page with its picture. */
+.look-gallery .hero-image .content{text-align:center;align-items:center!important}
+.look-gallery .split-editorial .content{text-align:center;align-items:center!important}
+.look-gallery .split-editorial.alt .image-layer{top:760px!important}
+.look-gallery .split-editorial.alt .content{top:250px!important;bottom:auto!important}
+.look-gallery .ringfig svg{stroke-width:2.5}.look-gallery .ringfig{top:300px}.look-gallery .ringfig b{font:500 220px 'Avenir Next',sans-serif}.look-gallery .ringlabel{top:1140px;left:80px;right:80px;font:500 58px/1.2 'Avenir Next',sans-serif}
+.look-gallery .flow h2{text-align:center}
+.look-gallery .flow .row{position:absolute!important;left:0;right:0;top:470px;height:600px;flex-direction:column;justify-content:center;gap:46px;margin:0}
+.look-gallery .flow .card{flex:0 0 auto;height:auto;width:100%;align-items:center;text-align:center;border:0!important}
+.look-gallery .flow .card b{font-size:96px}.look-gallery .flow .node svg{width:130px;height:130px;stroke-width:1.1}
+.look-gallery .flow .count{font:500 40px 'Avenir Next',sans-serif;font-style:normal;letter-spacing:.3em;color:var(--soft)}
+.look-gallery .end{text-align:center}.look-gallery .end .art{display:block}.look-gallery .end .meta{display:none}.look-gallery .end .thumb{height:var(--thumb,420px);margin:0 90px}
+.look-gallery .cta.solo{align-items:center}
+
+/* the closing page is a flat page: no shade of a picture lies over it */
+.look .g-end .shade,.look .g-end::before,.look .g-end::after,.look .g-figure .shade,.look .g-flow .shade{display:none!important}
