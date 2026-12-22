@@ -26,6 +26,8 @@ const puppeteer = require(process.argv[2]);
         if (a.block === b.block || a.block.contains(b.block) || b.block.contains(a.block)) continue;
         const w = Math.min(a.r.right, b.r.right) - Math.max(a.r.left, b.r.left), h = Math.min(a.r.bottom, b.r.bottom) - Math.max(a.r.top, b.r.top);
         if (w > 6 && h > 10) overlaps.push(`"${a.text}" covers "${b.text}"`);
+        // a headline close above a caption reads as one block with it, though neither covers the other
+        else if (a.caption !== b.caption && w > 6 && h > -120 && (a.caption ? b : a).block.matches('h1, h2')) overlaps.push(`"${(a.caption ? b : a).text}" is ${Math.max(0, Math.round(-h))} px from the caption "${(a.caption ? a : b).text}"`);
       }
       const wrapped = [...document.querySelectorAll('.cap')].filter(e => opacity(e) > 0.35 && e.offsetHeight > parseFloat(getComputedStyle(e).fontSize) * 1.9).map(e => e.textContent.trim().slice(0, 40));
       return {overlaps, wrapped,

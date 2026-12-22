@@ -34,6 +34,8 @@ def moment(text: str) -> float:
 def collect(production: Path, definitions: Path | None) -> dict:
     setup = read(production / "production.json", {})
     definitions = definitions or Path(setup["definitions"])
+    if not definitions.is_dir():  # an upgrade of the package removes the version the production was made with
+        definitions = Path(__file__).resolve().parents[1] / "definitions" / definitions.name
     factory = setup.get("factory", "newsletter-video")
     base = definitions / "factories" / factory
     snapshots = {path.stem: load_definitions(definitions, factory, path.stem) for path in sorted((base / "lines").glob("*.yaml"))}

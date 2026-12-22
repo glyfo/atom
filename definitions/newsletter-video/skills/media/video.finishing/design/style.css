@@ -32,7 +32,7 @@
 .fig .key i{width:46px;height:46px;border-radius:12px;background:var(--accent);box-shadow:0 0 30px rgba(255,119,87,.8)}.fig .key span{font:800 52px var(--font-display);color:#fff}.fig .key small{margin-left:auto;font:600 32px var(--font-display);color:#aeb6c8}
 .split-editorial .image-layer{height:100%!important;bottom:0!important}
 .scene.split-editorial.has-image .shade{height:100%!important;bottom:0!important;background:linear-gradient(180deg,rgba(5,9,14,0) 38%,rgba(5,9,14,.78) 62%,rgba(5,9,14,.96) 100%)!important}
-.split-editorial .content{top:0!important;bottom:600px!important;justify-content:flex-end!important;background:transparent!important;border:0!important;padding-bottom:0!important}
+.split-editorial .content{top:0!important;bottom:690px!important;justify-content:flex-end!important;background:transparent!important;border:0!important;padding-bottom:0!important}
 .split-editorial .headline{font-size:100px!important;line-height:1.02!important;text-shadow:0 4px 30px rgba(0,0,0,.65)}
 .split-editorial .content::after{content:"";order:-1;width:120px;height:10px;border-radius:9px;background:var(--accent)}
 .cta .go{display:inline-block;margin-left:14px;font-style:normal}
@@ -72,3 +72,5 @@
 .nt .count{position:absolute;left:88px;right:88px;top:1170px;display:flex;align-items:center;gap:28px}.nt .count b{min-width:150px;font:800 110px var(--font-display);color:#fff;letter-spacing:-.05em}.nt .count span{font:700 46px/1.15 var(--font-display);color:#c5cde0}
 .nt .stamp{position:absolute;left:50%;top:1060px;white-space:nowrap;padding:18px 36px;border-radius:18px;background:var(--accent);color:#10131e;font:800 48px var(--font-display);opacity:0;z-index:2}
 .nt .note{position:absolute;right:40px;top:1264px;margin:0;font:600 32px var(--font-display);color:#aeb6c8}
+
+.evidence-card.no-metric:not(.g-figure):not(.g-end):not(.g-flow) .content{padding-bottom:690px!important}
