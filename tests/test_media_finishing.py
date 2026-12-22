@@ -30,6 +30,27 @@ class CaptionPagesTest(unittest.TestCase):
         self.assertTrue(all(first["end"] <= second["start"] for first, second in zip(pages, pages[1:])))
 
 
+class CaptionsSeenTest(unittest.TestCase):
+    def test_a_dark_word_on_the_accent_is_lettering_and_an_empty_band_is_not(self) -> None:
+        def frame(*boxes: tuple[int, int, int, int, int]) -> bytes:
+            pixels = bytearray([20]) * (270 * 480)
+            for left, top, right, bottom, value in boxes:
+                for row in range(top, bottom):
+                    pixels[row * 270 + left:row * 270 + right] = bytes([value]) * (right - left)
+            return bytes(pixels)
+
+        top = finishing.caption_burn.top_of_band() // 4
+        pill = frame((110, top + 4, 160, top + 22, 150), (118, top + 9, 124, top + 17, 25), (130, top + 9, 136, top + 17, 25), (142, top + 9, 148, top + 17, 25))
+        page = [{"start": 0.0, "end": 1.0}]
+        for drawn, expected in ((pill, 1), (frame(), 0)):
+            with patch.object(finishing.caption_burn, "_frame_gray", return_value=drawn):
+                self.assertEqual((1, expected), finishing.captions_seen(Path("v.mp4"), page))
+
+    def test_no_page_is_left_with_one_word_of_a_sentence(self) -> None:
+        pages = finishing.caption_pages(words("As its pile of notes grows and grows it only gets much worse."), [], PROFILE["captions"], 28)
+        self.assertTrue(all(len(page["words"]) > 1 for page in pages), pages)
+
+
 class VariantsTest(unittest.TestCase):
     def test_every_variant_of_the_profile_builds_its_composition(self) -> None:
         config = finishing.settings(PROFILE["layout"])

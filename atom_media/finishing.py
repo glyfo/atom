@@ -53,6 +53,14 @@ def caption_pages(words: Sequence[dict[str, Any]], scenes: Sequence[dict[str, An
         if ends or (full and text.strip(",;").lower() not in open_ended):
             pages.append(page)
             page = []
+    # a word left alone at the end of its sentence joins the page before it
+    index = 1
+    while index < len(pages):
+        previous, items = pages[index - 1], pages[index]
+        if len(items) == 1 and not str(previous[-1]["word"]).rstrip().endswith((".", "?", "!")) and len(" ".join(str(item["word"]) for item in previous + items)) <= characters + 12:
+            previous.extend(pages.pop(index))
+        else:
+            index += 1
     made = []
     for index, items in enumerate(pages):
         end = float(items[-1]["end"]) + 0.4
@@ -112,11 +120,13 @@ def render(project: Path, audio_from: Path, output: Path) -> None:
 
 
 def captions_seen(video: Path, pages: Sequence[dict[str, Any]], sample: int = 8) -> tuple[int, int]:
-    """(pages looked at, pages whose band shows bright lettering) in the finished video."""
+    """(pages looked at, pages whose band shows lettering) in the finished video. Lettering is white, or dark on the accent (the word being said, which is all there
+    is of a page of one word), so what is counted is bright pixels or hard edges."""
     chosen = [pages[round(index * (len(pages) - 1) / max(1, min(sample, len(pages)) - 1))] for index in range(min(sample, len(pages)))]
     seen = 0
     for page in chosen:
         frame = caption_burn._frame_gray(video, (page["start"] + page["end"]) / 2)
         band = frame[270 * (caption_burn.top_of_band() // 4):270 * (caption_burn.LOWER_BOTTOM // 4)]
-        seen += bool(band) and sum(value > 225 for value in band) / len(band) > 0.004
+        bright = sum(value > 225 for value in band) / len(band) if band else 0.0
+        seen += bright > 0.004 or caption_burn._hard_edges(frame, caption_burn.top_of_band(), caption_burn.LOWER_BOTTOM) > 0.004
     return len(chosen), seen
