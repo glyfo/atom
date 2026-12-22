@@ -14,3 +14,5 @@ Write the Artifact `finishing-plan`: how the video is finished. Read only `appro
 ## When the video was rejected
 
 The reason names each problem with its scene. Change only what answers it: text that covers other text or leaves its zone → shorten the headline of that scene; a problem of a transition or an empty frame → change `transition`; a problem inside a figure → change `figure`. Keep everything else of your previous plan. If nothing in your reach can answer a point, leave the plan as it was and say so in `why`. Writing that plan IS the work done: deliver it and end with success. What a rule or a person says was fixed outside the plan (the design, the profile) is not yours to check, and the measures of the next Stage say if it holds: never fail the Stage because you cannot fix something yourself.
+
+The answer: whenever you deliver the plan, `not_covered` is null. Drawing the video is the work of the next Stage, not yours, so a request to draw it again (a correction of the design) is fully answered by delivering the plan: never write in `not_covered` that you did not draw, render or check anything. What you want to remark goes in `why`.
