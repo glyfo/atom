@@ -6,6 +6,8 @@ const esc=x=>String(x).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;',
 const el=(tag,cls,html,parent)=>{const e=document.createElement(tag);e.className=cls;if(html)e.innerHTML=html;(parent||root).appendChild(e);return e;};
 const ico=p=>`<svg viewBox="0 0 24 24"><path d="${p}"/></svg>`;
 const scenes=[...document.querySelectorAll('.scene')];
+// a look is a whole art direction of its own (style.css, `.look-<name>`); the colours of all of them are the brand's
+if(V.look)root.classList.add('look','look-'+V.look);
 let total=0; const starts=F.durations.map(d=>{const s=total;total+=d;return s;});
 const norm=x=>String(x).toLowerCase().replace(/[^a-z0-9%áéíóúñü]/g,'');
 const heard=(test,from,to,fallback)=>{const w=F.words.find(w=>w.start>=from-.3&&w.start<to&&test(norm(w.word)));return w?w.start:fallback;};
@@ -29,6 +31,8 @@ scenes.forEach((s,i)=>{
   if(i&&V.transition==='wipe'){const band=el('div','wipe','<i></i><i></i>');tl.set(band.children,{visibility:'visible'},a-.25);
     tl.fromTo(band.children,{xPercent:-160,skewX:-14},{xPercent:340,skewX:-14,duration:.46,ease:'power3.inOut',stagger:.05,immediateRender:false},a-.25);tl.set(band.children,{visibility:'hidden'},a+.32);}
   else if(i&&V.transition==='push')tl.fromTo(s,{xPercent:100},{xPercent:0,duration:.45,ease:'power4.inOut',immediateRender:false},a-.02);
+  else if(i&&V.transition==='cut'){}
+  else if(i&&V.transition==='settle')tl.fromTo(s,{scale:1.025},{scale:1,duration:.9,ease:'power1.out',immediateRender:false},a);
   else if(i)tl.fromTo(s,{scale:1.06,filter:'blur(8px)'},{scale:1,filter:'blur(0px)',duration:.35,ease:'power3.out',immediateRender:false},a);
 });
 
@@ -50,6 +54,7 @@ scenes.forEach((s,i)=>{
     const fig=box.querySelector('.fig'), count=fig.querySelector('.key');
     for(let h=40;h>=24&&count.offsetTop+count.offsetHeight>fig.clientHeight;h-=2)fig.style.setProperty('--cell',h+'px');
     const cells=[...box.querySelectorAll('.grid i')], lit=cells.slice(100-value), rest=cells.slice(0,100-value);
+    lit.forEach(c=>c.classList.add('lit'));
     tl.fromTo(box.querySelector('.label'),{opacity:1,y:30},{opacity:1,y:0,duration:.4},a);
     tl.fromTo(cells,{opacity:.45,scale:.7},{opacity:1,scale:1,duration:.3,ease:'back.out(2)',stagger:.004},a);
     tl.to(rest,{opacity:.28,scale:.82,duration:.5,ease:'power2.inOut',stagger:{each:.004,from:'center'}},hit-.1);
@@ -88,7 +93,7 @@ scenes.forEach((s,i)=>{
   const headline=(s.querySelector('.headline')||{textContent:F.title}).textContent.trim().replace(/[.]$/,''), words=headline.split(/\s+/);
   const tail=words.splice(Math.max(0,words.length-2)).join(' '), comments=V.end==='comments'&&/comment|coment/i.test(F.cta.detail||'');
   s.classList.add('g-end'); const old=s.querySelector('.scene-image'); if(old&&hero)old.setAttribute('src',hero);
-  box.innerHTML=`<div class="end"><h2>${words.map(w=>`<span>${esc(w)}</span>`).join(' ')}<br><em><u></u><b>${esc(tail)}</b></em></h2>
+  box.innerHTML=`<div class="end"><h2>${words.map(w=>`<span>${esc(w)}</span>`).join(' ')} <br><em><u></u><b>${esc(tail)}</b></em></h2>
    <div class="art">${hero?`<div class="thumb"><img src="${hero}" alt=""><i class="shine"></i></div>`:''}<div class="meta"><small>${esc(T.article)}</small><h3>${esc(F.title)}</h3></div><i class="ring"></i></div>
    ${comments?`<div class="post"><div class="bar"><span>${ico('M7 11v9H4v-9zM7 11l4-8c2 0 3 1 2.5 3L13 9h6c1.5 0 2 1 1.7 2.4l-1.6 7c-.3 1-1 1.6-2.1 1.6H7')}${esc(T.like)}</span>
       <span class="cbtn">${ico('M4 5h16v11H10l-5 4v-4H4z')}${esc(T.comment)}<i class="rip"></i></span><span>${ico('M17 3l4 4-4 4M21 7H8a4 4 0 0 0-4 4M7 21l-4-4 4-4M3 17h13a4 4 0 0 0 4-4')}${esc(T.repost)}</span></div>

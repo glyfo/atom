@@ -19,8 +19,8 @@ from pathlib import Path
 from typing import Any, Mapping, Sequence
 
 REPOSITORY = Path(__file__).resolve().parents[1]
-WAIT_SECONDS = 900.0  # a picture in the making is waited for this long (the node takes 156 s each, the five pictures of a video queue behind each other)
-STALE_SECONDS = 1800.0
+WAIT_SECONDS = 5400.0  # a picture in the making is waited for this long: several productions queue behind each other on the node (about 2 min a picture), and giving up early draws it twice
+STALE_SECONDS = 5400.0
 
 
 def off() -> bool:
