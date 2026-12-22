@@ -205,6 +205,14 @@ def main(argv: Optional[list[str]] = None) -> int:
     correct.add_argument("--role", required=True, help="The role in which the person decides")
     correct.add_argument("--fix", action="append", required=True, metavar="WHERE:KIND:NOTE", help="One per defect: the second of the video or the scene id, the kind (picture, script, design) and what is wrong")
     correct.add_argument("--show", action="append", default=[], metavar="WHERE:DESCRIPTION", help="For a picture: what it should show instead, in English (without it, another take of the same description)")
+    board = factory_sub.add_parser("board", help="Every Factory, Line and Stage of the productions that are not finished, and the command for what waits for a person")
+    board.add_argument("--all", action="store_true", help="The finished productions too")
+    board.add_argument("--json", action="store_true")
+    board.add_argument("--productions-dir", type=Path)
+    for item in (decide, correct, revise):
+        item.add_argument("--factory", help="The Factory that the command acts on; checked against the production")
+    for item in (decide, correct):
+        item.add_argument("--line", help="The Line that the command acts on; checked before anything is done")
     usage = factory_sub.add_parser("usage", help="How much of the Atom Server a production used and what it asked of Claude, stage by stage"); usage.add_argument("production_id"); usage.add_argument("--productions-dir", type=Path); usage.add_argument("--json", action="store_true")
     rate = factory_sub.add_parser("rate", help="Say what you think of a finished video: five scores from 1 to 5 (hook, clarity, pacing, imagery, brand)")
     rate.add_argument("production_id")
@@ -517,6 +525,11 @@ def main(argv: Optional[list[str]] = None) -> int:
                 report_of = production_usage.usage(folder)
                 print(json.dumps(report_of, indent=2) if args.json else production_usage.render(report_of))
                 return 0
+            elif args.factory_command == "board":
+                from factory_adapters import board as production_board
+                found = production_board.board((args.productions_dir or factory_runs_root() / "productions").expanduser().resolve(), args.all, usual_root=(factory_runs_root() / "productions").resolve())
+                print(json.dumps(found, indent=2) if args.json else production_board.as_text(found))
+                return 0
             elif args.factory_command == "report":
                 from factory_adapters import rating as production_rating
                 output = {"productions": production_rating.report(args.productions_dir or factory_runs_root() / "productions", args.production_ids or None)}
@@ -541,6 +554,10 @@ def main(argv: Optional[list[str]] = None) -> int:
                 try:
                     bench = Workbench(args.productions_dir or factory_runs_root() / "productions", args.production_id)
                     bench.version = CLIENT_VERSION
+                    if args.factory_command in ("decide", "revise"):
+                        bench.expect(args.factory, args.line, waiting=args.factory_command == "decide")
+                    elif args.factory_command == "correct":
+                        bench.expect(args.factory, None)
                     if args.factory_command == "produce":
                         if not bench._setup_path.is_file() and not (args.definitions and args.recipe):
                             raise ProduceError("Starting a production needs --definitions and --recipe")
@@ -565,7 +582,7 @@ def main(argv: Optional[list[str]] = None) -> int:
                             fixes.append({"where": where.strip(), "kind": kind.strip(), "note": note.strip(), **({"show": shows.pop(where.strip())} if where.strip() in shows else {})})
                         if shows:
                             raise ProduceError(f"--show {', '.join(shows)} has no --fix at the same place")
-                        output = bench.correct(fixes, args.role)
+                        output = bench.correct(fixes, args.role, args.line)
                     elif args.factory_command == "revise":
                         output = bench.revise(args.line, args.reason)
                     elif args.factory_command == "evidence":

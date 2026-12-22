@@ -10,7 +10,8 @@ from tempfile import TemporaryDirectory
 import unittest
 from dataclasses import replace
 
-from factory_adapters.produce import DEFINITION_SETS, ProduceError, Workbench, parse_pairs
+from factory_adapters.board import board
+from factory_adapters.produce import DEFINITION_SETS, ProduceError, Workbench, only_one, parse_pairs
 from factory_core.coordinator import Executors
 from factory_core.ports import SkillResult
 
@@ -272,6 +273,35 @@ class ProduceTests(unittest.TestCase):
         self.bench.correction_kinds = {"picture": "short-video-production"}
         with self.assertRaises(ProduceError):
             self.bench.correct([{"where": "scene-1", "kind": "music", "note": "x"}], "editor")
+
+    def test_the_board_shows_every_line_and_stage_and_the_command_names_factory_line_and_stage(self) -> None:
+        self.start()
+        Workbench(self.root / "productions", "p2", executors).produce("short-video", "short-video", self.inputs, {"source": "faceless"})
+        found = board(self.root / "productions", bench_of=lambda root, name: Workbench(root, name, executors))
+        self.assertEqual({"p1", "p2"}, {row["production"] for row in found["rows"]})
+        self.assertEqual({"faceless-intake", "short-video-production"}, {row["line"] for row in found["rows"]})
+        first = found["waiting"][0]
+        self.assertEqual("track.review", first["stage"])
+        self.assertIn(f"--factory {first['factory']} --line {first['line']} --stage track.review", first["command"])
+        self.assertEqual([], found["unreadable"])
+
+    def test_a_command_that_names_another_factory_or_line_does_nothing(self) -> None:
+        self.start()
+        with self.assertRaises(ProduceError):
+            self.bench.expect("newsletter-video", None)
+        with self.assertRaises(ProduceError):
+            self.bench.expect(None, "faceless-intake", waiting=True)
+        self.bench.expect(self.bench.setup()["factory"], "short-video-production", waiting=True)
+
+    def test_one_command_at_a_time_holds_a_production_and_another_production_is_free(self) -> None:
+        self.start()
+        with only_one(self.bench.directory):
+            self.assertTrue(self.bench.is_working())
+            with self.assertRaises(ProduceError):
+                self.bench.decide(True, "editor")
+            other = Workbench(self.root / "productions", "p2", executors)
+            self.assertEqual("waiting", other.produce("short-video", "short-video", self.inputs, {"source": "faceless"})["status"])
+        self.assertFalse(self.bench.is_working())
 
     def test_an_existing_production_refuses_new_inputs_and_an_unknown_one_is_not_found(self) -> None:
         self.start()

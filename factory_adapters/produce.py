@@ -7,6 +7,7 @@ people and a `production.json` that says which definitions and recipe it uses, s
 from __future__ import annotations
 
 from contextlib import contextmanager
+import functools
 import inspect
 import json
 import os
@@ -18,6 +19,11 @@ import time
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Callable, Mapping, Sequence
+
+try:
+    import fcntl
+except ImportError:  # no lock on a system without it
+    fcntl = None  # type: ignore[assignment]
 
 from factory_core.artifacts import FileArtifactStore
 from factory_core.coordinator import Executors
@@ -59,6 +65,28 @@ def keep_awake():  # type: ignore[no-untyped-def]
         if helper is not None:
             helper.terminate()
             helper.wait(timeout=5)
+
+
+@contextmanager
+def only_one(directory: Path):  # type: ignore[no-untyped-def]
+    """One process at a time advances a production; many productions, of any Factory, advance side by side."""
+    directory.mkdir(parents=True, exist_ok=True)
+    with (directory / ".lock").open("w") as handle:
+        if fcntl is not None:
+            try:
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError as error:
+                raise ProduceError(f"The production '{directory.name}' is already being worked on by another command") from error
+        yield
+
+
+def alone(method):  # type: ignore[no-untyped-def]
+    """The whole command holds the production: nothing is decided or written by two commands at once."""
+    @functools.wraps(method)
+    def held(self, *args, **kwargs):  # type: ignore[no-untyped-def]
+        with only_one(self.directory):
+            return method(self, *args, **kwargs)
+    return held
 
 
 class Clock:
@@ -189,6 +217,38 @@ class Workbench:
         with self._journal_path.open("a", encoding="utf-8") as journal:
             journal.write(json.dumps(entry) + "\n")
 
+    def setup(self) -> dict[str, object]:
+        if not self._setup_path.is_file():
+            raise ProduceError(f"There is no production '{self.id}' in {self.directory.parent}")
+        return json.loads(self._setup_path.read_text(encoding="utf-8"))
+
+    def is_working(self) -> bool:
+        """Whether a command is advancing this production now."""
+        path = self.directory / ".lock"
+        if fcntl is None or not path.is_file():
+            return False
+        with path.open("r") as handle:
+            try:
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError:
+                return True
+        return False
+
+    def expect(self, factory: str | None, line: str | None, waiting: bool = False) -> None:
+        """The command names the Factory and the Line that it acts on: when they are not the ones of the production (or the ones that wait), nothing is done."""
+        if factory and factory != self.setup()["factory"]:
+            raise ProduceError(f"The production '{self.id}' is of the Factory '{self.setup()['factory']}', not '{factory}'")
+        if line is None:
+            return
+        production, *_ = self._open()
+        states = production.advance_free(self.id)
+        if line not in [state.line for state in states]:
+            raise ProduceError(f"The production '{self.id}' has no Line '{line}'")
+        there = [state.line for state in states if state.status == "waiting"]
+        if waiting and line not in there:
+            raise ProduceError(f"Nothing waits in the Line '{line}'; what waits is in: {', '.join(there) or 'no Line'}")
+
+    @alone
     def revise(self, line: str | None = None, reason: str = "") -> dict[str, object]:
         """Make again the Line that a person rejected, as a new Run, and continue. The reason and what was found in the rejection travel with the revision."""
         production, gate, _artifacts, _records = self._open()
@@ -355,6 +415,7 @@ class Workbench:
 
     # -- the commands -------------------------------------------------------------------------------------------------
 
+    @alone
     def produce(self, definitions: str, recipe: str, inputs: Mapping[str, Path], choices: Mapping[str, str], agents: str | None = None) -> dict[str, object]:
         """Start the production if it does not exist, and in any case run it until it waits for a person or ends.
 
@@ -387,7 +448,8 @@ class Workbench:
         path = self.directory / "corrections" / f"{line}.json"
         return {"ATOM_CORRECTION": str(path)} if path.is_file() else {}
 
-    def correct(self, fixes: Sequence[Mapping[str, str]], role: str) -> dict[str, object]:
+    @alone
+    def correct(self, fixes: Sequence[Mapping[str, str]], role: str, expected_line: str | None = None) -> dict[str, object]:
         """A person watched the video and says what is wrong and where: {"where": seconds or scene id, "kind": ..., "note": ..., "show": ...}.
         Which Line answers for each kind of defect is said by the set of definitions (`corrections.json`). That Line and what follows it are made again."""
         production, gate, artifacts, records = self._open()
@@ -405,6 +467,8 @@ class Workbench:
         if len(lines) > 1:
             raise ProduceError("These corrections belong to different Lines (" + ", ".join(lines) + "): ask for one kind at a time")
         line = lines[0]
+        if expected_line and expected_line != line:
+            raise ProduceError(f"A '{fixes[0]['kind']}' correction belongs to the Line '{line}', not '{expected_line}'")
         findings = [{"target": self._scene_at(production, artifacts, fix["where"]), "defect": fix["kind"], "note": fix.get("note", ""), **({"show": fix["show"]} if fix.get("show") else {})} for fix in fixes]
         previous_run = production.run_of(self.id, line)
         delivered = production._delivered(line, previous_run) if production._latest(previous_run) is not None else {}
@@ -510,6 +574,7 @@ class Workbench:
         except Exception as error:  # noqa: BLE001 - tracing is an observer
             return f"{type(error).__name__}: {error}"
 
+    @alone
     def decide(self, approved: bool, role: str, reason: str = "", stage: str | None = None, findings: Sequence[Mapping[str, str]] = ()) -> dict[str, object]:
         """Record the decision of a person on what is waiting, and continue the production."""
         production, gate, _artifacts, _records = self._open()
