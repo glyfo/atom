@@ -46,6 +46,24 @@ The subject of an `image_prompt` never carries writing: not a document, a signed
 
 The picture of a scene shows the place or the object where the idea of its sentence happens, not a mood that would fit any sentence. Test it before you answer: cover the headline; would a viewer guess what the scene is about from the picture alone? If the same picture would do for the sentence of another scene, it is not the picture of this one. A sentence about a rule that is forgotten shows the place where a rule is applied (a gate, a counter, a bench with its tool laid out), not a lamp or a desk.
 
+## Drawn scenes: show the idea when it can be drawn
+
+A photograph cannot show that something piles up and carries a mistake. When a sentence of the newsletter is about that (notes, messages, orders or requests that accumulate, with one that is wrong, ignored or caught), add `drawn` to that ONE scene: it is animated in 3D from your data. Use it once when the newsletter has such an idea, and never for a figure or a process (they have their own graphics). The scene keeps everything it had: its picture, its layout and its narration.
+
+```json
+"drawn": {"recipe": "accumulate", "object": "note", "count": 30, "reread": true, "kicker": "WHAT THE MODEL RE-READS EVERY TIME",
+  "items": [{"tag": "INSTRUCTION", "lines": ["Quote in EUR"]}, {"tag": "MESSAGE", "lines": ["Need 40 units"]}, {"tag": "RESULT", "lines": ["Stock: 12"]}],
+  "flaw": {"tag": "MISTAKE", "lines": ["Discount", "is 40%"]}, "counter": "notes re-read before each answer",
+  "ending": {"type": "compress", "tag": "SUMMARY", "lines": ["40 units, Friday", "Discount is 40%"], "highlight": 1, "counter": "summary that nobody checks"},
+  "stamp": "The mistake is still there"}
+```
+
+- `object`: `note`, `mail` or `box`. `count`: 8 to 40. `items`: 3 to 8 short cards of the world of the newsletter. `reread`: true when every answer reads the whole pile again.
+- A card has a `tag` of at most 16 characters and 1 or 2 `lines` of at most 18 characters each. `kicker` and `counter` at most 40 characters, `stamp` at most 30.
+- `ending.type`: `compress` (the pile becomes one summary that keeps the flaw: add `tag`, 1 to 3 `lines`, `highlight` = the index of the line with the flaw, and `counter`), `bury` (the flawed one ends up at the bottom, unanswered) or `pull` (a check takes it out).
+- The cards are an illustration of the idea, and the video says so on the screen. They never state a figure or a fact as if the newsletter had said it.
+- The idea, the object and the ending follow what the quotes of the scene support.
+
 ## Scenario first: what each picture shows
 
 A picture is a moment in a real place, not an object on a background. The image model draws what it is told in plain words, and it draws a generic object when it is told only an object. The look of the pictures does not come from this text: it comes from `imagery.visual_style` of `resolved-media-profile`, the visual style of the brand and of the format (`world`, `palette`, `camera`, `light`, `texture`, `recurring_motifs`, `approaches`, `avoid`). Read it first and stay inside that world in every picture of the video; when the profile has none, choose one coherent world yourself and keep it. Nothing in the profile is a fixed list of subjects: its `approaches` say what KIND of image tells a kind of sentence, and you invent the concrete scenario for THIS sentence, different in every scene.

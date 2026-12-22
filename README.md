@@ -210,6 +210,7 @@ The routing is read once, when the production starts, and copied into its `produ
 - **Evidence.** `atom factory evidence <id> [--run R] [--artifact A]` shows the append-only records: decisions of people, the reports that accepted attempts made and each attempt that was rejected or failed.
 - **Models.** The newsletter-video set runs the extraction on Haiku, the treatment on Opus (`agents.yaml`), the picture judge on Haiku and the video critic on Sonnet (`environment.json`). The critic is asked once more when its answer cannot be read, and its cost counts in the total.
 - **Finishing and variants.** With `layout.finishing` in the composition profile, the captions, motion, graphics and end card are drawn inside the composition by HyperFrames. `atom factory variants <id> [--variant NAME] [--profile FILE]` draws a finished production again in each look of the profile (`<production>/variants/<name>.mp4`): same voice, music and pictures, no model called.
+- **Drawn scenes.** A scene of the blueprint may carry `drawn` (recipe `accumulate`: notes, mail or boxes that pile up with a flaw, ending in a summary, buried or pulled out). The director writes the data; the storyboard check and the blueprint verification send it back when it breaks the limits; the finishing draws it in 3D. The trace records `blueprint.drawn` and `finishing`.
 
 ## Develop a Skill
 
@@ -269,7 +270,7 @@ For a new client, replace `brew upgrade` with `brew install glyfo/atom/atom`.
 
 Enter the Windows IP and pairing code from `atom start`. `atom connect` verifies the network connection and authorization.
 
-Release tags: `cli-v0.5.94` here and `v0.5.0` in [atom-server](https://github.com/glyfo/atom-server). The Mac client and Windows server have separate version numbers and release tags. Run `atom --version` on each machine to see the installed package version. Updating the Homebrew client does not update the Windows server. To install a Server release, run the installer of atom-server again on the Windows host, then run `atom start` there. `atom status` reports whether text inference actually offloads model layers to CUDA; a detected RTX alone does not count as proof.
+Release tags: `cli-v0.5.95` here and `v0.5.0` in [atom-server](https://github.com/glyfo/atom-server). The Mac client and Windows server have separate version numbers and release tags. Run `atom --version` on each machine to see the installed package version. Updating the Homebrew client does not update the Windows server. To install a Server release, run the installer of atom-server again on the Windows host, then run `atom start` there. `atom status` reports whether text inference actually offloads model layers to CUDA; a detected RTX alone does not count as proof.
 
 ## Test Skills
 

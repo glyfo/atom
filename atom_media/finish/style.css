@@ -65,3 +65,10 @@
 .fig .label{margin:0;max-width:820px;font:750 56px/1.14 var(--font-display);color:#fff;text-wrap:balance}.fig .grid i{height:40px!important}.fig .big b{font-size:270px!important}.fig{top:230px!important}
 .cta.solo{margin-top:8px}
 .no-grain .grain{display:none}
+.g-drawn{background:radial-gradient(ellipse at 50% 55%,#223048,#0b0f18 68%)!important}.g-drawn .content{display:block;padding:0;transform:none!important;opacity:1!important;visibility:visible!important}
+.nt{position:absolute;inset:0}.nt .k{position:absolute;left:88px;top:150px;margin:0;font:800 30px var(--font-display);letter-spacing:.14em;text-transform:uppercase;color:var(--accent)}
+.nt h2{position:absolute;left:88px;right:88px;top:200px;margin:0;font:800 76px/1.05 var(--font-display);letter-spacing:-.04em;color:#f7f5ed;text-wrap:balance}
+.nt canvas{position:absolute;left:0;top:380px;width:1080px;height:780px;-webkit-mask-image:linear-gradient(180deg,transparent 0,#000 13%)}
+.nt .count{position:absolute;left:88px;right:88px;top:1170px;display:flex;align-items:center;gap:28px}.nt .count b{min-width:150px;font:800 110px var(--font-display);color:#fff;letter-spacing:-.05em}.nt .count span{font:700 36px/1.2 var(--font-display);color:#c5cde0}
+.nt .stamp{position:absolute;left:50%;top:1060px;white-space:nowrap;padding:18px 36px;border-radius:18px;background:var(--accent);color:#10131e;font:800 48px var(--font-display);opacity:0;z-index:2}
+.nt .note{position:absolute;right:40px;top:1290px;margin:0;font:600 28px var(--font-display);color:#8e99b0}

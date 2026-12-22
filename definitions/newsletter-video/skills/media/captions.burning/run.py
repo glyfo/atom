@@ -86,6 +86,9 @@ def _finished(request: Mapping[str, object], video: Path, words: list[dict[str, 
     same_audio = caption_burn.audio_digest(video) == caption_burn.audio_digest(output)
     longest = max((len(" ".join(str(word["word"]) for word in page["words"])) for page in pages), default=0)
     (workspace / "captions-burned.json").write_text(json.dumps({"variant": config["default"], "pages": pages}), encoding="utf-8")
+    drawn = [item for item in data["drawn"] if item]
+    (workspace / "trace-events.json").write_text(json.dumps([{"name": "finishing", "attributes": {"variant": config["default"], "scenes": len(data["durations"]), "captions": len(pages), "longest_caption": longest,
+        "drawn": ",".join(f"{item['recipe']}/{item['object']}/{item['ending']['type']}" for item in drawn)}}]), encoding="utf-8")
     return {"outputs": {"captioned-video": "captioned-video.mp4"}, "verdicts": {
         "captions-visible": verdict(looked > 0 and seen == looked, f"lettering in the caption band in {seen} of {looked} sampled captions; {len(pages)} captions drawn in the composition"),
         "captions-inside-frame": verdict(0 < longest <= int(config.get("caption_characters", 28)) + 16, f"captions are laid out in the band of the profile, above the bottom {caption_burn.PLATFORM_BOTTOM} px; the longest has {longest} characters"),

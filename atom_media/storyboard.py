@@ -11,6 +11,8 @@ import unicodedata
 from pathlib import Path
 from typing import Any, Optional
 
+from atom_media import recipes
+
 SCHEMA = "atom.newsletter-storyboard/v1"
 MIN_DURATION_SECONDS = 30
 MAX_DURATION_SECONDS = 60
@@ -374,6 +376,11 @@ def validate_storyboard(value: dict[str, Any], source: str, duration_seconds: in
         for note in ("scenario", "visual_anchor"):  # what the director meant the picture to show: kept for the people and the reviewers that read the scene after it
             if isinstance(scene.get(note), str) and scene[note].strip():
                 normalized_scene[note] = scene[note].strip()
+        if scene.get("drawn") is not None:  # a scene that the finishing draws from data; its picture stays for a production without it
+            wrong = recipes.problems(scene["drawn"])
+            if wrong:
+                raise StoryboardError(f"Scene {index} " + "; ".join(wrong))
+            normalized_scene["drawn"] = scene["drawn"]
         if style_id == PREMIUM_V2_STYLE:
             normalized_scene["layout"] = layout
             normalized_scene["asset_required"] = asset_required

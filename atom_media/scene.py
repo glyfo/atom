@@ -123,7 +123,7 @@ def _make_scenes(storyboard: dict[str, Any], pattern: str, project_dir: Path) ->
             "body": str(item.get("screen_support", "")).strip(), "visual_mode": item.get("visual_mode", "typography"),
             "image_prompt": item.get("image_prompt", ""), "diagram_steps": item.get("diagram_steps", []), "image": image_uris.get(str(item["id"])),
         "layout": item.get("layout"), "asset_required": item.get("asset_required", False),
-            "source_quotes": item.get("source_quotes", []), "metric": item.get("metric"), "pattern": pattern,
+            "source_quotes": item.get("source_quotes", []), "metric": item.get("metric"), "drawn": item.get("drawn"), "pattern": pattern,
         })
         scenes[-1]["design_blocks"] = resolve_scene_blocks(scenes[-1], "content", has_image=bool(scenes[-1].get("image")))
     scenes.append({

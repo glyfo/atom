@@ -12,9 +12,9 @@ import subprocess
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
-from atom_media import caption_burn
+from atom_media import caption_burn, recipes
 from atom_media.errors import MediaError
-from atom_media.hyperframes import build_hyperframes_project, hyperframes_executable
+from atom_media.hyperframes import HYPERFRAMES_DIR, build_hyperframes_project, hyperframes_executable
 
 ASSETS = Path(__file__).resolve().parent / "finish"
 RENDER_TIMEOUT_SECONDS = 1200
@@ -92,14 +92,23 @@ def build(timeline: Path, words: Sequence[dict[str, Any]], workspace: Path, vari
     data = {
         "durations": [float(item["duration_seconds"]) for item in scene["scenes"]], "words": list(words), "pages": pages,
         "metrics": [item.get("metric") if isinstance(item.get("metric"), dict) else None for item in scene["scenes"]],
+        "drawn": [item["drawn"] if isinstance(item.get("drawn"), dict) and not recipes.problems(item["drawn"]) else None for item in scene["scenes"]],
         "variant": config["variants"][variant], "texts": config["texts"], "title": _title(bundle, str(scene.get("title") or "")),
         "cta": {"label": "", "detail": "", **(style.get("call_to_action") or {})}, "accent": str(theme.get("accent") or "#ff7757"),
     }
     css = (ASSETS / "style.css").read_text(encoding="utf-8") + f":root{{--cap-top:{caption_burn.top_of_band() + 6}px}}"
     shutil.copyfile(ASSETS / "layer.js", project / "atom-finish.js")
+    scripts = '<script src="atom-finish.js"></script>'
+    if any(data["drawn"]):
+        three = sorted((HYPERFRAMES_DIR / "node_modules" / "three" / "build").glob("three*.min.js"))
+        if not three:
+            raise FinishingError("A drawn scene needs the pinned three.js of the HyperFrames runtime")
+        for item in [*three, ASSETS / "accumulate.js"]:
+            shutil.copyfile(item, project / item.name)
+        scripts += '<script type="module" src="accumulate.js"></script>'
     page = (project / "index.html").read_text(encoding="utf-8")
     encoded = json.dumps(data, ensure_ascii=False).replace("<", "\\u003c")
-    page = page.replace("</style>", css + "</style>", 1).replace("</body>", f'<script>window.__finish={encoded}</script><script src="atom-finish.js"></script></body>')
+    page = page.replace("</style>", css + "</style>", 1).replace("</body>", f'<script>window.__finish={encoded}</script>{scripts}</body>')
     (project / "index.html").write_text(page, encoding="utf-8")
     return project, data
 

@@ -11,7 +11,7 @@ import re
 from pathlib import Path
 from typing import Mapping
 
-from atom_media import image_cache
+from atom_media import image_cache, recipes
 from atom_media.assets import prefetch_items
 from atom_media.project import read_json
 from atom_media.spoken_length import estimate
@@ -90,6 +90,11 @@ def blueprint_problems(blueprint: Mapping[str, object], brief: Mapping[str, obje
         quotes = scene.get("source_quotes")
         if not isinstance(quotes, list) or not quotes or not all(isinstance(item, str) and item.strip() and item in str(brief.get("source_text", "")) for item in quotes):
             problems.append(f"{name}: `source_quotes` must have one or more sentences copied word for word from `source_text`; at least one is missing or is not in the newsletter.")
+    drawn = [scene for scene in scenes if scene.get("drawn") is not None]
+    if len(drawn) > recipes.MAXIMUM_DRAWN_SCENES:
+        problems.append(f"{len(drawn)} scenes have `drawn`: keep it in {recipes.MAXIMUM_DRAWN_SCENES} scenes at most.")
+    for scene in drawn:
+        problems.extend(f"{scene.get('id')}: {item}." for item in recipes.problems(scene["drawn"]))
     processes = _processes(brief)
     if processes:
         flows = [scene for scene in scenes if scene.get("layout") == "process-flow" and scene.get("visual_mode") == "diagram"]
@@ -177,7 +182,8 @@ def handle(request: Mapping[str, object], workspace: Path) -> dict[str, object]:
     # The pictures are drawn in the background from now on, while the treatment is approved and the storyboard is planned: the GPU node does not wait for them.
     ahead = prefetch_items(blueprint, profile)
     started = image_cache.start(ahead) if ahead else None
-    (workspace / "trace-events.json").write_text(json.dumps([{"name": "image.prefetch", "attributes": {"pictures": len(ahead), "started": started is not None, "cache": str(image_cache.directory()) if not image_cache.off() else "off"}}]), encoding="utf-8")
+    drawn = [f"{scene.get('id')}:{scene['drawn'].get('recipe')}/{scene['drawn'].get('object')}/{(scene['drawn'].get('ending') or {}).get('type')}" for scene in blueprint["scenes"] if isinstance(scene.get("drawn"), dict)]  # type: ignore[union-attr]
+    (workspace / "trace-events.json").write_text(json.dumps([{"name": "blueprint.drawn", "attributes": {"scenes": len(drawn), "recipes": ",".join(drawn)}}, {"name": "image.prefetch", "attributes": {"pictures": len(ahead), "started": started is not None, "cache": str(image_cache.directory()) if not image_cache.off() else "off"}}]), encoding="utf-8")
     flows = sum(1 for scene in blueprint["scenes"] if scene.get("layout") == "process-flow")  # type: ignore[union-attr]
     return {"outputs": {"video-blueprint": "video-blueprint.json"}, "verdicts": {
         "blueprint-holds": verdict(True, f"{len(blueprint['scenes'])} scenes, {flows} process scene(s), the storyboard check passes"),  # type: ignore[arg-type]
