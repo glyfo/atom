@@ -40,12 +40,12 @@ scenes.forEach((s,i)=>{
   const hit=heard(w=>w===norm(m.value)||w===String(value),a,a+d,a+1.4);
   s.classList.add('g-figure');
   if(V.figure==='ring'){
-    box.innerHTML=`<div class="ringfig"><svg viewBox="0 0 100 100"><circle class="bg" cx="50" cy="50" r="44"/><circle class="fg" cx="50" cy="50" r="44" pathLength="100" stroke-dasharray="100" stroke-dashoffset="100"/></svg><b>0%</b></div><p class="ringlabel">${esc(m.label)}</p>`;
+    box.innerHTML=`<div class="ringfig"><svg viewBox="0 0 100 100"><circle class="bg" cx="50" cy="50" r="44"/><circle class="fg" cx="50" cy="50" r="44" pathLength="100" stroke-dasharray="100" stroke-dashoffset="100"/></svg><b>${value}%</b></div><p class="ringlabel">${esc(m.label)}</p>`;
     tl.fromTo(box.querySelector('.fg'),{strokeDashoffset:100},{strokeDashoffset:100-value,duration:1.1,ease:'power2.out'},hit);
     tl.fromTo(box.querySelector('.ringfig'),{scale:.8,opacity:0},{scale:1,opacity:1,duration:.55,ease:'back.out(1.6)'},a+.1);
     tl.fromTo(box.querySelector('.ringlabel'),{opacity:0,y:30},{opacity:1,y:0,duration:.45},a+.5);
   }else{
-    box.innerHTML=`<div class="fig"><div class="big"><b>0%</b></div><p class="label">${esc(m.label)}</p><div class="grid">${'<i></i>'.repeat(100)}</div><p class="key"><i></i><span>${esc(T.of_every.replace('{n}',value))}</span></p></div>`;
+    box.innerHTML=`<div class="fig"><div class="big"><b>${value}%</b></div><p class="label">${esc(m.label)}</p><div class="grid">${'<i></i>'.repeat(100)}</div><p class="key"><i></i><span>${esc(T.of_every.replace('{n}',value))}</span></p></div>`;
     const cells=[...box.querySelectorAll('.grid i')], lit=cells.slice(100-value), rest=cells.slice(0,100-value);
     tl.fromTo(box.querySelector('.label'),{opacity:1,y:30},{opacity:1,y:0,duration:.4},a);
     tl.fromTo(cells,{opacity:.45,scale:.7},{opacity:1,scale:1,duration:.3,ease:'back.out(2)',stagger:.004},a);
@@ -54,8 +54,6 @@ scenes.forEach((s,i)=>{
     tl.fromTo(box.querySelector('.big'),{opacity:1,scale:.85},{opacity:1,scale:1,duration:.45,ease:'back.out(1.7)'},Math.max(a,hit-.5));
     tl.fromTo(box.querySelector('.key'),{opacity:0,y:24},{opacity:1,y:0,duration:.4},hit+.7);
   }
-  const big=box.querySelector('b'), o={v:0};
-  tl.fromTo(o,{v:0},{v:value,duration:.8,ease:'power1.out',onUpdate:()=>big.textContent=Math.round(o.v)+'%'},hit);
 });
 
 // a process that can be followed
@@ -100,25 +98,25 @@ scenes.forEach((s,i)=>{
   // where the cursor goes is read from the layout, before anything moves
   const centre=x=>{const r=q(x).getBoundingClientRect(), e=end.getBoundingClientRect();return {x:end.offsetLeft+r.left-e.left+r.width/2,y:end.offsetTop+r.top-e.top+r.height/2};};
   const onComment=comments?centre('.cbtn'):null, onLink=comments?centre('.link'):null;
-  [...box.querySelectorAll('.end h2 span')].forEach((w,k)=>tl.fromTo(w,blurIn,{...sharp,duration:.35},a+.2+k*.2));
-  const key=a+.3+words.length*.2;
+  [...box.querySelectorAll('.end h2 span')].forEach((w,k)=>tl.fromTo(w,{yPercent:30,opacity:.85},{yPercent:0,opacity:1,duration:.3,ease:'power3.out'},a+k*.05));
+  const key=a+.25;
   tl.fromTo(q('.end h2 em'),{scale:1.5,opacity:0,filter:'blur(18px)'},{scale:1,opacity:1,filter:'blur(0px)',duration:.45,ease:'back.out(1.8)'},key);
   tl.fromTo(q('.end h2 u'),{scaleX:0},{scaleX:1,duration:.5,ease:'power3.inOut'},key+.3);
-  tl.fromTo(q('.art'),{y:120,opacity:0,rotationX:35,transformPerspective:1200},{y:0,opacity:1,rotationX:0,duration:.8,ease:'power4.out'},a+1.5);
-  if(q('.shine')){tl.fromTo(q('.thumb img'),{scale:1.35},{scale:1.05,duration:d-1.5,ease:'none'},a+1.5);tl.fromTo(q('.shine'),{xPercent:-200},{xPercent:420,duration:1.1,ease:'power1.inOut'},a+2.1);}
+  tl.fromTo(q('.art'),{y:120,opacity:0,rotationX:35,transformPerspective:1200},{y:0,opacity:1,rotationX:0,duration:.8,ease:'power4.out'},a+.35);
+  if(q('.shine')){tl.fromTo(q('.thumb img'),{scale:1.35},{scale:1.05,duration:d-.35,ease:'none'},a+.35);tl.fromTo(q('.shine'),{xPercent:-200},{xPercent:420,duration:1.1,ease:'power1.inOut'},a+2.1);}
   const o={p:0};tl.fromTo(o,{p:0},{p:360,duration:.9,ease:'power2.inOut',onUpdate:()=>q('.ring').style.setProperty('--p',o.p+'deg')},a+Math.min(5.8,d-1.5));
   if(!comments){tl.fromTo(q('.cta'),{y:50,autoAlpha:0},{y:0,autoAlpha:1,duration:.55,ease:'back.out(1.8)'},a+2.3);tl.to(q('.cta'),{scale:1.05,duration:.55,yoyo:true,repeat:5,ease:'sine.inOut'},a+3.2);return;}
   const cur=q('.cursor'), press=(target,when)=>{tl.to(cur,{scale:.8,duration:.09,yoyo:true,repeat:1},when);tl.to(target,{scale:.95,duration:.09,yoyo:true,repeat:1},when);
     tl.fromTo(target.querySelector('.rip'),{scale:0,opacity:.7},{scale:3.4,opacity:0,duration:.6,ease:'power2.out'},when);};
   // the moves are spread over the seconds the scene has
   const k=Math.min(1,(d-.4)/7.6), at=x=>a+x*k;
-  tl.fromTo(q('.post'),{y:160,opacity:0},{y:0,opacity:1,duration:.6,ease:'power4.out'},at(2.2));
-  tl.fromTo(cur,{x:900,y:1500,opacity:0},{x:onComment.x,y:onComment.y,opacity:1,duration:.8*k,ease:'power3.inOut'},at(2.7));
-  press(q('.cbtn'),at(3.55)); tl.to(q('.cbtn'),{color:F.accent,duration:.15},at(3.6));
-  tl.fromTo(q('.comment'),{height:0,opacity:0},{height:300,opacity:1,duration:.55,ease:'power3.out'},at(3.75));
-  tl.to(cur,{x:onLink.x+190,y:onLink.y+18,duration:.8*k,ease:'power3.inOut'},at(4.6)); press(q('.link'),at(5.5));
-  tl.to(q('.link'),{backgroundColor:F.accent,color:'#10131e',duration:.2},at(5.55)); tl.to(cur,{x:900,y:1600,opacity:0,duration:.6},at(6.3));
-  tl.fromTo(q('.down'),{opacity:0,y:-24},{opacity:1,y:0,duration:.4},at(6.6)); tl.to(q('.down'),{y:22,duration:.42,yoyo:true,repeat:3,ease:'sine.inOut'},at(6.9));
+  tl.fromTo(q('.post'),{y:160,opacity:0},{y:0,opacity:1,duration:.6,ease:'power4.out'},at(.9));
+  tl.fromTo(cur,{x:900,y:1500,opacity:0},{x:onComment.x,y:onComment.y,opacity:1,duration:.8*k,ease:'power3.inOut'},at(1.6));
+  press(q('.cbtn'),at(2.5)); tl.to(q('.cbtn'),{color:F.accent,duration:.15},at(2.55));
+  tl.fromTo(q('.comment'),{height:0,opacity:0},{height:300,opacity:1,duration:.55,ease:'power3.out'},at(2.7));
+  tl.to(cur,{x:onLink.x+190,y:onLink.y+18,duration:.8*k,ease:'power3.inOut'},at(3.6)); press(q('.link'),at(4.5));
+  tl.to(q('.link'),{backgroundColor:F.accent,color:'#10131e',duration:.2},at(4.55)); tl.to(cur,{x:900,y:1600,opacity:0,duration:.6},at(5.4));
+  tl.fromTo(q('.down'),{opacity:0,y:-24},{opacity:1,y:0,duration:.4},at(5.6)); tl.to(q('.down'),{y:22,duration:.42,yoyo:true,repeat:3,ease:'sine.inOut'},at(5.9));
 });
 
 // captions: the word being said sits on the accent

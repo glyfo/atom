@@ -1,5 +1,5 @@
 id: video.finish
-version: 1.0.0
+version: 2.0.0
 name: Finish video
 objective: Compose the finished video with its captions, graphics and end card, and measure it before anybody sees it.
 
@@ -7,6 +7,7 @@ input_artifacts:
   - video
   - narrative
   - approved-timeline
+  - finishing-plan
   - resolved-media-profile
 
 output_artifacts:
@@ -21,6 +22,8 @@ skills:
   - video.finishing
 
 acceptance:
+  plan-applied: The plan uses the catalog of the profile and invents no text.
+  headlines-fit: No headline is longer than the limit of the profile.
   nothing-overlaps: No text covers other text.
   inside-zones: Every text is inside the frame and above the band of the captions.
   text-readable: No text is smaller than the limit of the profile.

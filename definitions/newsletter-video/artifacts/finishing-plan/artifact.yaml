@@ -1,0 +1,9 @@
+id: finishing-plan
+version: 1.0.0
+name: Finishing plan
+description: How the finished video is drawn: the look and the few texts that are shortened.
+format: json
+contract:
+  required_fields:
+    - variant
+    - scenes

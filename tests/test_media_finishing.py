@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import shutil
 import tempfile
@@ -112,6 +113,73 @@ class MeasureTest(unittest.TestCase):
                 scene = self.measured(css, Path(temporary))["scenes"][0]
             for name in ("overlaps", "outside", "small_text"):
                 self.assertEqual(broken, bool(scene[name]), (name, scene))
+
+class PlanTest(unittest.TestCase):
+    """What the planner may change: a look that the profile offers, and a headline shortened with its own words."""
+
+    def applied(self, plan: dict, root: Path):  # type: ignore[no-untyped-def]
+        spec = importlib.util.spec_from_file_location("video_finishing", ROOT / "definitions" / "newsletter-video" / "skills" / "media" / "video.finishing" / "run.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        source = root / "timeline"
+        source.mkdir()
+        (source / "scene.json").write_text(json.dumps({"scenes": [{"id": "scene-1", "headline": "The demo rarely becomes daily work"}]}), encoding="utf-8")
+        target, config, name, wrong = module.apply_plan(source, plan, PROFILE["layout"]["finishing"], root / "w")
+        return json.loads((target / "scene.json").read_text(encoding="utf-8"))["scenes"][0]["headline"], config["variants"][name], wrong
+
+    def test_a_headline_is_only_shortened_and_the_look_is_one_of_the_catalog(self) -> None:
+        for plan, headline, look, problems in (
+            ({"variant": "signature", "scenes": [{"id": "scene-1", "headline": "Demo rarely becomes work"}], "transition": "push"}, "Demo rarely becomes work", "push", 0),
+            ({"scenes": [{"id": "scene-1", "headline": "Demos always fail"}]}, "The demo rarely becomes daily work", "blur", 1),
+            ({"variant": "neon", "transition": "explode", "scenes": [{"id": "scene-9", "headline": "x"}]}, "The demo rarely becomes daily work", "blur", 3),
+        ):
+            with tempfile.TemporaryDirectory() as temporary:
+                found, chosen, wrong = self.applied(plan, Path(temporary))
+            self.assertEqual((headline, look, problems), (found, chosen["transition"], len(wrong)), (plan, wrong))
+
+
+class RepairLoopTest(unittest.TestCase):
+    def test_a_rejected_video_is_planned_again_and_the_planner_is_told_why(self) -> None:
+        from factory_adapters.produce import Workbench
+        from factory_core.coordinator import Executors
+        from factory_core.ports import CriterionVerdict, SkillResult
+        from tests.test_factory_core_production import Rig
+
+        with tempfile.TemporaryDirectory() as temporary:
+            rig = Rig(Path(temporary))
+            told: list[str] = []
+            finishes: list[str] = []
+
+            def executors(snapshot, artifacts, gate, notes_for=None):  # type: ignore[no-untyped-def]
+                made = rig.executors_for(snapshot)
+                stand_in = made.logic
+                original = stand_in.execute
+
+                def execute(request, instructions=None, allowed_skills=None):  # type: ignore[no-untyped-def]
+                    if request.stage_id == "finishing.plan":
+                        told.append(notes_for(request) if notes_for else "")
+                    result = original(request, instructions, allowed_skills)
+                    if request.stage_id == "video.finish":
+                        finishes.append(request.run_id)
+                        if len(finishes) == 1:
+                            verdicts = [CriterionVerdict(item.criterion_id, item.criterion_id != "nothing-overlaps", "scene-2: a headline covers a card") for item in result.verdicts]
+                            return SkillResult(result.outputs, verdicts)
+                    return result
+
+                stand_in.execute = execute  # type: ignore[method-assign]
+                return Executors(logic=stand_in, agent=stand_in, human=gate)
+
+            bench = Workbench(Path(temporary) / "productions", "p1", executors)
+            state = bench.produce("newsletter-video", "newsletter-video", rig.inputs(), {})
+            for _ in range(12):
+                if state["status"] != "waiting":
+                    break
+                state = bench.decide(True, "editor", "ok", state["decisions_wanted"][0]["stage"])
+        self.assertEqual("done", state["status"], state)
+        self.assertEqual(2, len(finishes))
+        self.assertNotEqual(finishes[0], finishes[1])  # the Line was made again as a new Run
+        self.assertEqual("", told[0])
+        self.assertIn("a headline covers a card", told[1])
 
 
 if __name__ == "__main__":

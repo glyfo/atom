@@ -130,9 +130,9 @@ class MediaModelFlowTests(unittest.TestCase):
         self.assertEqual(seen[0], ("scene.composition", []))
         self.assertEqual(seen[1], ("scene.previewing", ["scene-components", "scene-previews"]))
 
-    def test_the_only_agent_is_the_stage_that_designs_the_treatment(self) -> None:
+    def test_the_agents_are_the_stages_that_write_or_choose(self) -> None:
         agents = sorted(stage.id for snapshot in self.snapshots.values() for stage in snapshot.stages.values() if stage.executor == "agent")
-        self.assertEqual(agents, ["content.adapt", "source.extract", "treatment.design"])
+        self.assertEqual(agents, ["content.adapt", "finishing.plan", "source.extract", "treatment.design"])
 
     def test_every_stage_that_is_not_a_person_runs_commands_or_gets_instructions_and_never_both(self) -> None:
         for snapshot in self.snapshots.values():

@@ -1,19 +1,22 @@
 id: video-finishing
-version: 1.0.0
+version: 2.0.0
 name: Video finishing
-description: Draw the finished video, measure it and review it.
+description: Plan the finishing, draw the video, measure it and review it; a rejected video is planned again.
 
 input_artifacts:
   - video
   - narrative
   - approved-timeline
+  - approved-storyboard
   - resolved-media-profile
 
 output_artifacts:
+  - finishing-plan
   - captioned-video
   - finishing-report
   - review-report
 
 stages:
+  - finishing.plan
   - video.finish
   - video.review

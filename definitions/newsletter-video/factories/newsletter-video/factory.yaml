@@ -1,6 +1,6 @@
 id: newsletter-video
 name: Media Factory
-version: 3.0.0
+version: 4.0.0
 purpose: Turn a story that a business has told into finished videos and the content around them, with a person's approval at each decision.
 outputs:
   - content-brief
@@ -32,6 +32,7 @@ outputs:
   - captioned-video
   - approved-video
   - finishing-report
+  - finishing-plan
 lines:
   - newsletter-intake
   - profile-resolution

@@ -1,0 +1,7 @@
+id: finishing.direction
+version: 1.0.0
+name: Finishing direction
+description: Choose the look of the finished video and shorten what does not fit, and correct what a rule rejected.
+implementation:
+  type: instructional
+  entrypoint: SKILL.md

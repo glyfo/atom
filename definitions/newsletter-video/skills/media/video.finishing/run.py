@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import re
+import shutil
 import subprocess
 from pathlib import Path
 from typing import Mapping
@@ -70,9 +72,48 @@ def handle(request: Mapping[str, object], workspace: Path) -> dict[str, object]:
     (workspace / "finishing-report.json").write_text(json.dumps({"scenes": [], "variant": "burned-captions", "empty_frames": empty}) + "\n", encoding="utf-8")
     burned["outputs"]["finishing-report"] = "finishing-report.json"  # type: ignore[index]
     not_measured = "the profile has no finishing: captions are burned and the layout is not measured"
-    burned["verdicts"].update({name: verdict(True, not_measured) for name in ("nothing-overlaps", "inside-zones", "text-readable")})  # type: ignore[union-attr]
+    burned["verdicts"].update({name: verdict(True, not_measured) for name in ("plan-applied", "headlines-fit", "nothing-overlaps", "inside-zones", "text-readable")})  # type: ignore[union-attr]
     burned["verdicts"]["no-empty-frames"] = verdict(not empty, "no frame of the video is empty" if not empty else "the video has empty frames")  # type: ignore[index]
     return burned
+
+
+def apply_plan(source: Path, plan: Mapping[str, object], config: Mapping[str, object], workspace: Path) -> tuple[Path, dict[str, object], str, list[str]]:
+    """The timeline and the look that the finishing plan asks for: (timeline, finishing settings, variant, what of the plan could not be applied).
+    A plan chooses among what the profile offers and may only shorten a headline with its own words, so that nothing on the screen is made up here."""
+    wrong: list[str] = []
+    name = str(plan.get("variant") or config["default"])
+    variants = dict(config["variants"])  # type: ignore[arg-type]
+    if name not in variants:
+        wrong.append(f"the variant '{name}' is not one of {', '.join(sorted(variants))}")
+        name = str(config["default"])
+    look = dict(variants[name])
+    for key in ("transition", "figure"):
+        value = plan.get(key)
+        offered = {str(item.get(key)) for item in variants.values()} | ({"blur", "push", "wipe"} if key == "transition" else {"grid", "ring"})
+        if value and value in offered:
+            look[key] = value
+        elif value:
+            wrong.append(f"the {key} '{value}' is not offered")
+    target = workspace / "planned"
+    shutil.rmtree(target, ignore_errors=True)
+    shutil.copytree(source, target, ignore=shutil.ignore_patterns("hyperframes-project"), copy_function=shutil.copyfile)
+    scene = json.loads((target / "scene.json").read_text(encoding="utf-8"))
+    by_id = {str(item.get("id")): item for item in scene["scenes"]}
+    for change in plan.get("scenes") or []:  # type: ignore[union-attr]
+        if not isinstance(change, dict) or not change.get("headline"):
+            continue
+        found = by_id.get(str(change.get("id")))
+        if found is None:
+            wrong.append(f"there is no scene '{change.get('id')}'")
+            continue
+        old, new = [re.sub(r"[^a-z0-9%]", "", word.lower()) for word in str(found.get("headline", "")).split()], str(change["headline"])
+        remaining = iter(old)
+        if all(word in remaining for word in (re.sub(r"[^a-z0-9%]", "", item.lower()) for item in new.split())):
+            found["headline"] = new
+        else:
+            wrong.append(f"{change.get('id')}: the headline '{new}' uses words that are not in the one it replaces, or in another order")
+    (target / "scene.json").write_text(json.dumps(scene, ensure_ascii=False), encoding="utf-8")
+    return target, {**config, "variants": {**variants, "planned": look}}, "planned", wrong
 
 
 def _finished(request: Mapping[str, object], video: Path, words: list[dict[str, object]], workspace: Path) -> dict[str, object] | None:
@@ -87,7 +128,12 @@ def _finished(request: Mapping[str, object], video: Path, words: list[dict[str, 
         return None
     output = workspace / "captioned-video.mp4"
     try:
-        project, data = finishing.build(source, words, workspace, str(config["default"]), DESIGN, _caption_rules(request) or None)
+        try:
+            plan = json_object(input_path(request, "finishing-plan"))
+        except (MediaError, AtomSkillError, OSError, KeyError):
+            plan = {}
+        planned, look, chosen, not_applied = apply_plan(source, plan, config, workspace)
+        project, data = finishing.build(planned, words, workspace, chosen, DESIGN, _caption_rules(request) or None, config=look)
         layout = (json_object(source / "scene.json").get("style_profile") or {}).get("layout") or {}
         report = finishing.measure(project, data, int((layout.get("zones") or {}).get("content_bottom_px", 1320)), int((config.get("limits") or {}).get("minimum_text_px", finishing.DEFAULT_MINIMUM_TEXT_PX)))
         finishing.render(project, video, output)
@@ -99,21 +145,27 @@ def _finished(request: Mapping[str, object], video: Path, words: list[dict[str, 
     size = [(caption_burn.probe_stream(item, "v").get("width"), caption_burn.probe_stream(item, "v").get("height")) for item in (video, output)]
     same_audio = caption_burn.audio_digest(video) == caption_burn.audio_digest(output)
     longest = max((len(" ".join(str(word["word"]) for word in page["words"])) for page in pages), default=0)
-    (workspace / "captions-burned.json").write_text(json.dumps({"variant": config["default"], "pages": pages}), encoding="utf-8")
+    (workspace / "captions-burned.json").write_text(json.dumps({"variant": str(plan.get("variant") or config["default"]), "pages": pages}), encoding="utf-8")
     drawn = [item for item in data["drawn"] if item]
-    (workspace / "trace-events.json").write_text(json.dumps([{"name": "finishing", "attributes": {"variant": config["default"], "scenes": len(data["durations"]), "captions": len(pages), "longest_caption": longest,
+    (workspace / "trace-events.json").write_text(json.dumps([{"name": "finishing", "attributes": {"variant": str(plan.get("variant") or config["default"]), "headlines_shortened": len(plan.get("scenes") or []), "scenes": len(data["durations"]), "captions": len(pages), "longest_caption": longest,
         "drawn": ",".join(f"{item['recipe']}/{item['object']}/{item['ending']['type']}" for item in drawn)}}]), encoding="utf-8")
     empty = blank_runs(output)
-    report = {**report, "variant": config["default"], "drawn": [item["recipe"] for item in drawn], "empty_frames": empty}
+    scenes = json_object(planned / "scene.json")["scenes"]
+    ids = [str(item.get("id")) for item in scenes]
+    limit = int((config.get("limits") or {}).get("headline_characters", 40))
+    long = [f"{item.get('id')}: the headline has {len(str(item.get('headline')))} characters, at most {limit}" for item in scenes if len(str(item.get("headline") or "")) > limit]
+    report = {**report, "variant": str(plan.get("variant") or config["default"]), "plan": plan, "not_applied": not_applied, "drawn": [item["recipe"] for item in drawn], "empty_frames": empty}
     (workspace / "finishing-report.json").write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
     def found(key: str) -> list[str]:
-        return [f"scene {scene['scene']}: {item}" for scene in report["scenes"] for item in scene[key]]
+        return [f"{ids[scene['scene'] - 1]}: {item}" for scene in report["scenes"] for item in scene[key]]
 
     def said(problems: list[str], good: str) -> tuple[bool, str]:
         return not problems, good if not problems else "; ".join(problems[:6])
 
     return {"outputs": {"captioned-video": "captioned-video.mp4", "finishing-report": "finishing-report.json"}, "verdicts": {
+        "plan-applied": verdict(*said(not_applied, "every choice of the plan was applied")),
+        "headlines-fit": verdict(*said(long, f"no headline over {limit} characters")),
         "nothing-overlaps": verdict(*said(found("overlaps") + report["errors"], "no text covers other text at the measured moments")),
         "inside-zones": verdict(*said(found("outside"), f"all text is inside the frame and above {report['content_bottom_px']} px")),
         "text-readable": verdict(*said(found("small_text"), f"no text under {report['minimum_text_px']} px")),
