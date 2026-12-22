@@ -73,6 +73,42 @@ class ZonesTests(unittest.TestCase):
         for scene in json.loads(done.stdout):
             self.assertLessEqual(scene["bottom"], layout["zones"]["content_bottom_px"] + 2, scene)
 
+    @unittest.skipUnless(BROWSER, "needs node, puppeteer and gsap of hyperframes")
+    def test_the_pieces_of_the_end_card_never_cover_each_other(self) -> None:
+        from atom_media import finishing
+        profile = json.loads(PROFILES[0].read_text(encoding="utf-8"))
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            timeline = root / "timeline"
+            timeline.mkdir()
+            (timeline / "source.md").write_text("# A title of an article that is long enough to take two lines of the card\n", encoding="utf-8")
+            (timeline / "scene.json").write_text(json.dumps({"canvas": {"width": 1080, "height": 1920}, "fps": 30, "target_duration_seconds": 30, "title": "t",
+                                                              "style_profile": {"layout": profile["layout"], "call_to_action": {"label": "Read the full newsletter", "detail": "Link in the first comment"}},
+                                                              "scenes": [{"id": "a", "layout": "closing-frame", "headline": "Read how a factory makes every answer of AI reliable", "duration_seconds": 30, "effects": []}]}), encoding="utf-8")
+            (timeline / "storyboard.json").write_text(json.dumps({"scenes": []}), encoding="utf-8")
+            (timeline / "asset-plan.json").write_text(json.dumps({"approved_assets": []}), encoding="utf-8")
+            with patch("atom_media.hyperframes.require_premium_quality"):
+                project, _data = finishing.build(timeline, [], root / "work", "signature", rules=profile["captions"], config=profile["layout"]["finishing"])
+            script = root / "measure.js"
+            script.write_text(END_CARD, encoding="utf-8")
+            done = subprocess.run(["node", str(script), str(HYPERFRAMES_DIR / "node_modules" / "puppeteer"), str(project / "index.html")], capture_output=True, text=True, timeout=120, check=True)
+        boxes = json.loads(done.stdout)
+        self.assertLessEqual(boxes["h2"][1], boxes["art"][0], boxes)
+        self.assertLessEqual(boxes["art"][1], boxes["post"][0], boxes)
+        self.assertLessEqual(boxes["post"][1], 1560, boxes)
+
+
+END_CARD = """
+const puppeteer=require(process.argv[2]);
+(async()=>{const browser=await puppeteer.launch({headless:true,args:['--allow-file-access-from-files']});
+const page=await browser.newPage();await page.setViewport({width:1080,height:1920});
+await page.goto('file://'+process.argv[3],{waitUntil:'networkidle0'});
+console.log(JSON.stringify(await page.evaluate(()=>{window.__timelines['atom-newsletter-video'].seek(29);
+const end=document.querySelector('.end'),base=end.offsetTop,out={};
+for(const [name,q] of [['h2','h2'],['art','.art'],['post','.post']]){const e=end.querySelector(q);out[name]=[base+e.offsetTop,base+e.offsetTop+e.offsetHeight];}
+return out;})));await browser.close();})();
+"""
+
 
 if __name__ == "__main__":
     unittest.main()

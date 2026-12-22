@@ -94,7 +94,12 @@ scenes.forEach((s,i)=>{
     <div class="comment"><div class="av">${ico('M4 20h16M6 20V9l5 3V9l5 3V5h2v15')}</div><div class="bubble"><p><b>${esc(T.author)}</b><small>${esc(T.badge)}</small></p><q>${esc(F.cta.label)}</q><div class="link">${ico('M10 14l4-4M9 7l2-2a4 4 0 0 1 6 6l-2 2M15 17l-2 2a4 4 0 0 1-6-6l2-2')}<span>${esc(T.open)}</span><i class="rip"></i></div></div></div></div>
    <div class="down">${ico('M6 5l6 6 6-6M6 13l6 6 6-6')}</div><div class="cursor"><svg viewBox="0 0 24 24"><path d="M5 3l14 9-6.2 1.2L16 20l-3.2 1.4-3-6.8L5 19z"/></svg></div>`
    :`<div class="cta solo"><b>${esc(F.cta.label)}</b><small>${esc(F.cta.detail)}</small></div>`}</div>`;
-  const q=x=>box.querySelector(x);
+  const q=x=>box.querySelector(x), end=q('.end');
+  // the pieces are stacked, so none covers another; a headline that takes three lines makes the picture of the card shorter, down to none
+  for(let h=280;h>=0&&end.offsetTop+end.offsetHeight+(comments?300:0)>1540;h-=20)end.style.setProperty('--thumb',h+'px');
+  // where the cursor goes is read from the layout, before anything moves
+  const centre=x=>{const r=q(x).getBoundingClientRect(), e=end.getBoundingClientRect();return {x:end.offsetLeft+r.left-e.left+r.width/2,y:end.offsetTop+r.top-e.top+r.height/2};};
+  const onComment=comments?centre('.cbtn'):null, onLink=comments?centre('.link'):null;
   [...box.querySelectorAll('.end h2 span')].forEach((w,k)=>tl.fromTo(w,blurIn,{...sharp,duration:.35},a+.2+k*.2));
   const key=a+.3+words.length*.2;
   tl.fromTo(q('.end h2 em'),{scale:1.5,opacity:0,filter:'blur(18px)'},{scale:1,opacity:1,filter:'blur(0px)',duration:.45,ease:'back.out(1.8)'},key);
@@ -108,10 +113,10 @@ scenes.forEach((s,i)=>{
   // the moves are spread over the seconds the scene has
   const k=Math.min(1,(d-.4)/7.6), at=x=>a+x*k;
   tl.fromTo(q('.post'),{y:160,opacity:0},{y:0,opacity:1,duration:.6,ease:'power4.out'},at(2.2));
-  tl.fromTo(cur,{x:900,y:1500,opacity:0},{x:545,y:1165,opacity:1,duration:.8*k,ease:'power3.inOut'},at(2.7));
+  tl.fromTo(cur,{x:900,y:1500,opacity:0},{x:onComment.x,y:onComment.y,opacity:1,duration:.8*k,ease:'power3.inOut'},at(2.7));
   press(q('.cbtn'),at(3.55)); tl.to(q('.cbtn'),{color:F.accent,duration:.15},at(3.6));
   tl.fromTo(q('.comment'),{height:0,opacity:0},{height:300,opacity:1,duration:.55,ease:'power3.out'},at(3.75));
-  tl.to(cur,{x:470,y:1440,duration:.8*k,ease:'power3.inOut'},at(4.6)); press(q('.link'),at(5.5));
+  tl.to(cur,{x:onLink.x,y:onLink.y,duration:.8*k,ease:'power3.inOut'},at(4.6)); press(q('.link'),at(5.5));
   tl.to(q('.link'),{backgroundColor:F.accent,color:'#10131e',duration:.2},at(5.55)); tl.to(cur,{x:900,y:1600,opacity:0,duration:.6},at(6.3));
   tl.fromTo(q('.down'),{opacity:0,y:-24},{opacity:1,y:0,duration:.4},at(6.6)); tl.to(q('.down'),{y:22,duration:.42,yoyo:true,repeat:3,ease:'sine.inOut'},at(6.9));
 });
