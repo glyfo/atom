@@ -43,6 +43,7 @@ def board(root: Path, everything: bool = False, bench_of: Callable[[Path, str], 
     A command names `root` unless it is `usual_root`, where the commands look by themselves."""
     rows: list[dict[str, object]] = []
     unreadable: list[dict[str, str]] = []
+    failed: list[dict[str, object]] = []
     for folder in sorted(root.iterdir()) if root.is_dir() else []:
         if not (folder / "production.json").is_file():
             continue
@@ -51,12 +52,17 @@ def board(root: Path, everything: bool = False, bench_of: Callable[[Path, str], 
         except Exception as error:  # noqa: BLE001 - one production that cannot be read does not hide the others
             unreadable.append({"production": folder.name, "why": f"{type(error).__name__}: {error}"[:200]})
             continue
-        finished = all(row["status"] in ("done", "not-run") for row in mine) or (any(row["status"] == "failed" for row in mine) and not any(row["status"] in ("waiting", "running") for row in mine))
-        if everything or not finished:
+        stopped = [row for row in mine if row["status"] == "failed"]
+        if stopped and not any(row["status"] in ("waiting", "running") for row in mine):
+            failed.append(stopped[0])  # said by itself: a production that failed is never left out
+        elif not all(row["status"] in ("done", "not-run") for row in mine):
+            rows += mine
+            continue
+        if everything:
             rows += mine
     waiting = [{**row, "command": f"atom factory decide {row['production']} --factory {row['factory']} --line {row['line']} --stage {row['stage']} --role editor"
                                   + ("" if root == usual_root else f" --productions-dir {root}")} for row in rows if row["status"] == "waiting"]
-    return {"rows": rows, "waiting": waiting, "unreadable": unreadable}
+    return {"rows": rows, "waiting": waiting, "failed": failed, "unreadable": unreadable}
 
 
 def as_text(found: dict[str, object]) -> str:
@@ -66,9 +72,11 @@ def as_text(found: dict[str, object]) -> str:
     lines = ["  ".join(name.upper().ljust(widths[name]) for name in heads)]
     lines += ["  ".join(str(row[name]).ljust(widths[name]) for name in heads) for row in rows]  # type: ignore[union-attr,index]
     if not rows:
-        lines = ["No production is unfinished."]
+        lines = ["No production is waiting or running."]
     if found["waiting"]:
         lines += ["", "Waiting for a person:"] + ["  " + str(row["command"]) for row in found["waiting"]]  # type: ignore[union-attr,index]
+    if found["failed"]:
+        lines += ["", f"Failed ({len(found['failed'])}):"] + [f"  {row['factory']}  {row['production']}  {row['line']}  {row['stage']}" for row in found["failed"]]  # type: ignore[union-attr,arg-type,index]
     if found["unreadable"]:
         lines += ["", f"{len(found['unreadable'])} production(s) could not be read (--json says why)."]  # type: ignore[arg-type]
     return "\n".join(lines)

@@ -100,7 +100,16 @@ scenes.forEach((s,i)=>{
   const big=q('.end h2 em');
   for(let px=128;px>=72&&big.offsetWidth>end.clientWidth;px-=4)big.style.fontSize=px+'px';
   // the pieces are stacked, so none covers another; a headline that takes three lines makes the picture of the card shorter, down to none
-  for(let h=280;h>=0&&end.offsetTop+end.offsetHeight+(comments?300:0)>1540;h-=20)end.style.setProperty('--thumb',h+'px');
+  // the limit is the one that is measured: above the captions when this scene has them, and what the comment takes when it opens is read, not guessed
+  const captioned=F.pages.some(p=>p.start<a+d&&p.end>a+.5), zone=parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--content-bottom'))||1320;
+  const limit=captioned?zone:1540, opened=()=>comments?q('.comment').scrollHeight:0, over=()=>end.offsetTop+end.offsetHeight+opened()>limit;
+  // first the headline gives a little room, then the picture of the card; a strip of picture says nothing, so under 120 px it goes away whole
+  const title=px=>{q('.end h2').style.fontSize=px+'px';big.style.fontSize=Math.min(parseFloat(getComputedStyle(big).fontSize),Math.round(px*1.39))+'px';};
+  for(let px=88;px>=76&&over();px-=4)title(px);
+  for(let h=260;h>=120&&over();h-=20)end.style.setProperty('--thumb',h+'px');
+  if(over()&&q('.thumb'))q('.thumb').style.display='none';
+  for(let top=230;top>130&&over();top-=10)end.style.top=top+'px';
+  for(let px=72;px>60&&over();px-=4)title(px);
   // where the cursor goes is read from the layout, before anything moves
   const centre=x=>{const r=q(x).getBoundingClientRect(), e=end.getBoundingClientRect();return {x:end.offsetLeft+r.left-e.left+r.width/2,y:end.offsetTop+r.top-e.top+r.height/2};};
   const onComment=comments?centre('.cbtn'):null, onLink=comments?centre('.link'):null;
@@ -109,7 +118,7 @@ scenes.forEach((s,i)=>{
   tl.fromTo(q('.end h2 em'),{scale:1.15,opacity:0,filter:'blur(18px)'},{scale:1,opacity:1,filter:'blur(0px)',duration:.45,ease:'back.out(1.8)'},key);
   tl.fromTo(q('.end h2 u'),{scaleX:0},{scaleX:1,duration:.5,ease:'power3.inOut'},key+.3);
   tl.fromTo(q('.art'),{y:120,opacity:0,rotationX:35,transformPerspective:1200},{y:0,opacity:1,rotationX:0,duration:.8,ease:'power4.out'},a+.35);
-  if(q('.shine')){tl.fromTo(q('.thumb img'),{scale:1.35},{scale:1.05,duration:d-.35,ease:'none'},a+.35);tl.fromTo(q('.shine'),{xPercent:-200},{xPercent:420,duration:1.1,ease:'power1.inOut'},a+2.1);}
+  if(q('.shine')&&q('.thumb').style.display!=='none'){tl.fromTo(q('.thumb img'),{scale:1.35},{scale:1.05,duration:d-.35,ease:'none'},a+.35);tl.fromTo(q('.shine'),{xPercent:-200},{xPercent:420,duration:1.1,ease:'power1.inOut'},a+2.1);}
   const o={p:0};tl.fromTo(o,{p:0},{p:360,duration:.9,ease:'power2.inOut',onUpdate:()=>q('.ring').style.setProperty('--p',o.p+'deg')},a+Math.min(5.8,d-1.5));
   if(!comments){tl.fromTo(q('.cta'),{y:50,autoAlpha:0},{y:0,autoAlpha:1,duration:.55,ease:'back.out(1.8)'},a+2.3);tl.to(q('.cta'),{scale:1.05,duration:.55,yoyo:true,repeat:5,ease:'sine.inOut'},a+3.2);return;}
   const cur=q('.cursor'); if(!V.cursor)cur.style.display='none';

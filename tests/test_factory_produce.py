@@ -285,6 +285,13 @@ class ProduceTests(unittest.TestCase):
         self.assertIn(f"--factory {first['factory']} --line {first['line']} --stage track.review", first["command"])
         self.assertEqual([], found["unreadable"])
 
+    def test_a_failed_production_is_said_and_not_left_out_of_the_board(self) -> None:
+        self.start()
+        self.bench.decide(False, "editor", "no")
+        found = board(self.root / "productions", bench_of=lambda root, name: Workbench(root, name, executors))
+        self.assertEqual([("p1", "track.review")], [(row["production"], row["stage"]) for row in found["failed"]])
+        self.assertEqual([], found["rows"])
+
     def test_a_command_that_names_another_factory_or_line_does_nothing(self) -> None:
         self.start()
         with self.assertRaises(ProduceError):
