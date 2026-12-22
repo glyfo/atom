@@ -115,6 +115,8 @@ scenes.forEach((s,i)=>{
   if(over()&&q('.thumb'))q('.thumb').style.display='none';
   for(let top=230;top>130&&over();top-=10)end.style.top=top+'px';
   for(let px=72;px>60&&over();px-=4)title(px);
+  // a look has no comment to open under its card, so the card sits in the middle of the room it has
+  if(V.look){const room=limit-(end.offsetTop+end.offsetHeight);if(room>0)end.style.top=(end.offsetTop+Math.round(room/2))+'px';}
   // where the cursor goes is read from the layout, before anything moves
   const centre=x=>{const r=q(x).getBoundingClientRect(), e=end.getBoundingClientRect();return {x:end.offsetLeft+r.left-e.left+r.width/2,y:end.offsetTop+r.top-e.top+r.height/2};};
   const onComment=comments?centre('.cbtn'):null, onLink=comments?centre('.link'):null;

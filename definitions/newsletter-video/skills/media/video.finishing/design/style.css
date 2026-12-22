@@ -137,3 +137,15 @@
 .look-editorial .fig .big b{font-size:340px!important}.look-editorial .fig .label{font-size:62px}
 .look-editorial .flow h2{font-size:92px}.look-editorial .flow .card b{font-size:62px}
 .look-gallery .flow .card b{font-size:56px}
+
+/* a step of the process wraps when its words do not fit on one line */
+.look .flow .card b{white-space:normal!important;line-height:1.1;overflow-wrap:anywhere}
+.look-swiss .flow .card b{font-size:46px}
+/* swiss: the picture ends above the headline; the cells of the figure stay apart */
+.look-swiss .split-editorial .image-layer{height:860px!important}
+.look-swiss .fig .grid{gap:10px}.look-swiss .fig .grid i{height:30px!important;transform:none!important}
+
+/* a framed picture keeps its frame: what moves is the photograph inside it */
+.look-swiss .split-editorial .image-layer,.look-gallery .split-editorial .image-layer{transform:none!important;scale:none!important;translate:none!important;overflow:hidden!important}
+.look-swiss .split-editorial .image-layer{height:800px!important}
+.look-gallery .split-editorial .image-layer{height:840px!important}
