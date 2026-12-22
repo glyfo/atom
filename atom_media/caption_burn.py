@@ -17,7 +17,7 @@ import shutil
 import subprocess
 import tempfile
 from pathlib import Path
-from typing import Any, Sequence
+from typing import Any, Mapping, Sequence
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
@@ -30,6 +30,7 @@ MAX_TEXT_WIDTH = WIDTH - 2 * SIDE_MARGIN
 LOWER_BOTTOM = HEIGHT - PLATFORM_BOTTOM - 20  # 1560
 UPPER_BOTTOM = LOWER_BOTTOM - 200  # 1360
 SIZES = (64, 60, 58)
+_DEFAULT_BOTTOM, _DEFAULT_SIZES = LOWER_BOTTOM, SIZES
 LINE_HEIGHT = 1.2
 STROKE = 6
 MAX_LINES = 2
@@ -74,6 +75,19 @@ def wrap(words: Sequence[str], font: ImageFont.FreeTypeFont, max_width: float = 
         else:
             lines.append([index])
     return lines
+
+
+def use_band(band: Mapping[str, Any] | None) -> None:
+    """Where the captions go, from the composition profile (`captions.band`): the bottom edge of their text and the sizes to try, the largest first. Without it, the defaults."""
+    band = band or {}
+    global LOWER_BOTTOM, SIZES
+    LOWER_BOTTOM = min(HEIGHT - PLATFORM_BOTTOM, max(1200, int(band.get("bottom_px", _DEFAULT_BOTTOM))))
+    SIZES = tuple(int(size) for size in band.get("sizes_px") or _DEFAULT_SIZES)
+
+
+def top_of_band() -> int:
+    """The highest pixel that a caption of the largest size can reach: what the layouts keep free."""
+    return LOWER_BOTTOM - int(SIZES[0] * LINE_HEIGHT) * MAX_LINES - 2 * STROKE
 
 
 def _fit(words: Sequence[str]) -> tuple[int, list[list[int]]] | None:

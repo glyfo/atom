@@ -1,0 +1,122 @@
+"""Finish a video in its composition: the captions, the motion, the graphics and the end card are drawn with the scenes by HyperFrames, in one render.
+
+The captions were burned on top of a finished video, so no layout knew where they were. Here the same timed words go into the composition. The voice, the music and the
+pictures are those of the video that was approved: only the picture is drawn again. What a video looks like comes from `layout.finishing` of the composition profile,
+which may hold more than one variant; this module has no text and no colour of its own."""
+from __future__ import annotations
+
+import json
+import re
+import shutil
+import subprocess
+from pathlib import Path
+from typing import Any, Mapping, Sequence
+
+from atom_media import caption_burn
+from atom_media.errors import MediaError
+from atom_media.hyperframes import build_hyperframes_project, hyperframes_executable
+
+ASSETS = Path(__file__).resolve().parent / "finish"
+RENDER_TIMEOUT_SECONDS = 1200
+
+
+class FinishingError(MediaError):
+    pass
+
+
+def settings(layout: Mapping[str, Any] | None) -> dict[str, Any] | None:
+    """The finishing of a composition profile (`layout.finishing`), or None when the profile has none."""
+    found = (layout or {}).get("finishing")
+    return dict(found) if isinstance(found, Mapping) and found.get("variants") else None
+
+
+def _title(bundle: Path, fallback: str) -> str:
+    source = bundle / "source.md"
+    found = re.search(r"^#\s+(.+)$", source.read_text(encoding="utf-8"), re.M) if source.is_file() else None
+    return found.group(1).strip() if found else fallback
+
+
+def caption_pages(words: Sequence[dict[str, Any]], scenes: Sequence[dict[str, Any]], rules: Mapping[str, Any], characters: int) -> list[dict[str, Any]]:
+    """Short pages that are read at a glance, without what a headline says word for word. A page ends with its sentence, at a pause, or before it grows past `characters`,
+    and never on a word that the profile says a page does not end with."""
+    spoken = caption_burn.without_headlines(words, caption_burn.headline_runs(scenes))
+    open_ended = {str(item).lower() for item in rules.get("never_end_a_page_with") or []}
+    pages: list[list[dict[str, Any]]] = []
+    page: list[dict[str, Any]] = []
+    for index, word in enumerate(spoken):
+        page.append(word)
+        following = spoken[index + 1] if index + 1 < len(spoken) else None
+        text = str(word["word"])
+        length = len(" ".join(str(item["word"]) for item in page))
+        ends = following is None or text.rstrip().endswith((".", "?", "!", ":")) or float(following["start"]) - float(word["end"]) > 0.5
+        full = following is not None and (length + 1 + len(str(following["word"])) > characters or (text.rstrip().endswith((",", ";")) and length > characters // 2))
+        if ends or (full and text.strip(",;").lower() not in open_ended):
+            pages.append(page)
+            page = []
+    made = []
+    for index, items in enumerate(pages):
+        end = float(items[-1]["end"]) + 0.4
+        if index + 1 < len(pages):
+            following_start = float(pages[index + 1][0]["start"])
+            end = following_start - 0.02 if following_start - float(items[-1]["end"]) < 0.45 else min(end, following_start - 0.02)
+        made.append({"words": items, "start": float(items[0]["start"]), "end": end})
+    return made
+
+
+def build(timeline: Path, words: Sequence[dict[str, Any]], workspace: Path, variant: str, rules: Mapping[str, Any] | None = None, config: Mapping[str, Any] | None = None) -> tuple[Path, dict[str, Any]]:
+    """The composition of the approved timeline with its finishing layer, in a copy under `workspace`: (project directory, what went into it)."""
+    source = timeline if (timeline / "scene.json").is_file() else timeline / "project"
+    bundle = workspace / f"finish-{variant}"
+    shutil.rmtree(bundle, ignore_errors=True)
+    shutil.copytree(source, bundle, ignore=shutil.ignore_patterns("hyperframes-project"), copy_function=shutil.copyfile)
+    scene = json.loads((bundle / "scene.json").read_text(encoding="utf-8"))
+    style = scene.get("style_profile") or {}
+    config = dict(config) if config else settings(style.get("layout"))
+    if not config or variant not in config["variants"]:
+        raise FinishingError(f"The composition profile has no finishing variant '{variant}'")
+    if rules is None:
+        resolved = json.loads((bundle / "resolved-media-profile.json").read_text(encoding="utf-8")) if (bundle / "resolved-media-profile.json").is_file() else {}
+        rules = (resolved.get("composition_rules") or {}).get("captions") or {}
+    project = build_hyperframes_project(bundle)
+    caption_burn.use_band(rules.get("band") if isinstance(rules.get("band"), Mapping) else None)
+    pages = caption_pages(words, scene["scenes"], rules, int(config.get("caption_characters", 28)))
+    theme = scene.get("theme") or {}
+    data = {
+        "durations": [float(item["duration_seconds"]) for item in scene["scenes"]], "words": list(words), "pages": pages,
+        "metrics": [item.get("metric") if isinstance(item.get("metric"), dict) else None for item in scene["scenes"]],
+        "variant": config["variants"][variant], "texts": config["texts"], "title": _title(bundle, str(scene.get("title") or "")),
+        "cta": {"label": "", "detail": "", **(style.get("call_to_action") or {})}, "accent": str(theme.get("accent") or "#ff7757"),
+    }
+    css = (ASSETS / "style.css").read_text(encoding="utf-8") + f":root{{--cap-top:{caption_burn.top_of_band() + 6}px}}"
+    shutil.copyfile(ASSETS / "layer.js", project / "atom-finish.js")
+    page = (project / "index.html").read_text(encoding="utf-8")
+    encoded = json.dumps(data, ensure_ascii=False).replace("<", "\\u003c")
+    page = page.replace("</style>", css + "</style>", 1).replace("</body>", f'<script>window.__finish={encoded}</script><script src="atom-finish.js"></script></body>')
+    (project / "index.html").write_text(page, encoding="utf-8")
+    return project, data
+
+
+def render(project: Path, audio_from: Path, output: Path) -> None:
+    """Draw the composition and put under it the untouched audio of the approved video."""
+    executable = hyperframes_executable()
+    if not executable:
+        raise FinishingError("The pinned HyperFrames CLI is required to finish a video")
+    silent = output.with_name(output.stem + "-silent.mp4")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    for command in ([executable, "render", str(project), "-o", str(silent)],
+                    ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", str(silent), "-i", str(audio_from), "-map", "0:v", "-map", "1:a", "-c", "copy", "-movflags", "+faststart", str(output)]):
+        done = subprocess.run(command, capture_output=True, text=True, check=False, timeout=RENDER_TIMEOUT_SECONDS)
+        if done.returncode != 0:
+            raise FinishingError(f"{Path(command[0]).name} failed: {(done.stderr or done.stdout).strip()[-1500:]}")
+    silent.unlink(missing_ok=True)
+
+
+def captions_seen(video: Path, pages: Sequence[dict[str, Any]], sample: int = 8) -> tuple[int, int]:
+    """(pages looked at, pages whose band shows bright lettering) in the finished video."""
+    chosen = [pages[round(index * (len(pages) - 1) / max(1, min(sample, len(pages)) - 1))] for index in range(min(sample, len(pages)))]
+    seen = 0
+    for page in chosen:
+        frame = caption_burn._frame_gray(video, (page["start"] + page["end"]) / 2)
+        band = frame[270 * (caption_burn.top_of_band() // 4):270 * (caption_burn.LOWER_BOTTOM // 4)]
+        seen += bool(band) and sum(value > 225 for value in band) / len(band) > 0.004
+    return len(chosen), seen

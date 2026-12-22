@@ -191,6 +191,11 @@ def main(argv: Optional[list[str]] = None) -> int:
     evidence.add_argument("production_id")
     evidence.add_argument("--run")
     evidence.add_argument("--artifact")
+    variants = factory_sub.add_parser("variants", help="Draw a finished production again in the other looks of its composition profile: same voice, music and pictures, no model called")
+    variants.add_argument("production_id")
+    variants.add_argument("--variant", action="append", default=[], help="A variant of layout.finishing; by default all of them")
+    variants.add_argument("--profile", type=Path, help="A composition profile to take the finishing from, instead of the one the production used")
+    variants.add_argument("--productions-dir", type=Path)
     revise = factory_sub.add_parser("revise", help="Make again the Line that a person rejected, as a new Run, and continue the production")
     revise.add_argument("production_id")
     revise.add_argument("--line", help="The Line to make again, when more than one failed")
@@ -520,6 +525,12 @@ def main(argv: Optional[list[str]] = None) -> int:
                 except production_rating.RatingError as error:
                     raise AtomClientError(str(error)) from error
                 output = {"rated": args.production_id, "file": str(saved), "ratings": production_rating.ratings(folder)}
+            elif args.factory_command == "variants":
+                from atom_media import variants as production_variants
+                try:
+                    output = production_variants.make((args.productions_dir or factory_runs_root() / "productions") / args.production_id, args.variant, args.profile)
+                except (production_variants.MediaError, OSError, ValueError) as error:
+                    raise AtomClientError(str(error)) from error
             elif args.factory_command in ("produce", "decide", "revise", "progress", "cost", "evidence"):
                 from factory_adapters.produce import ProduceError, Workbench, parse_pairs
                 try:

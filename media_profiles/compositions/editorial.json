@@ -1,6 +1,6 @@
 {
   "id": "editorial",
-  "version": "1.5.0",
+  "version": "1.7.0",
   "description": "A director-led editorial system with source-backed story beats, consistent typography, image-led bookends, and a clear conclusion.",
   "pattern": "hook-story-cta",
   "effects_recipe": "premium-v2",
@@ -229,6 +229,7 @@
     "wipe_seconds": 0.42
   },
   "captions": {
+    "band": {"bottom_px": 1560, "sizes_px": [64, 60, 58]},
     "never_end_a_page_with": [
       "the",
       "a",
@@ -267,12 +268,23 @@
     "minimum_words_in_a_page": 3
   },
   "layout": {
+    "finishing": {
+      "default": "signature",
+      "caption_characters": 28,
+      "variants": {
+        "signature": {"transition": "wipe", "figure": "grid", "end": "comments", "grain": true},
+        "momentum": {"transition": "push", "figure": "ring", "end": "comments", "grain": true},
+        "minimal": {"transition": "blur", "figure": "grid", "end": "card", "grain": false}
+      },
+      "texts": {"of_every": "{n} of every 100", "stage": "STAGE", "article": "FULL NEWSLETTER", "like": "Like", "comment": "Comment", "repost": "Repost", "author": "Author", "badge": "1st comment", "open": "Open the article"}
+    },
+    "zones": {"content_bottom_px": 1320, "minimum_fit_scale": 0.7},
     "metric": {
       "figure_px": 340,
       "label_px": 64,
-      "min_height_px": 900,
-      "padding_px": 96,
-      "show_source_quote": true,
+      "min_height_px": 700,
+      "padding_px": 72,
+      "show_source_quote": false,
       "source_quote_px": 46,
       "source_quote_fade_percent": 18
     },

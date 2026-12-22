@@ -264,7 +264,7 @@ class DoctorTests(unittest.TestCase):
     def test_only_the_newsletter_set_chooses_its_models_and_the_others_keep_the_default(self) -> None:
         for name, root in DEFINITION_SETS.items():
             config = routing.resolve(None, root, {})
-            expected = {"source.extract": "claude-haiku-5-5", "treatment.design": "claude-sonnet-5-6"} if name == "newsletter-video" else {}
+            expected = {"source.extract": "claude-haiku-5-5", "treatment.design": "claude-opus-5-6"} if name == "newsletter-video" else {}
             self.assertEqual(expected, {stage: route.model for stage, route in config.stages.items()}, name)
 
 

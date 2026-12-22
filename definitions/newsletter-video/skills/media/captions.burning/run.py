@@ -7,7 +7,7 @@ import subprocess
 from pathlib import Path
 from typing import Mapping
 
-from atom_media import caption_burn
+from atom_media import caption_burn, finishing
 from atom_media.captions import align, heard_words
 from atom_media.errors import MediaError
 from atom_media.speech import narration_text, transcribe
@@ -55,9 +55,42 @@ def handle(request: Mapping[str, object], workspace: Path) -> dict[str, object]:
         spans, runs = caption_burn.headline_spans(scenes), caption_burn.headline_runs(scenes)
     except (MediaError, AtomSkillError, OSError, KeyError):
         spans = []
+    finished = _finished(request, video, words, workspace)
+    if finished is not None:
+        return finished
     if runs:
         words = caption_burn.without_headlines(words, runs)  # type: ignore[arg-type]
     return burn_words(video, words, workspace, _accent(request), spans, _caption_rules(request))
+
+
+def _finished(request: Mapping[str, object], video: Path, words: list[dict[str, object]], workspace: Path) -> dict[str, object] | None:
+    """When the composition profile says how a video is finished, the captions are drawn inside the composition and not burned on top of it. None when it does not."""
+    try:
+        folder = input_path(request, "approved-timeline")
+        source = folder if (folder / "scene.json").is_file() else folder / "project"
+        config = finishing.settings((json_object(source / "scene.json").get("style_profile") or {}).get("layout"))
+    except (MediaError, AtomSkillError, OSError, KeyError):
+        return None
+    if config is None:
+        return None
+    output = workspace / "captioned-video.mp4"
+    try:
+        project, data = finishing.build(source, words, workspace, str(config["default"]), _caption_rules(request) or None)
+        finishing.render(project, video, output)
+    except MediaError as error:
+        raise AtomSkillError(str(error)) from error
+    pages = data["pages"]
+    looked, seen = finishing.captions_seen(output, pages)
+    before, after = caption_burn.duration_of(video), caption_burn.duration_of(output)
+    size = [(caption_burn.probe_stream(item, "v").get("width"), caption_burn.probe_stream(item, "v").get("height")) for item in (video, output)]
+    same_audio = caption_burn.audio_digest(video) == caption_burn.audio_digest(output)
+    longest = max((len(" ".join(str(word["word"]) for word in page["words"])) for page in pages), default=0)
+    (workspace / "captions-burned.json").write_text(json.dumps({"variant": config["default"], "pages": pages}), encoding="utf-8")
+    return {"outputs": {"captioned-video": "captioned-video.mp4"}, "verdicts": {
+        "captions-visible": verdict(looked > 0 and seen == looked, f"lettering in the caption band in {seen} of {looked} sampled captions; {len(pages)} captions drawn in the composition"),
+        "captions-inside-frame": verdict(0 < longest <= int(config.get("caption_characters", 28)) + 16, f"captions are laid out in the band of the profile, above the bottom {caption_burn.PLATFORM_BOTTOM} px; the longest has {longest} characters"),
+        "video-unchanged": verdict(abs(before - after) <= 0.1 and same_audio and size[0] == size[1], f"duration {before:.2f} s to {after:.2f} s, audio {'copied untouched' if same_audio else 'CHANGED'}, size {size[1]}"),
+    }}
 
 
 def _caption_rules(request: Mapping[str, object]) -> dict[str, object]:
@@ -71,6 +104,7 @@ def _caption_rules(request: Mapping[str, object]) -> dict[str, object]:
 
 def burn_words(video: Path, words: list[dict[str, object]], workspace: Path, accent: str, spans: list | None = None, rules: dict[str, object] | None = None) -> dict[str, object]:
     rules = rules or {}
+    caption_burn.use_band(rules.get("band") if isinstance(rules.get("band"), dict) else None)
     pages = caption_burn.paginate(words, [str(item) for item in rules.get("never_end_a_page_with") or []], int(rules.get("minimum_words_in_a_page") or 1))
     if spans:
         pages = caption_burn.without_repeats(pages, spans)

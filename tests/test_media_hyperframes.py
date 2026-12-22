@@ -156,7 +156,7 @@ class HyperFramesProjectTest(unittest.TestCase):
         self.assertIn('<h1 class="headline is-repeat">', document)
         self.assertNotIn("(about)", document)
         self.assertIn("of pull requests come from agents", document)
-        self.assertIn(".split-editorial .image-layer{bottom:auto;height:1076px", document)  # the photograph keeps the upper 56% of the frame
+        self.assertIn(".split-editorial .image-layer{bottom:auto;height:calc(var(--content-bottom) - 300px)", document)  # the photograph keeps the upper 56% of the frame
         roles = json.loads((Path(__file__).resolve().parents[1] / "media_profiles/compositions/editorial.json").read_text())["editorial_system"]["typography"]["roles"]
         self.assertGreaterEqual(roles["headline"]["min_size"], 84)
         self.assertGreater(roles["closing_action"]["min_size"], roles["headline"]["max_size"])  # bookend headlines are larger than the content ones
