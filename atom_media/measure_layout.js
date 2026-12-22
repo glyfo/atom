@@ -27,7 +27,8 @@ const puppeteer = require(process.argv[2]);
         const w = Math.min(a.r.right, b.r.right) - Math.max(a.r.left, b.r.left), h = Math.min(a.r.bottom, b.r.bottom) - Math.max(a.r.top, b.r.top);
         if (w > 6 && h > 10) overlaps.push(`"${a.text}" covers "${b.text}"`);
       }
-      return {overlaps,
+      const wrapped = [...document.querySelectorAll('.cap')].filter(e => opacity(e) > 0.35 && e.offsetHeight > parseFloat(getComputedStyle(e).fontSize) * 1.9).map(e => e.textContent.trim().slice(0, 40));
+      return {overlaps, wrapped,
         outside: texts.filter(t => t.r.left < 0 || t.r.right > 1081 || (!t.caption && t.r.bottom > bottom + 6)).map(t => `"${t.text}" reaches ${Math.round(t.r.bottom)} px`),
         texts: texts.map(t => ({text: t.text, size: Math.round(t.size)}))};
     }, moment.time, moment.scene, moment.bottom || ask.content_bottom);

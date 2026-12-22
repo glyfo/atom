@@ -72,7 +72,7 @@ def handle(request: Mapping[str, object], workspace: Path) -> dict[str, object]:
     (workspace / "finishing-report.json").write_text(json.dumps({"scenes": [], "variant": "burned-captions", "empty_frames": empty}) + "\n", encoding="utf-8")
     burned["outputs"]["finishing-report"] = "finishing-report.json"  # type: ignore[index]
     not_measured = "the profile has no finishing: captions are burned and the layout is not measured"
-    burned["verdicts"].update({name: verdict(True, not_measured) for name in ("plan-applied", "headlines-fit", "nothing-overlaps", "inside-zones", "text-readable")})  # type: ignore[union-attr]
+    burned["verdicts"].update({name: verdict(True, not_measured) for name in ("plan-applied", "headlines-fit", "nothing-overlaps", "inside-zones", "text-readable", "captions-one-line")})  # type: ignore[union-attr]
     burned["verdicts"]["no-empty-frames"] = verdict(not empty, "no frame of the video is empty" if not empty else "the video has empty frames")  # type: ignore[index]
     return burned
 
@@ -168,6 +168,7 @@ def _finished(request: Mapping[str, object], video: Path, words: list[dict[str, 
         "headlines-fit": verdict(*said(long, f"no headline over {limit} characters")),
         "nothing-overlaps": verdict(*said(found("overlaps") + report["errors"], "no text covers other text at the measured moments")),
         "inside-zones": verdict(*said(found("outside"), f"all text is inside the frame and above {report['content_bottom_px']} px")),
+        "captions-one-line": verdict(*said(found("wrapped_captions"), "every caption is one line")),
         "text-readable": verdict(*said(found("small_text"), f"no text under {report['minimum_text_px']} px")),
         "no-empty-frames": verdict(not empty, "no frame of the video is empty" if not empty else "empty frames at " + ", ".join(f"{item['start']:.2f} s" for item in empty[:6])),
         "captions-visible": verdict(looked > 0 and seen == looked, f"lettering in the caption band in {seen} of {looked} sampled captions; {len(pages)} captions drawn in the composition"),

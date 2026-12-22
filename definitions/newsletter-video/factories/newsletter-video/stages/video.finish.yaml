@@ -1,5 +1,5 @@
 id: video.finish
-version: 2.0.0
+version: 2.1.0
 name: Finish video
 objective: Compose the finished video with its captions, graphics and end card, and measure it before anybody sees it.
 
@@ -27,6 +27,7 @@ acceptance:
   nothing-overlaps: No text covers other text.
   inside-zones: Every text is inside the frame and above the band of the captions.
   text-readable: No text is smaller than the limit of the profile.
+  captions-one-line: Every caption is read in one line.
   no-empty-frames: No frame of the video is empty.
   captions-visible: The captions change the picture where they are shown.
   captions-inside-frame: Every caption is inside the frame and above the area of the platform interface.

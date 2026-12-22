@@ -106,7 +106,8 @@ scenes.forEach((s,i)=>{
   if(q('.shine')){tl.fromTo(q('.thumb img'),{scale:1.35},{scale:1.05,duration:d-.35,ease:'none'},a+.35);tl.fromTo(q('.shine'),{xPercent:-200},{xPercent:420,duration:1.1,ease:'power1.inOut'},a+2.1);}
   const o={p:0};tl.fromTo(o,{p:0},{p:360,duration:.9,ease:'power2.inOut',onUpdate:()=>q('.ring').style.setProperty('--p',o.p+'deg')},a+Math.min(5.8,d-1.5));
   if(!comments){tl.fromTo(q('.cta'),{y:50,autoAlpha:0},{y:0,autoAlpha:1,duration:.55,ease:'back.out(1.8)'},a+2.3);tl.to(q('.cta'),{scale:1.05,duration:.55,yoyo:true,repeat:5,ease:'sine.inOut'},a+3.2);return;}
-  const cur=q('.cursor'), press=(target,when)=>{tl.to(cur,{scale:.8,duration:.09,yoyo:true,repeat:1},when);tl.to(target,{scale:.95,duration:.09,yoyo:true,repeat:1},when);
+  const cur=q('.cursor'); if(!V.cursor)cur.style.display='none';
+  const press=(target,when)=>{tl.to(cur,{scale:.8,duration:.09,yoyo:true,repeat:1},when);tl.to(target,{scale:.95,duration:.09,yoyo:true,repeat:1},when);
     tl.fromTo(target.querySelector('.rip'),{scale:0,opacity:.7},{scale:3.4,opacity:0,duration:.6,ease:'power2.out'},when);};
   // the moves are spread over the seconds the scene has
   const k=Math.min(1,(d-.4)/7.6), at=x=>a+x*k;
@@ -121,6 +122,7 @@ scenes.forEach((s,i)=>{
 
 // captions: the word being said sits on the accent
 F.pages.forEach(p=>{const box=el('div','cap',p.words.map(w=>`<span>${esc(w.word)}</span>`).join(' ')), to=Math.min(total,p.end);
+  for(let size=58;size>44&&box.offsetHeight>size*1.9;size-=2)box.style.fontSize=(size-2)+'px';
   tl.set(box,{visibility:'visible'},p.start);tl.fromTo(box,{scale:.94,y:14},{scale:1,y:0,duration:.18,ease:'power2.out'},p.start);tl.set(box,{visibility:'hidden'},to);
   [...box.children].forEach((x,k)=>{tl.set(x,{backgroundColor:F.accent,color:'#10131e'},p.words[k].start);tl.set(x,{backgroundColor:'rgba(0,0,0,0)',color:'#fff'},k+1<p.words.length?p.words[k+1].start:to);});});
 

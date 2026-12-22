@@ -147,6 +147,12 @@ def measure(project: Path, data: Mapping[str, Any], content_bottom: int, minimum
         bottom = content_bottom if captioned else caption_burn.LOWER_BOTTOM
         times += [{"scene": scene, "bottom": bottom, "time": round(start + seconds * 0.6, 3)}, {"scene": scene, "bottom": bottom, "time": round(start + max(0.0, seconds - 0.4), 3)}]
         start += seconds
+    for page in data.get("pages", []):
+        middle, start = (page["start"] + page["end"]) / 2, 0.0
+        for scene, seconds in enumerate(data["durations"]):
+            if start <= middle < start + seconds:
+                times.append({"scene": scene, "bottom": content_bottom, "time": round(middle, 3)})
+            start += seconds
     done = subprocess.run(["node", str(MEASURE_SCRIPT), str(HYPERFRAMES_DIR / "node_modules" / "puppeteer"), str(project / "index.html"), json.dumps({"times": times, "content_bottom": content_bottom})],
                           capture_output=True, text=True, check=False, timeout=600)
     if done.returncode != 0:
@@ -157,7 +163,7 @@ def measure(project: Path, data: Mapping[str, Any], content_bottom: int, minimum
         moments = [item for item in seen["moments"] if item["scene"] == scene]
         small = sorted({f'"{text["text"]}" at {text["size"]} px' for item in moments for text in item["texts"] if text["size"] < minimum_text})
         scenes.append({"scene": scene + 1, "overlaps": sorted({found for item in moments for found in item["overlaps"]}), "outside": sorted({found for item in moments for found in item["outside"]}),
-                       "small_text": small, "smallest_text_px": min((text["size"] for item in moments for text in item["texts"]), default=None)})
+                       "small_text": small, "wrapped_captions": sorted({f'"{found}" takes two lines' for item in moments for found in item["wrapped"]}), "smallest_text_px": min((text["size"] for item in moments for text in item["texts"]), default=None)})
     return {"scenes": scenes, "errors": seen["errors"], "minimum_text_px": minimum_text, "content_bottom_px": content_bottom}
 
 
