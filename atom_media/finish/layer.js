@@ -27,7 +27,7 @@ scenes.forEach((s,i)=>{
   if(img){const dir=i%2?1:-1;tl.fromTo(img,{scale:i===0?1.28:1.06,xPercent:-2.2*dir,yPercent:1},{scale:i===0?1.06:1.2,xPercent:2.2*dir,yPercent:-1,duration:d,ease:i===0?'power2.out':'sine.inOut',overwrite:'auto'},a);
     const sweep=el('div','sweep','',s.querySelector('.image-layer'));tl.fromTo(sweep,{xPercent:-160},{xPercent:260,duration:1.5,ease:'power1.inOut'},a+.3);}
   if(i&&V.transition==='wipe'){const band=el('div','wipe','<i></i><i></i>');tl.set(band.children,{visibility:'visible'},a-.25);
-    tl.fromTo(band.children,{xPercent:-130,skewX:-14},{xPercent:130,skewX:-14,duration:.46,ease:'power3.inOut',stagger:.05,immediateRender:false},a-.25);tl.set(band.children,{visibility:'hidden'},a+.32);}
+    tl.fromTo(band.children,{xPercent:-160,skewX:-14},{xPercent:340,skewX:-14,duration:.46,ease:'power3.inOut',stagger:.05,immediateRender:false},a-.25);tl.set(band.children,{visibility:'hidden'},a+.32);}
   else if(i&&V.transition==='push')tl.fromTo(s,{xPercent:100},{xPercent:0,duration:.45,ease:'power4.inOut',immediateRender:false},a-.02);
   else if(i)tl.fromTo(s,{scale:1.06,filter:'blur(8px)'},{scale:1,filter:'blur(0px)',duration:.35,ease:'power3.out',immediateRender:false},a);
 });

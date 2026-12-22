@@ -51,7 +51,7 @@
 .hero-image .content{transform:none!important;opacity:1!important;visibility:visible!important}
 .meter{height:14px;border-radius:99px;background:rgba(255,255,255,.12);overflow:hidden}.meter i{display:block;height:100%;background:var(--accent)}
 .sweep{position:absolute;top:-10%;bottom:-10%;width:45%;background:linear-gradient(100deg,transparent,rgba(255,236,200,.16),transparent);mix-blend-mode:screen}
-.wipe{position:absolute;inset:0;z-index:55;pointer-events:none}.wipe i{position:absolute;top:0;bottom:0;left:-10%;width:120%;visibility:hidden;background:var(--accent)}.wipe i+i{background:#10131e}
+.wipe{position:absolute;inset:0;z-index:55;pointer-events:none}.wipe i{position:absolute;top:0;bottom:0;left:-10%;width:38%;visibility:hidden;background:var(--accent)}.wipe i+i{background:#10131e}
 .cap{position:absolute;left:70px;right:70px;top:var(--cap-top);z-index:60;visibility:hidden;display:flex;flex-wrap:wrap;justify-content:center;gap:6px 4px;font:800 58px/1.2 var(--font-display);letter-spacing:-.02em;text-align:center;color:#fff}
 .cap span{padding:2px 12px;border-radius:14px;text-shadow:0 3px 14px rgba(0,0,0,.75)}
 .cap span[style*="var(--accent)"]{text-shadow:none}
