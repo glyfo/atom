@@ -74,7 +74,7 @@ function draw(){const time=tl.time();if(time<start-.5||time>start+D+.5)return;co
   const az=-.28+p*.42, el=.72, dir=new THREE.Vector3(Math.sin(az)*Math.cos(el),Math.sin(el),Math.cos(az)*Math.cos(el));
   let near=2, far=120;
   for(let n=0;n<22;n++){const dist=(near+far)/2;cam.position.copy(centre).addScaledVector(dir,dist);cam.lookAt(centre);cam.updateMatrixWorld();
-    const fits=points.every(v=>{const q=v.clone().project(cam);return Math.abs(q.x)<.82&&q.y<.70&&q.y>-.82;});if(fits)far=dist;else near=dist;}
+    const fits=points.every(v=>{const q=v.clone().project(cam);return Math.abs(q.x)<.82&&q.y<.50&&q.y>-.82;});if(fits)far=dist;else near=dist;}
   cam.position.copy(centre).addScaledVector(dir,far);cam.lookAt(centre);
   r.render(scene,cam);}
 const previous=tl.eventCallback('onUpdate');tl.eventCallback('onUpdate',()=>{if(previous)previous();draw();});draw();
