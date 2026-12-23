@@ -15,7 +15,7 @@ DEFAULT_RUNTIME = "llama.cpp"
 CLIENT_PACKAGE = "atom-cli"
 
 
-CLIENT_VERSION = "0.5.110"
+CLIENT_VERSION = "0.5.111"
 
 
 def factory_runs_root() -> Path:

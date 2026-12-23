@@ -500,6 +500,34 @@ class AssetTests(unittest.TestCase):
         self.assertEqual(1, len(drawn), drawn)
         self.assertIn("a red gate across a lane", drawn[0])
 
+    def test_with_several_takes_the_best_clean_picture_is_kept_and_a_wrong_body_is_refused(self) -> None:
+        from unittest import mock
+
+        from atom_media import image_review
+
+        made: list[int] = []
+
+        def take(prompt: str, path: Path, width: int, height: int, steps: int, seed: int | None = None) -> dict:
+            made.append(1)
+            shade = hashlib.sha256(f"{prompt}{len(made)}".encode()).digest()
+            Image.new("RGB", (width, height), (shade[0], shade[1], shade[2])).save(path)
+            return {"profile": "fake-model"}
+
+        clean = {"single_photograph": True, "words_in_image": False, "flat_opaque_block": False, "subject_visible": True, "in_focus": True, "anatomy_ok": True, "cost_usd": 0.0}
+        answers = [{**clean, "anatomy_ok": False}, {**clean, "quality": 3}, {**clean, "quality": 5}, {**clean, "quality": 4}]
+        self.profile = resolved_profile(self.root)
+        document = json.loads(self.profile.read_text(encoding="utf-8"))
+        document["imagery"]["candidates"] = 3
+        self.profile.write_text(json.dumps(document), encoding="utf-8")
+        with mock.patch.object(image_review, "available", return_value=True), mock.patch.object(image_review, "review", side_effect=lambda *a, **k: answers[min(len(made), 4) - 1]):
+            _result, work = self.produce(self.with_image(), take)
+        asset = json.loads((work / "asset-set" / "asset-plan.json").read_text())["assets"][0]
+        self.assertEqual(4, len(asset["attempts"]))
+        self.assertEqual(5, asset["quality_checks"]["quality"])
+        self.assertEqual(asset["attempts"][2]["sha256"], asset["sha256"])
+        self.assertEqual(asset["attempts"][2]["seed"], asset["seed"])
+        self.assertEqual([], list((work / "asset-set").rglob("*-take*.png")))
+
     def test_without_a_server_a_storyboard_that_needs_an_image_is_refused_and_says_so(self) -> None:
         from unittest import mock
 

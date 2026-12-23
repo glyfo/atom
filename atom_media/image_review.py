@@ -67,7 +67,8 @@ def _review_once(path: Path, scene: dict[str, Any] | None = None) -> dict[str, A
         if about and isinstance(verdict.get("supports_message"), bool):  # a missing answer claims nothing
             extra = {"supports_message": verdict["supports_message"], "better_subject": str(verdict.get("better_subject") or "").strip()[:200]}
         return {
-            **account, **extra, "single_photograph": bool(verdict["single_photograph"]), "words_in_image": bool(verdict["words_in_image"]), "flat_opaque_block": bool(verdict["flat_opaque_block"]), "subject_visible": bool(verdict.get("subject_visible", True)), "in_focus": bool(verdict.get("in_focus", True)),
+            **account, **extra, "single_photograph": bool(verdict["single_photograph"]), "words_in_image": bool(verdict["words_in_image"]), "flat_opaque_block": bool(verdict["flat_opaque_block"]), "subject_visible": bool(verdict.get("subject_visible", True)), "in_focus": bool(verdict.get("in_focus", True)), "anatomy_ok": bool(verdict.get("anatomy_ok", True)),
+            **({"quality": int(verdict["quality"])} if isinstance(verdict.get("quality"), (int, float)) else {}),
             **({"words_read": [str(word) for word in verdict["words_read"]]} if isinstance(verdict.get("words_read"), list) else {}),
             "notes": [str(item) for item in verdict.get("defects", [])][:5],
         }
@@ -100,6 +101,8 @@ def defects_of(judgment: dict[str, Any]) -> list[dict[str, object]]:
         found.append({"defect": "text-in-image", "source": "vision", "notes": notes, "better_subject": judgment.get("better_subject", "")})
     if judgment.get("subject_visible") is False or judgment.get("in_focus") is False:
         found.append({"defect": "weak-subject", "source": "vision", "notes": notes})
+    if judgment.get("anatomy_ok") is False:
+        found.append({"defect": "bad-anatomy", "source": "vision", "notes": notes})
     if judgment.get("supports_message") is False:
         found.append({"defect": "off-message", "source": "vision", "notes": notes, "better_subject": judgment.get("better_subject", "")})
     if judgment.get("flat_opaque_block") is True:

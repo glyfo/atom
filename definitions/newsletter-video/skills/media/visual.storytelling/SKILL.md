@@ -81,3 +81,11 @@ Choose the `approaches` of the profile by the kind of sentence and vary them acr
 Each picture must stand for the idea of ITS scene. Before writing the scenario ask: what should a viewer understand or feel at this sentence? Choose a concrete moment that is a metaphor or a literal element of that idea. Never choose an object that has no relation to the sentence (a key, gloves, a hard hat, a pencil on a bench for an unrelated claim). This holds for the pictures of `bookend_assets` too: the hook is the idea of the opening sentence and the cta the idea of the closing one, and neither is a stock object of the world of the topic; each bookend also has its own `scenario`. Only after the scenario is chosen write the framing, the light and the negative space.
 
 The `visual_anchor` is the hero of the scenario (for "it forgets a rule from yesterday": "a half-scuffed chalk line on a factory floor", not "a calm desk"). Its words are in the first words of the `image_prompt`. A generic setting (an empty hall, a lamp, a desk) is not an anchor unless the sentence is about that place. The program that checks the blueprint sends the scene back when the anchor is missing or the prompt does not show it.
+
+## Rules that override anything above about pictures
+
+- The audience is in the United States: the places, the people (a mix of backgrounds usual in a US team) and the clothes are those of a contemporary American business. Say so in every `image_prompt`; a model that is not told draws somewhere else.
+- One photograph, one action that a viewer can name, at most two people, framed from the waist up or closer (hands and face large, no full legs). The person does what the sentence says, or shows what they feel because of it.
+- No object standing for an idea, no symbol, no empty room, no people merely sitting at desks.
+- A process, a comparison or anything with more than one step is not a photograph: make it a `diagram`, a `data_graphic` or `typography`.
+- A screen is completely blank or seen from behind. Look: a current editorial photograph for an American business magazine, directional light, shallow depth of field, rich contrast, calm darker space in the lower third, filling the frame edge to edge.

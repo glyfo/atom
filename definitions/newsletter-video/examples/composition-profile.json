@@ -124,8 +124,8 @@
   "imagery": {
     "mode": "documentary-editorial",
     "prompt_rules": [
-      "one clear hero subject in a real, lived-in setting with depth (foreground, middle ground, background)",
-      "35 mm documentary photograph, natural film-like colour grading, fine grain",
+      "one person doing one clear action in a contemporary United States workplace, framed from the waist up or closer",
+      "current editorial photograph for an American business magazine, directional light, shallow depth of field, rich contrast",
       "motivated light",
       "photograph only, no typography or infographic",
       "no words, letters, labels, screens, logos, or watermarks",

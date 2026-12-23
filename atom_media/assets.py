@@ -378,6 +378,8 @@ def build_scene_assets(project_dir: Path, *, generate_missing: bool, scene_ids: 
                       if item.get("scene_id") != scene_id and item.get("path") and (project / item["path"]).is_file()
                       and (hashed := image_checks.fingerprint(project / item["path"])) is not None}
         message_scene = _message_scene(storyboard, scene)
+        wanted = max(1, int(rules.get("candidates") or 1))  # pictures without a defect to choose the best one from; the first is not good enough for a premium video
+        takes: list[dict[str, Any]] = []
         tries: list[dict[str, Any]] = []
         can_seed = "seed" in inspect.signature(generate).parameters  # type: ignore[arg-type]
         # The seed is chosen here and sent, so that it is always known: the server answered -1 when it chose one, and that picture could not be made again.
@@ -467,7 +469,11 @@ def build_scene_assets(project_dir: Path, *, generate_missing: bool, scene_ids: 
                 found = []
             with _EVENTS_LOCK:
                 _write_json(trace_path, trace_events)  # at every attempt: a Skill that is stopped by its time limit still leaves what it measured
-            if not found or len(tries) >= MAXIMUM_IMAGE_ATTEMPTS or not can_seed:
+            if not found:
+                spare = target.with_name(f"{target.stem}-take{len(tries)}.png")
+                shutil.copyfile(target, spare)
+                takes.append({"quality": int((judgment or {}).get("quality") or 3), "file": spare, "index": len(tries) - 1, "measured": measured, "generated": generated, "found": found})
+            if len(takes) >= wanted or len(tries) >= MAXIMUM_IMAGE_ATTEMPTS + wanted - 1 or not can_seed:
                 break
             written = sum(1 for item in tries if any(d["defect"] == "text-in-image" for d in item["defects"]))
             if safe_subjects and written >= written_before_fallback and any(item["defect"] == "text-in-image" for item in found):
@@ -479,6 +485,13 @@ def build_scene_assets(project_dir: Path, *, generate_missing: bool, scene_ids: 
                 prompt_rewrite = {"reason": off_message["defect"], "from_subject": prompt.split(",", 1)[0], "better_subject": off_message["better_subject"], "attempt": len(tries)}
             target.unlink(missing_ok=True)  # another picture of the same prompt: a new seed, since the same request returns the same picture
             seed = secrets.randbelow(2**31)
+        chosen = len(tries) - 1
+        if takes:  # the best of the clean ones, the earlier one when two are equally good
+            best = max(takes, key=lambda item: (item["quality"], -item["index"]))
+            chosen, measured, generated, found = best["index"], {**best["measured"], "chosen_of": len(takes), "quality": best["quality"]}, best["generated"], best["found"]
+            shutil.copyfile(best["file"], target)
+            for item in takes:
+                item["file"].unlink(missing_ok=True)
         record = {
             "scene_id": scene_id, "path": str(target.relative_to(project)), "prompt": full_prompt,
             "model": generated.get("profile"), "width": actual_width, "height": actual_height,
@@ -492,8 +505,8 @@ def build_scene_assets(project_dir: Path, *, generate_missing: bool, scene_ids: 
         }
         if prompt_rewrite:
             record["prompt_rewrite"] = prompt_rewrite
-        if tries[-1]["seed"] is not None:
-            record["seed"] = tries[-1]["seed"]  # the seed that made the kept picture; the same prompt and seed give the same picture
+        if tries[chosen]["seed"] is not None:
+            record["seed"] = tries[chosen]["seed"]  # the seed that made the kept picture; the same prompt and seed give the same picture
         execution = generated.get("execution")
         if isinstance(execution, dict):
             record["generation_execution"] = {
