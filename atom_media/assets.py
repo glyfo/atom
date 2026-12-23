@@ -380,6 +380,8 @@ def build_scene_assets(project_dir: Path, *, generate_missing: bool, scene_ids: 
         message_scene = _message_scene(storyboard, scene)
         wanted = max(1, int(rules.get("candidates") or 1))  # pictures without a defect to choose the best one from; the first is not good enough for a premium video
         takes: list[dict[str, Any]] = []
+        keep_best = bool(rules.get("keep_best"))  # when no take passes, the best one goes on with what is wrong with it on record; the person who approves sees it
+        refused: list[dict[str, Any]] = []
         tries: list[dict[str, Any]] = []
         can_seed = "seed" in inspect.signature(generate).parameters  # type: ignore[arg-type]
         # The seed is chosen here and sent, so that it is always known: the server answered -1 when it chose one, and that picture could not be made again.
@@ -473,6 +475,10 @@ def build_scene_assets(project_dir: Path, *, generate_missing: bool, scene_ids: 
                 spare = target.with_name(f"{target.stem}-take{len(tries)}.png")
                 shutil.copyfile(target, spare)
                 takes.append({"quality": int((judgment or {}).get("quality") or 3), "file": spare, "index": len(tries) - 1, "measured": measured, "generated": generated, "found": found})
+            elif keep_best:
+                spare = target.with_name(f"{target.stem}-take{len(tries)}.png")
+                shutil.copyfile(target, spare)
+                refused.append({"quality": int((judgment or {}).get("quality") or 2), "file": spare, "index": len(tries) - 1, "measured": measured, "generated": generated, "found": found})
             if len(takes) >= wanted or len(tries) >= MAXIMUM_IMAGE_ATTEMPTS + wanted - 1 or not can_seed:
                 break
             written = sum(1 for item in tries if any(d["defect"] == "text-in-image" for d in item["defects"]))
@@ -490,8 +496,14 @@ def build_scene_assets(project_dir: Path, *, generate_missing: bool, scene_ids: 
             best = max(takes, key=lambda item: (item["quality"], -item["index"]))
             chosen, measured, generated, found = best["index"], {**best["measured"], "chosen_of": len(takes), "quality": best["quality"]}, best["generated"], best["found"]
             shutil.copyfile(best["file"], target)
-            for item in takes:
-                item["file"].unlink(missing_ok=True)
+        elif refused:  # none passed: the one with the least wrong in it, then the best looking
+            best = min(refused, key=lambda item: (len(item["found"]), -item["quality"], item["index"]))
+            chosen, generated, found = best["index"], best["generated"], []
+            measured = {**best["measured"], "quality": best["quality"], "kept_although": [{key: value for key, value in item.items() if key in ("defect", "notes")} for item in best["found"]]}
+            tries[chosen] = {**tries[chosen], "defects": [], "advisory": measured["kept_although"]}
+            shutil.copyfile(best["file"], target)
+        for item in [*takes, *refused]:
+            item["file"].unlink(missing_ok=True)
         record = {
             "scene_id": scene_id, "path": str(target.relative_to(project)), "prompt": full_prompt,
             "model": generated.get("profile"), "width": actual_width, "height": actual_height,

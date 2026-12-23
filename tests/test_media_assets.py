@@ -528,6 +528,31 @@ class AssetTests(unittest.TestCase):
         self.assertEqual(asset["attempts"][2]["seed"], asset["seed"])
         self.assertEqual([], list((work / "asset-set").rglob("*-take*.png")))
 
+    def test_when_no_take_passes_the_best_one_goes_on_with_its_defect_on_record(self) -> None:
+        from unittest import mock
+
+        from atom_media import image_review
+
+        made: list[int] = []
+
+        def take(prompt: str, path: Path, width: int, height: int, steps: int, seed: int | None = None) -> dict:
+            made.append(1)
+            shade = hashlib.sha256(f"{prompt}{len(made)}".encode()).digest()
+            Image.new("RGB", (width, height), (shade[0], shade[1], shade[2])).save(path)
+            return {"profile": "fake-model"}
+
+        wrong = {"single_photograph": True, "words_in_image": False, "flat_opaque_block": False, "subject_visible": True, "in_focus": True, "anatomy_ok": False, "cost_usd": 0.0}
+        self.profile = resolved_profile(self.root)
+        document = json.loads(self.profile.read_text(encoding="utf-8"))
+        document["imagery"]["keep_best"] = True
+        self.profile.write_text(json.dumps(document), encoding="utf-8")
+        with mock.patch.object(image_review, "available", return_value=True), mock.patch.object(image_review, "review", side_effect=lambda *a, **k: {**wrong, "quality": 4 if len(made) == 2 else 2}):
+            result, work = self.produce(self.with_image(), take)
+        asset = json.loads((work / "asset-set" / "asset-plan.json").read_text())["assets"][0]
+        self.assertTrue(result["verdicts"]["images-are-clean"]["passed"], result["verdicts"])
+        self.assertEqual(asset["attempts"][1]["sha256"], asset["sha256"])
+        self.assertEqual("bad-anatomy", asset["quality_checks"]["kept_although"][0]["defect"])
+
     def test_without_a_server_a_storyboard_that_needs_an_image_is_refused_and_says_so(self) -> None:
         from unittest import mock
 
