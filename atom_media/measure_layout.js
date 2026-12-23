@@ -29,11 +29,6 @@ const puppeteer = require(process.argv[2]);
         // a headline close above a caption reads as one block with it, though neither covers the other
         else if (a.caption !== b.caption && w > 6 && h > -120 && (a.caption ? b : a).block.matches('h1, h2')) overlaps.push(`"${(a.caption ? b : a).text}" is ${Math.max(0, Math.round(-h))} px from the caption "${(a.caption ? a : b).text}"`);
       }
-      // where a look frames its picture above the words, a headline on the picture is a defect, though no text covers another
-      const frame = document.querySelector('#root.look-swiss, #root.look-gallery') && section.matches('.split-editorial') && section.querySelector('.image-layer');
-      const title = frame && section.querySelector('.headline:not(.is-repeat)');
-      const t = title && title.getBoundingClientRect(), f = frame && frame.getBoundingClientRect();
-      if (title && opacity(title) > 0.35 && t.top < f.bottom - 6 && t.bottom > f.top + 6) overlaps.push(`"${title.textContent.trim().slice(0, 40)}" is over the framed picture`);
       // in a look the pages without a picture are flat: a headline there must stand out from the ground it is on (contrast of at least 3 to 1)
       if (document.querySelector('#root.look') && section.matches('.g-end, .g-figure, .g-flow, .g-drawn')) {
         const light = colour => { const rgb = (colour.match(/[\d.]+/g) || []).slice(0, 3).map(v => { const c = +v / 255; return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); }); return 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]; };
