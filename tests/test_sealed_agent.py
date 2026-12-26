@@ -83,6 +83,15 @@ class SealedAgentTests(unittest.TestCase):
 
 
 class SealedRoutingTests(unittest.TestCase):
+    def test_newsletter_text_stages_are_sealed_and_the_default_is_not(self) -> None:
+        definitions = Path(__file__).resolve().parents[1] / "definitions" / "newsletter-video"
+        config = routing.resolve(None, definitions, {})
+        self.assertIsNone(config.default.files)
+        self.assertEqual(
+            ["none", "none", "none", "none"],
+            [config.route_for(stage).files for stage in ("source.extract", "treatment.design", "finishing.plan", "content.adapt")],
+        )
+
     def test_a_stage_inherits_files_none_unless_it_says_otherwise(self) -> None:
         config = routing.parse_config({"default": {"cli": "claude", "files": "none"}, "stages": {"a": {"cli": "claude", "model": "m"}, "b": {"cli": "claude", "files": "workspace"}}}, "t")
         self.assertEqual(["none", "none", "workspace"], [config.route_for(stage).files for stage in ("other", "a", "b")])
