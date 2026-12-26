@@ -92,6 +92,13 @@ class SealedRoutingTests(unittest.TestCase):
             [config.route_for(stage).files for stage in ("source.extract", "treatment.design", "finishing.plan", "content.adapt")],
         )
 
+    def test_short_video_text_stages_are_sealed_but_the_media_stage_is_not(self) -> None:
+        definitions = Path(__file__).resolve().parents[1] / "definitions" / "short-video"
+        config = routing.resolve(None, definitions, {})
+        self.assertEqual("none", config.route_for("recording.cut").files)
+        self.assertEqual("none", config.route_for("script.write").files)
+        self.assertIsNone(config.route_for("storyboard.design").files)
+
     def test_a_stage_inherits_files_none_unless_it_says_otherwise(self) -> None:
         config = routing.parse_config({"default": {"cli": "claude", "files": "none"}, "stages": {"a": {"cli": "claude", "model": "m"}, "b": {"cli": "claude", "files": "workspace"}}}, "t")
         self.assertEqual(["none", "none", "workspace"], [config.route_for(stage).files for stage in ("other", "a", "b")])

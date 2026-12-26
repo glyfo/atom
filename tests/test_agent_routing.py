@@ -220,13 +220,16 @@ class ProductionTests(unittest.TestCase):
         with self.assertRaisesRegex(ProduceError, "keeps the agents it started with"):
             self.bench.produce("short-video", "short-video", {}, {}, str(self.agents))
 
-    def test_without_a_file_the_production_runs_as_before_on_claude(self) -> None:
+    def test_without_an_override_the_production_uses_the_shipped_short_video_routes(self) -> None:
         bench = Workbench(self.root / "productions", "p2", self.fakes)
         with mock.patch.dict("os.environ", {}, clear=False) as env:
             env.pop(routing.ENVIRONMENT_VARIABLE, None)
             state = bench.produce("short-video", "short-video", self.inputs, {"source": "faceless"})
         self.assertEqual({"cli": "claude"}, state["agents"]["default"])
-        self.assertEqual({}, state["agents"]["stages"])
+        self.assertEqual(
+            {"recording.cut": {"cli": "claude", "files": "none"}, "script.write": {"cli": "claude", "files": "none"}},
+            state["agents"]["stages"],
+        )
 
 
 class DoctorTests(unittest.TestCase):
@@ -261,10 +264,13 @@ class DoctorTests(unittest.TestCase):
         self.assertEqual(["claude", "codex"], [item["cli"] for item in report["clis"]])
         self.assertEqual("failed", main.agents_report(str(Path(directory) / "nope.yaml"))["result"])
 
-    def test_only_the_newsletter_set_chooses_its_models_and_the_others_keep_the_default(self) -> None:
+    def test_only_newsletter_chooses_models_and_short_video_seals_its_text_stages(self) -> None:
         for name, root in DEFINITION_SETS.items():
             config = routing.resolve(None, root, {})
-            expected = {"source.extract": "claude-haiku-5-5", "treatment.design": "claude-opus-5-6", "finishing.plan": "claude-haiku-5-5", "content.adapt": None} if name == "newsletter-video" else {}
+            expected = {
+                "newsletter-video": {"source.extract": "claude-haiku-5-5", "treatment.design": "claude-opus-5-6", "finishing.plan": "claude-haiku-5-5", "content.adapt": None},
+                "short-video": {"recording.cut": None, "script.write": None},
+            }.get(name, {})
             self.assertEqual(expected, {stage: route.model for stage, route in config.stages.items()}, name)
 
 

@@ -6,7 +6,7 @@ An agent never receives the operator's filesystem as an input. A Stage contract 
 
 ## Current delivery
 
-The newsletter Stages `source.extract`, `treatment.design`, `finishing.plan`, and `content.adapt` are text/JSON only. They use Atom's sealed Claude executor:
+The newsletter Stages `source.extract`, `treatment.design`, `finishing.plan`, and `content.adapt`, plus short-video `recording.cut` and `script.write`, are text/JSON only. They use Atom's sealed Claude executor:
 
 - Atom reads only their declared input artifacts and puts their text in the prompt.
 - Claude starts with no tools, no added workspace, no MCP servers, no user settings, and no persisted session.
