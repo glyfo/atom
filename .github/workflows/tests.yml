@@ -17,12 +17,15 @@ jobs:
           node-version: "22"
       - name: Install ffmpeg
         run: sudo apt-get update && sudo apt-get install -y ffmpeg
-      - name: Install Pillow and Playwright
-        run: python -m pip install pillow playwright
+      - name: Install Pillow, NumPy and Playwright
+        run: python -m pip install pillow numpy playwright
       - name: Install the HyperFrames runtime and its browser
         run: |
           npm ci --prefix hyperframes --no-audit --no-fund
           npx --prefix hyperframes --no-install hyperframes browser ensure
           python -m playwright install --with-deps chromium
+      # Ubuntu restricts the user namespaces that Chrome builds its sandbox with, and the browser then closes at start. This gives them back on the runner; the sandbox stays on.
+      - name: Let the browser create its sandbox
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Run the suite (no GPU, no network)
         run: python -m unittest $(ls tests/test_*.py | sed 's#/#.#;s#\.py$##')
