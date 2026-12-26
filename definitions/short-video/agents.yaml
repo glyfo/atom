@@ -1,0 +1,6 @@
+# Routing selects the model. Text/JSON Stages use Atom's sealed executor;
+# storyboard.design keeps the default workspace until a mediated media tool exists.
+default: {cli: claude}
+stages:
+  recording.cut: {cli: claude, files: none}
+  script.write: {cli: claude, files: none}

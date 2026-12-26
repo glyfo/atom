@@ -109,6 +109,10 @@ Everything runs on this machine: the agent Stages call `claude -p`, voice and tr
 
 Every Factory has its own folder of definitions: `definitions/brand/` (`atom factory run brand identity-to-profile`), `definitions/newsletter-video/` and `definitions/short-video/` (see its README). Each Stage declares its Artifact inputs and outputs, its Skills and its acceptance criteria, and every Artifact has a contract that the runtime checks.
 
+### Agent isolation
+
+Newsletter text/JSON Stages run in a sealed agent mode: Atom supplies only declared Artifact inputs inline, Claude receives no filesystem tools or personal MCP/settings, and Atom writes only declared outputs. Multimedia Stages remain on the existing executor until their artifact-specific tools are mediated by Atom. The policy and migration record are in [`docs/agent-artifact-policy.md`](docs/agent-artifact-policy.md).
+
 ## Create a LinkedIn video with individual Skills
 
 The commands below are the manual or diagnostic route. Use them when you need to inspect, repair, or rerun one Skill; use `atom factory produce` for the complete standard workflow.

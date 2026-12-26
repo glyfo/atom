@@ -6,7 +6,8 @@
       presence.test:  {cli: codex}
 
 Lookup order: the `--agents` path, then the `ATOM_AGENTS` environment variable, then `agents.yaml` next to the definitions, then the built-in
-default (`claude` with its own default model). The file is read as YAML (the subset of Core, plus one-line `{key: value}` mappings) or as JSON.
+default (`claude` with its own default model). `files: none` gives the agent no tool and no file (see `sealed.py`); a Stage inherits it from the default unless it says
+`files: workspace`. The file is read as YAML (the subset of Core, plus one-line `{key: value}` mappings) or as JSON.
 """
 
 from __future__ import annotations
@@ -23,6 +24,7 @@ from pathlib import Path
 from factory_core import yamlsubset
 from factory_core.definitions import Snapshot
 from factory_adapters.observing import RecordingAgentExecutor
+from factory_adapters.sealed import SealedAgentExecutor, SealedClaudeCli
 from factory_core.executors.agent import AgentCli, ClaudeCodeCli, CodexCli, HeadlessAgentExecutor, RoutedAgentExecutor
 from factory_core.ports import ArtifactStore, SkillRequest
 
@@ -39,7 +41,8 @@ class LeanClaudeCodeCli(ClaudeCodeCli):
 
 
 CLIS: Mapping[str, Callable[..., AgentCli]] = {"claude": LeanClaudeCodeCli, "codex": CodexCli}
-ROUTE_KEYS = ("cli", "model")
+ROUTE_KEYS = ("cli", "model", "files")
+FILES = ("workspace", "none")  # what the agent may open: its workspace with Read and Write, or nothing
 TOP_KEYS = ("default", "stages")
 FILE_NAME = "agents.yaml"
 ENVIRONMENT_VARIABLE = "ATOM_AGENTS"
@@ -53,9 +56,10 @@ class AgentsConfigError(ValueError):
 class Route:
     cli: str = "claude"
     model: str | None = None
+    files: str | None = None
 
     def to_json(self) -> dict[str, str]:
-        return {"cli": self.cli, **({"model": self.model} if self.model else {})}
+        return {"cli": self.cli, **({"model": self.model} if self.model else {}), **({"files": self.files} if self.files else {})}
 
 
 @dataclass(frozen=True)
@@ -107,7 +111,7 @@ def parse_text(text: str, origin: str) -> object:
         raise AgentsConfigError(f"{origin} is not valid: {error}") from error
 
 
-def _route(value: object, where: str) -> Route:
+def _route(value: object, where: str, inherited_files: str | None = None) -> Route:
     if not isinstance(value, dict):
         raise AgentsConfigError(f"{where} must say {{cli: claude}} or {{cli: codex, model: <model>}}")
     unknown = sorted(set(value) - set(ROUTE_KEYS))
@@ -119,7 +123,12 @@ def _route(value: object, where: str) -> Route:
     model = value.get("model")
     if model is not None and (not isinstance(model, str) or not model.strip()):
         raise AgentsConfigError(f"{where}: model must be a non-empty name")
-    return Route(str(cli), model.strip() if isinstance(model, str) else None)
+    files = value.get("files", inherited_files)
+    if files is not None and files not in FILES:
+        raise AgentsConfigError(f"{where}: unknown files {files!r}; use one of {', '.join(FILES)}")
+    if files == "none" and cli != "claude":
+        raise AgentsConfigError(f"{where}: files: none works with cli claude only")
+    return Route(str(cli), model.strip() if isinstance(model, str) else None, str(files) if files else None)
 
 
 def parse_config(document: object, source: str) -> AgentsConfig:
@@ -134,7 +143,7 @@ def parse_config(document: object, source: str) -> AgentsConfig:
     stages = document.get("stages") or {}
     if not isinstance(stages, dict):
         raise AgentsConfigError(f"{source}: stages must map a Stage id to its cli and model")
-    return AgentsConfig(default, {str(stage): _route(value, f"{source}: stages.{stage}") for stage, value in stages.items()}, source)
+    return AgentsConfig(default, {str(stage): _route(value, f"{source}: stages.{stage}", default.files) for stage, value in stages.items()}, source)
 
 
 def resolve(explicit: str | Path | None, definitions: Path | None, environ: Mapping[str, str] | None = None) -> AgentsConfig:
@@ -183,7 +192,9 @@ def build_executor(
     notes_for: Callable[..., str] | None = None,
 ) -> RoutedAgentExecutor:
     def headless(route: Route) -> HeadlessAgentExecutor:
-        return RecordingAgentExecutor(CLIS[route.cli](model=route.model), artifacts, timeout_seconds=timeout_seconds, environment=environment, on_transcript=on_transcript, notes_for=notes_for)
+        sealed = route.files == "none"
+        executor, cli = (SealedAgentExecutor, SealedClaudeCli) if sealed else (RecordingAgentExecutor, CLIS[route.cli])
+        return executor(cli(model=route.model), artifacts, timeout_seconds=timeout_seconds, environment=environment, on_transcript=on_transcript, notes_for=notes_for)
 
     return RoutedAgentExecutor(headless(config.default), {stage: headless(route) for stage, route in config.stages.items()}, on_execute)
 
