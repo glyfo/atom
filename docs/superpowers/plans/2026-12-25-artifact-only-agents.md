@@ -29,11 +29,11 @@
 - Produces `SealedAgentExecutor` and `SealedClaudeCli`.
 - Consumes `SkillRequest.inputs`, `SkillRequest.outputs`, and `ArtifactStore.resolve()`.
 
-- [ ] Write tests proving the launched Claude command has an empty tool list, no added directory, no MCP/settings source, and no unlisted output path.
-- [ ] Reject directory, binary, and over-limit inputs before launching the CLI.
-- [ ] Inline named text/JSON inputs, parse structured output, and let Atom write only declared outputs.
-- [ ] Run `python -m unittest tests.test_sealed_agent`.
-- [ ] Commit `feat: add sealed text agent executor`.
+- [x] Write tests proving the launched Claude command has an empty tool list, no added directory, no MCP/settings source, and no unlisted output path.
+- [x] Reject directory, binary, and over-limit inputs before launching the CLI.
+- [x] Inline named text/JSON inputs, parse structured output, and let Atom write only declared outputs.
+- [x] Run `python -m unittest tests.test_sealed_agent`.
+- [x] Commit `feat: add sealed text agent executor`.
 
 ### Task 2: Route compatible newsletter Stages
 
@@ -46,11 +46,11 @@
 - Uses `Route.files == "none"` internally only until the general broker replaces it.
 - Enables sealing for `source.extract`, `treatment.design`, `finishing.plan`, and `content.adapt`.
 
-- [ ] Add explicit sealed routes only for the four text/JSON newsletter Stages.
-- [ ] Keep every short-video and multimedia Stage on the workspace executor.
-- [ ] Test route inheritance and that Codex cannot select sealed mode yet.
-- [ ] Run the Factory executor suite.
-- [ ] Commit `feat: seal newsletter text agent stages`.
+- [x] Add explicit sealed routes for the four text/JSON newsletter Stages and two text/JSON short-video Stages.
+- [x] Keep `short-video.storyboard.design` and every other multimedia Stage on the workspace executor.
+- [x] Test route inheritance and that Codex cannot select sealed mode yet.
+- [x] Run the Factory executor suite.
+- [x] Commit `feat: seal newsletter text agent stages` and `feat: seal short video text agent stages`.
 
 ### Task 3: Artifact-only policy documentation and broker boundary
 
@@ -63,11 +63,11 @@
 - Defines `Stage contract -> artifacts`, `Skill -> requested tool IDs`, and `agents.yaml -> CLI/model`.
 - Reserves an Atom-owned Artifact-ID broker for tool-using agents; it is not implemented by granting a workspace.
 
-- [ ] Document the no-filesystem invariant and the migration matrix.
-- [ ] Document that a future tool must take Artifact IDs, never a host path.
-- [ ] Link the implementation and remaining broker work to issue #17.
-- [ ] Run documentation and policy tests.
-- [ ] Commit `docs: define artifact-only agent policy`.
+- [x] Document the no-filesystem invariant and the migration matrix.
+- [x] Document that a future tool must take Artifact IDs, never a host path.
+- [x] Link the implementation and remaining broker work to issue #17.
+- [x] Run documentation and policy tests.
+- [x] Commit `docs: define artifact-only agent policy`.
 
 ### Task 4: Release and verification
 
