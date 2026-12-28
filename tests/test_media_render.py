@@ -5,9 +5,11 @@ from __future__ import annotations
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 from factory_core.artifacts import contract_problems
 from factory_core.definitions import load_definitions
+from atom_media.audio_files import mix_audio
 
 from tests.media_support import DEFINITIONS, Pipeline, request, up_to_timeline
 from tests.skills import skill
@@ -37,7 +39,11 @@ class MasterRenderTests(unittest.TestCase):
         skill("silence.generation").handle(request(silence, {"scene-plan": files["scene-plan"], "resolved-media-profile": files["resolved-media-profile"]}), silence)
         mixing = self.pipeline.work("mix")
         mix_inputs = {"rendered-video": video, "voice-audio": files["voice-audio"], "soundtrack": silence / "soundtrack.wav", "resolved-media-profile": files["resolved-media-profile"]}
-        mixed = skill("audio.mixing").handle(request(mixing, mix_inputs, outputs=("video", "audio-report")), mixing)
+        def fake_remote_mix(video_path: Path, voice_path: Path, music_path: Path, output_path: Path) -> dict[str, object]:
+            metadata = mix_audio(video_path, voice_path, output_path, music=music_path, duration_policy="fit")
+            return {"execution": {"location": "test"}, "metadata": metadata}
+        with patch.object(skill("audio.mixing"), "remote_audio_mix", side_effect=fake_remote_mix):
+            mixed = skill("audio.mixing").handle(request(mixing, mix_inputs, outputs=("video", "audio-report")), mixing)
         report = skill("mix.evaluation").handle(request(mixing, mix_inputs, {"video": mixing / mixed["outputs"]["video"]}, outputs=("video", "audio-report")), mixing)
         self.assertTrue(all(item["passed"] for item in report["verdicts"].values()), report)
 

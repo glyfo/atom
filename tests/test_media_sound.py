@@ -173,7 +173,7 @@ class SoundTests(unittest.TestCase):
         voice = tone(self.root / "narration.wav", 5, 220, 0.8)
         silence = self.silent()
         inputs = {"rendered-video": picture, "voice-audio": voice, "soundtrack": silence, "resolved-media-profile": self.profile}
-        with patch("atom_capabilities.atom_server.remote_audio_mix", side_effect=self.fake_remote_mix):
+        with patch.object(skill("audio.mixing"), "remote_audio_mix", side_effect=self.fake_remote_mix):
             mixed = skill("audio.mixing").handle(request(work, inputs, outputs=("video", "audio-report")), work)
         self.assertEqual("windows-cpu", mixed["execution"]["location"])
         report = skill("mix.evaluation").handle(request(work, inputs, {"video": work / mixed["outputs"]["video"]}, outputs=("video", "audio-report")), work)  # type: ignore[arg-type]
@@ -186,7 +186,7 @@ class SoundTests(unittest.TestCase):
         silent = self.silent()
         voice = tone(self.root / "tail-voice.wav", 3, 220, 0.8)
         inputs = {"rendered-video": picture, "voice-audio": voice, "soundtrack": silent, "resolved-media-profile": self.profile}
-        with patch("atom_capabilities.atom_server.remote_audio_mix", side_effect=self.fake_remote_mix):
+        with patch.object(skill("audio.mixing"), "remote_audio_mix", side_effect=self.fake_remote_mix):
             mixed = skill("audio.mixing").handle(request(work, inputs, outputs=("video", "audio-report")), work)
         report = skill("mix.evaluation").handle(request(work, inputs, {"video": work / mixed["outputs"]["video"]}, outputs=("video", "audio-report")), work)  # type: ignore[arg-type]
         self.assertTrue(report["verdicts"]["no-unplanned-silence"]["passed"], report)
@@ -197,7 +197,7 @@ class SoundTests(unittest.TestCase):
         silent = self.silent()
         voice = tone(self.root / "short-voice.wav", 1, 220, 0.8)
         inputs = {"rendered-video": picture, "voice-audio": voice, "soundtrack": silent, "resolved-media-profile": self.profile}
-        with patch("atom_capabilities.atom_server.remote_audio_mix", side_effect=self.fake_remote_mix):
+        with patch.object(skill("audio.mixing"), "remote_audio_mix", side_effect=self.fake_remote_mix):
             mixed = skill("audio.mixing").handle(request(work, inputs, outputs=("video", "audio-report")), work)
         report = skill("mix.evaluation").handle(request(work, inputs, {"video": work / mixed["outputs"]["video"]}, outputs=("video", "audio-report")), work)  # type: ignore[arg-type]
         self.assertFalse(report["verdicts"]["no-unplanned-silence"]["passed"])
