@@ -1,6 +1,6 @@
 # Local voice models
 
-Atom installs two pinned, public models in its Mac application-support directory. Narration and transcription run locally on CPU; no audio is uploaded to a hosted service.
+This evaluation documents the standalone `atom voice` and `atom skill audio-transcribe` CLI utilities, which install pinned public models in the Mac application-support directory and run locally on CPU. Newsletter Video Factory runs use the paired Atom Server's isolated Windows Kokoro and faster-whisper runtime instead; see the [Factory workflow](newsletter-video-workflow.md).
 
 | Skill | Model | License | Use |
 | --- | --- | --- | --- |

@@ -10,20 +10,20 @@ from pathlib import Path
 import shutil
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 from atom_skill import AtomSkillError
 from factory_core.artifacts import contract_problems
 from factory_core.definitions import load_definitions
-from atom_media.voice import status as voice_status
 
 from tests.media_support import DEFINITIONS, BRAND, profile_inputs, request, resolved_profile, tone, video
 from tests.skills import skill
 from atom_media.tools import duration_of
 from atom_media.audio import measure_levels
+from atom_media.audio_files import mix_audio
 from atom_media.errors import MediaError
 from atom_media.music import render
 
-HOME = Path.home() / "Library" / "Application Support" / "Atom"
 NEEDS_FFMPEG = unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "ffmpeg is needed")
 
 
@@ -78,6 +78,10 @@ class SoundTests(unittest.TestCase):
         path.mkdir(exist_ok=True)
         return path
 
+    def fake_remote_mix(self, video_path: Path, voice_path: Path, music_path: Path, output_path: Path) -> dict[str, object]:
+        metadata = mix_audio(video_path, voice_path, output_path, music=music_path, duration_policy="fit")
+        return {"execution": {"location": "windows-cpu"}, "metadata": metadata}
+
     def silent(self) -> Path:
         work = self.work("silence")
         skill("silence.generation").handle(request(work, {"scene-plan": self.plan, "resolved-media-profile": self.profile}), work)
@@ -98,7 +102,14 @@ class SoundTests(unittest.TestCase):
 
     def test_an_original_ambient_bed_is_as_long_as_the_target_quiet_unclipped_and_dark(self) -> None:
         work = self.work("ambient")
-        result = skill("music.generation").handle(request(work, {"resolved-media-profile": self.profile}, outputs=("soundtrack",)), work)
+        def fake_remote(seconds: float, output: Path) -> dict[str, object]:
+            render(output, seconds)
+            levels = measure_levels(output)
+            return {"execution": {"location": "windows-cpu"}, "metadata": {"seconds": seconds, **levels}}
+        with patch("atom_capabilities.atom_server.remote_music_generate", side_effect=fake_remote) as remote:
+            result = skill("music.generation").handle(request(work, {"resolved-media-profile": self.profile}, outputs=("soundtrack",)), work)
+        remote.assert_called_once()
+        self.assertEqual("windows-cpu", result["execution"]["location"])
         self.assertTrue(all(item["passed"] for item in result["verdicts"].values()), result)
         self.assertEqual({"length-matches-target", "level-within-window", "true-peak-below-limit", "not-silent"}, set(result["verdicts"]))
         bed = work / "soundtrack.wav"
@@ -162,7 +173,9 @@ class SoundTests(unittest.TestCase):
         voice = tone(self.root / "narration.wav", 5, 220, 0.8)
         silence = self.silent()
         inputs = {"rendered-video": picture, "voice-audio": voice, "soundtrack": silence, "resolved-media-profile": self.profile}
-        mixed = skill("audio.mixing").handle(request(work, inputs, outputs=("video", "audio-report")), work)
+        with patch("atom_capabilities.atom_server.remote_audio_mix", side_effect=self.fake_remote_mix):
+            mixed = skill("audio.mixing").handle(request(work, inputs, outputs=("video", "audio-report")), work)
+        self.assertEqual("windows-cpu", mixed["execution"]["location"])
         report = skill("mix.evaluation").handle(request(work, inputs, {"video": work / mixed["outputs"]["video"]}, outputs=("video", "audio-report")), work)  # type: ignore[arg-type]
         self.assertEqual({"audio-within-limits", "no-unplanned-silence"}, set(report["verdicts"]))
         self.assertEqual([], contract_problems(artifact("master-render", "audio-report"), work / "audio-report.json"))
@@ -173,7 +186,8 @@ class SoundTests(unittest.TestCase):
         silent = self.silent()
         voice = tone(self.root / "tail-voice.wav", 3, 220, 0.8)
         inputs = {"rendered-video": picture, "voice-audio": voice, "soundtrack": silent, "resolved-media-profile": self.profile}
-        mixed = skill("audio.mixing").handle(request(work, inputs, outputs=("video", "audio-report")), work)
+        with patch("atom_capabilities.atom_server.remote_audio_mix", side_effect=self.fake_remote_mix):
+            mixed = skill("audio.mixing").handle(request(work, inputs, outputs=("video", "audio-report")), work)
         report = skill("mix.evaluation").handle(request(work, inputs, {"video": work / mixed["outputs"]["video"]}, outputs=("video", "audio-report")), work)  # type: ignore[arg-type]
         self.assertTrue(report["verdicts"]["no-unplanned-silence"]["passed"], report)
 
@@ -183,23 +197,50 @@ class SoundTests(unittest.TestCase):
         silent = self.silent()
         voice = tone(self.root / "short-voice.wav", 1, 220, 0.8)
         inputs = {"rendered-video": picture, "voice-audio": voice, "soundtrack": silent, "resolved-media-profile": self.profile}
-        mixed = skill("audio.mixing").handle(request(work, inputs, outputs=("video", "audio-report")), work)
+        with patch("atom_capabilities.atom_server.remote_audio_mix", side_effect=self.fake_remote_mix):
+            mixed = skill("audio.mixing").handle(request(work, inputs, outputs=("video", "audio-report")), work)
         report = skill("mix.evaluation").handle(request(work, inputs, {"video": work / mixed["outputs"]["video"]}, outputs=("video", "audio-report")), work)  # type: ignore[arg-type]
         self.assertFalse(report["verdicts"]["no-unplanned-silence"]["passed"])
 
 
-@NEEDS_FFMPEG
-@unittest.skipUnless(voice_status(HOME)["ready"], "the local voice models are needed")
 class VoiceTests(unittest.TestCase):
-    def test_a_narrative_is_spoken_in_the_planned_time(self) -> None:
+    def test_narration_uses_the_server_and_does_not_need_local_voice_models(self) -> None:
         with TemporaryDirectory() as directory:
             root = Path(directory)
             profile, work = resolved_profile(root), root / "w"
             work.mkdir()
             narrative = root / "narrative.json"
             narrative.write_text(json.dumps({"opening": "Small shops try to say everything.", "beats": ["One idea is easier to follow."], "closing": "Pick one."}), encoding="utf-8")
-            result = skill("voice.synthesis").handle(request(work, {"narrative": narrative, "approved-treatment": narrative, "resolved-media-profile": profile}), work)
+            def fake_remote(text: str, language: str, pace: int, target: float, output: Path) -> dict[str, object]:
+                tone(output, 4, 220, 0.5)
+                self.assertIn("Small shops", text)
+                self.assertEqual("en", language)
+                self.assertEqual(145, pace)
+                self.assertGreater(target, 0)
+                return {"execution": {"location": "windows-cpu"}, "metadata": {"duration_seconds": 4.0, "pronunciation": {"suspects_before": 0, "still_unheard": []}}}
+            with patch("atom_capabilities.atom_server.remote_voice_synthesis", side_effect=fake_remote) as remote:
+                result = skill("voice.synthesis").handle(request(work, {"narrative": narrative, "approved-treatment": narrative, "resolved-media-profile": profile}), work)
+            remote.assert_called_once()
+            self.assertEqual("windows-cpu", result["execution"]["location"])
             self.assertTrue(result["verdicts"]["narration-matches-narrative"]["passed"], result)
+
+    def test_transcription_and_subtitle_alignment_are_remote(self) -> None:
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            work = root / "w"
+            work.mkdir()
+            video_path = root / "video.mp4"
+            video_path.write_bytes(b"video is only an input fixture")
+            narrative = root / "narrative.json"
+            narrative.write_text(json.dumps({"language": "es", "opening": "Hola mundo.", "beats": [], "closing": "Hasta pronto."}), encoding="utf-8")
+            srt = "1\n00:00:00,000 --> 00:00:02,000\nHola mundo.\n\n2\n00:00:02,000 --> 00:00:04,000\nHasta pronto.\n"
+            response = {"subtitles_srt": srt, "execution": {"location": "windows-cpu"}, "metadata": {"segments": 2, "alignment": {"matched": 4, "total": 4, "unmatched": []}}}
+            with patch("atom_capabilities.atom_server.remote_speech_transcription", return_value=response) as remote:
+                result = skill("speech.transcription").handle(request(work, {"video": video_path, "narrative": narrative}), work)
+            remote.assert_called_once_with(video_path, "Hola mundo. Hasta pronto.", "es")
+            self.assertEqual("windows-cpu", result["execution"]["location"])
+            self.assertTrue(result["verdicts"]["captions-match-audio"]["passed"])
+            self.assertEqual(srt, (work / "subtitles.srt").read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":
