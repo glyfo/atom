@@ -1,6 +1,6 @@
 # Produce content from a newsletter
 
-Atom turns a newsletter into a directed, scene-based video production. The local Factory Run keeps the source, plans, scene evidence, review decisions, trace, and delivery together. Text inference, image generation, and HyperFrames previews and master renders call the connected Atom Server; the Line fails closed when a required remote service is unavailable. Deterministic scene and motion planning, voice synthesis, transcription, audio mixing, captions, and packaging currently run locally on CPU. The server returns rendered media to the Run and removes its temporary job files.
+Atom turns a newsletter into a directed, scene-based video production. The local Factory Run keeps the source, plans, scene evidence, review decisions, trace, and delivery together. Text inference, image generation, voice synthesis, speech transcription, audio mixing, and HyperFrames previews and master renders call the connected Atom Server; the Line fails closed when a required remote service is unavailable. Deterministic scene and motion planning, captions, and packaging run locally on CPU. Binary media returns to the Run through authenticated, hash-verified artifacts; the server removes temporary artifacts after use or expiry.
 
 ## Standard workflow: `atom factory`
 

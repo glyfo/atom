@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import argparse
+import http.client
 import hashlib
 import io
 import json
 import base64
 import os
+import re
 import socket
 import subprocess
 import sys
@@ -118,7 +120,8 @@ class AtomClient:
         request = urllib.request.Request(self.base_url + path, data=data, method=method, headers={"Authorization": "Bearer " + self.token, "Content-Type": "application/json"})
         try:
             hyperframes_render = path == "/skills/run" and isinstance(payload, dict) and payload.get("skill") == "hyperframes.render"
-            timeout = 14400 if path == "/video" or hyperframes_render else 300 if path in ("/image", "/skills/run", "/decide", "/run", "/v1/chat/completions") else 30
+            long_media_skill = path == "/skills/run" and isinstance(payload, dict) and payload.get("skill") in {"music.generate", "audio.mix"}
+            timeout = 14400 if path == "/video" or hyperframes_render else 1800 if long_media_skill else 300 if path in ("/image", "/skills/run", "/decide", "/run", "/v1/chat/completions") else 30
             deadline = time.monotonic() + (timeout if path == "/video" or hyperframes_render else 2 * timeout)
             with urllib.request.urlopen(request, timeout=timeout) as response:
                 limit = MEDIA_RESPONSE_LIMIT if path in ("/image", "/video", "/skills/run") else 32 * 1024 * 1024
@@ -140,6 +143,111 @@ class AtomClient:
             message = body.get("error", {}).get("message", f"HTTP {status}")
             raise AtomClientError(str(message))
         return body
+
+    def _artifact_connection(self, timeout: float) -> tuple[http.client.HTTPConnection, str]:
+        parsed = urllib.parse.urlsplit(self.base_url)
+        if parsed.scheme not in ("http", "https") or not parsed.hostname:
+            raise AtomClientError("Atom node URL must use HTTP or HTTPS and include a host")
+        connection_type = http.client.HTTPSConnection if parsed.scheme == "https" else http.client.HTTPConnection
+        connection = connection_type(parsed.hostname, parsed.port, timeout=timeout)
+        return connection, parsed.netloc
+
+    def upload_artifact(self, path: Path) -> dict[str, Any]:
+        """Stream one local media artifact to Atom Server without base64 or a second in-memory copy."""
+        source_path = path.expanduser().resolve()
+        if not source_path.is_file() or source_path.stat().st_size == 0:
+            raise AtomClientError(f"Media artifact is missing or empty: {source_path}")
+        size = source_path.stat().st_size
+        digest = hashlib.sha256()
+        with source_path.open("rb") as source:
+            for chunk in iter(lambda: source.read(1024 * 1024), b""):
+                digest.update(chunk)
+        expected = digest.hexdigest()
+        connection, host = self._artifact_connection(1800)
+        try:
+            connection.putrequest("POST", "/media/artifacts", skip_host=True)
+            connection.putheader("Host", host)
+            connection.putheader("Authorization", "Bearer " + self.token)
+            connection.putheader("Content-Type", "application/octet-stream")
+            connection.putheader("Content-Length", str(size))
+            connection.putheader("X-Artifact-SHA256", expected)
+            connection.putheader("X-Artifact-Extension", source_path.suffix.lower() or ".bin")
+            connection.putheader("X-Request-Id", uuid.uuid4().hex)
+            connection.endheaders()
+            with source_path.open("rb") as source:
+                for chunk in iter(lambda: source.read(1024 * 1024), b""):
+                    connection.send(chunk)
+            response = connection.getresponse()
+            raw = read_with_deadline(response, 1024 * 1024, time.monotonic() + 1800)
+            body = json.loads(raw or b"{}")
+            if response.status != 201:
+                message = body.get("error", {}).get("message", f"HTTP {response.status}")
+                raise AtomClientError(str(message))
+            if body.get("bytes") != size or body.get("sha256") != expected or not isinstance(body.get("id"), str):
+                raise AtomClientError("Atom Server returned invalid media artifact metadata")
+            return body
+        except (urllib.error.URLError, OSError, http.client.HTTPException, json.JSONDecodeError) as error:
+            raise AtomClientError(f"Could not upload media artifact to Atom: {error}") from error
+        finally:
+            connection.close()
+
+    def download_artifact(self, artifact_id: str, output: Path, *, expected_sha256: Optional[str] = None) -> dict[str, Any]:
+        """Stream a remote media artifact to a temporary file, verify it, then atomically publish it locally."""
+        if not re.fullmatch(r"[a-f0-9]{32}", artifact_id):
+            raise AtomClientError("Atom media artifact id is invalid")
+        connection, host = self._artifact_connection(1800)
+        temporary = output.with_name(output.name + ".atom-tmp")
+        output.parent.mkdir(parents=True, exist_ok=True)
+        digest, received = hashlib.sha256(), 0
+        try:
+            connection.putrequest("GET", "/media/artifacts/" + artifact_id, skip_host=True)
+            connection.putheader("Host", host)
+            connection.putheader("Authorization", "Bearer " + self.token)
+            connection.putheader("X-Request-Id", uuid.uuid4().hex)
+            connection.endheaders()
+            response = connection.getresponse()
+            if response.status != 200:
+                raw = read_with_deadline(response, 1024 * 1024, time.monotonic() + 60)
+                try:
+                    message = json.loads(raw or b"{}").get("error", {}).get("message", f"HTTP {response.status}")
+                except json.JSONDecodeError:
+                    message = f"HTTP {response.status}"
+                raise AtomClientError(str(message))
+            length_header = response.getheader("Content-Length")
+            try:
+                expected_length = int(length_header or "-1")
+            except ValueError:
+                raise AtomClientError("Atom media artifact response has an invalid Content-Length") from None
+            if not 0 < expected_length <= HYPERFRAMES_OUTPUT_LIMIT:
+                raise AtomClientError("Atom media artifact response is empty or exceeds the 256 MiB limit")
+            with temporary.open("wb") as destination:
+                deadline = time.monotonic() + 1800
+                while received < expected_length:
+                    if time.monotonic() > deadline:
+                        raise AtomClientError(f"Atom media artifact download exceeded its deadline at {received} bytes")
+                    chunk = response.read(min(1024 * 1024, expected_length - received))
+                    if not chunk:
+                        raise AtomClientError(f"Atom media artifact download ended at {received} of {expected_length} bytes")
+                    destination.write(chunk)
+                    digest.update(chunk)
+                    received += len(chunk)
+            actual = digest.hexdigest()
+            server_hash = response.getheader("X-Artifact-SHA256")
+            if (expected_sha256 and actual != expected_sha256) or (server_hash and actual != server_hash):
+                raise AtomClientError("Atom media artifact failed its SHA-256 check")
+            temporary.replace(output)
+            return {"path": str(output), "bytes": received, "sha256": actual}
+        except AtomClientError:
+            temporary.unlink(missing_ok=True)
+            raise
+        except (urllib.error.URLError, OSError, http.client.HTTPException) as error:
+            temporary.unlink(missing_ok=True)
+            raise AtomClientError(f"Could not download media artifact from Atom: {error}") from error
+        finally:
+            connection.close()
+
+    def delete_artifact(self, artifact_id: str) -> None:
+        self.require("DELETE", "/media/artifacts/" + artifact_id)
 
 
 def apply_remote_motion_skill(args: argparse.Namespace, skill: str) -> dict[str, Any]:
@@ -274,6 +382,132 @@ def client_for(name: Optional[str]) -> AtomClient:
     if not connection or not isinstance(connection.get("url"), str):
         raise AtomClientError("No Atom node is configured. Run: atom connect")
     return AtomClient(connection["url"], keychain_read(str(selected)))
+
+
+def remote_music_generate(seconds: float, output: Path, *, seed: int = 7, name: Optional[str] = None) -> dict[str, Any]:
+    """Generate the soundtrack on Atom Server and atomically save its verified WAV artifact."""
+    client = client_for(name)
+    artifact_id: Optional[str] = None
+    try:
+        result = client.require("POST", "/skills/run", {"skill": "music.generate", "input": {"seconds": seconds, "seed": seed}})
+    except AtomClientError as error:
+        if "music.generate" in str(error) and ("not registered" in str(error) or "Unknown Skill" in str(error)):
+            raise AtomClientError("Remote music generation needs Atom Server 0.6.27 or later. Update the Windows server, then reconnect.") from error
+        raise
+    artifact = result.get("output", {}).get("artifact", {}) if isinstance(result.get("output"), dict) else {}
+    artifact_id = artifact.get("id") if isinstance(artifact.get("id"), str) else None
+    expected = artifact.get("sha256")
+    if not artifact_id or not isinstance(expected, str) or artifact.get("extension") != ".wav":
+        if artifact_id:
+            try:
+                client.delete_artifact(artifact_id)
+            except AtomClientError:
+                pass
+        raise AtomClientError("Atom Server returned an invalid music artifact")
+    try:
+        downloaded = client.download_artifact(artifact_id, output, expected_sha256=expected)
+        with output.open("rb") as stream:
+            header = stream.read(12)
+        if downloaded["bytes"] < 44 or not header.startswith(b"RIFF") or header[8:12] != b"WAVE":
+            output.unlink(missing_ok=True)
+            raise AtomClientError("Atom Server returned an invalid WAV artifact")
+        return {"status": result.get("status"), "skill": "music.generate", "execution": result.get("execution", {}), "metadata": result.get("metadata", {}), "path": str(output)}
+    finally:
+        if artifact_id:
+            try:
+                client.delete_artifact(artifact_id)
+            except AtomClientError:
+                pass
+
+
+def remote_audio_mix(video: Path, voice: Path, music: Path, output: Path, *, name: Optional[str] = None) -> dict[str, Any]:
+    """Upload inputs as bounded binary artifacts, mix them on Atom Server, and verify the downloaded MP4."""
+    client = client_for(name)
+    uploaded: list[str] = []
+    output_id: Optional[str] = None
+    try:
+        inputs: dict[str, str] = {}
+        for key, path in (("video_artifact", video), ("voice_artifact", voice), ("music_artifact", music)):
+            artifact = client.upload_artifact(path)
+            artifact_id = str(artifact["id"])
+            uploaded.append(artifact_id)
+            inputs[key] = artifact_id
+        result = client.require("POST", "/skills/run", {"skill": "audio.mix", "input": inputs})
+        artifact = result.get("output", {}).get("artifact", {}) if isinstance(result.get("output"), dict) else {}
+        output_id = artifact.get("id") if isinstance(artifact.get("id"), str) else None
+        expected_sha = artifact.get("sha256")
+        if not output_id or not isinstance(expected_sha, str) or artifact.get("extension") != ".mp4":
+            raise AtomClientError("Atom Server returned invalid metadata for the mixed MP4")
+        downloaded = client.download_artifact(output_id, output, expected_sha256=expected_sha)
+        return {"status": result.get("status"), "skill": "audio.mix", "execution": result.get("execution", {}), "metadata": result.get("metadata", {}), "path": str(output), "bytes": downloaded["bytes"], "sha256": downloaded["sha256"]}
+    except AtomClientError as error:
+        if "audio.mix" in str(error) and ("not registered" in str(error) or "Unknown Skill" in str(error)):
+            raise AtomClientError("Remote audio mixing needs Atom Server 0.6.27 or later. Update the Windows server, then reconnect.") from error
+        raise
+    finally:
+        for artifact_id in [*uploaded, *([output_id] if output_id else [])]:
+            try:
+                client.delete_artifact(artifact_id)
+            except AtomClientError:
+                pass
+
+
+def remote_voice_synthesis(text: str, language: str, pace_wpm: int, target_seconds: float, output: Path, *, name: Optional[str] = None) -> dict[str, Any]:
+    client = client_for(name)
+    artifact_id: Optional[str] = None
+    try:
+        result = client.require("POST", "/skills/run", {"skill": "voice.synthesis", "input": {"text": text, "language": language, "pace_wpm": pace_wpm, "target_seconds": target_seconds}})
+    except AtomClientError as error:
+        if "voice.synthesis" in str(error) and ("not registered" in str(error) or "Unknown Skill" in str(error)):
+            raise AtomClientError("Remote voice production needs Atom Server 0.6.27 or later. Update the Windows server, then reconnect.") from error
+        raise
+    artifact = result.get("output", {}).get("artifact", {}) if isinstance(result.get("output"), dict) else {}
+    artifact_id = artifact.get("id") if isinstance(artifact.get("id"), str) else None
+    expected = artifact.get("sha256")
+    if not artifact_id or not isinstance(expected, str) or artifact.get("extension") != ".wav":
+        if artifact_id:
+            try:
+                client.delete_artifact(artifact_id)
+            except AtomClientError:
+                pass
+        raise AtomClientError("Atom Server returned invalid narration artifact metadata")
+    try:
+        downloaded = client.download_artifact(artifact_id, output, expected_sha256=expected)
+        with output.open("rb") as audio:
+            header = audio.read(12)
+        if downloaded["bytes"] < 44 or not header.startswith(b"RIFF") or header[8:12] != b"WAVE":
+            output.unlink(missing_ok=True)
+            raise AtomClientError("Atom Server returned an invalid narration WAV")
+        return {"status": result.get("status"), "skill": "voice.synthesis", "execution": result.get("execution", {}), "metadata": result.get("metadata", {}), "path": str(output)}
+    finally:
+        try:
+            client.delete_artifact(artifact_id)
+        except AtomClientError:
+            pass
+
+
+def remote_speech_transcription(video: Path, script: str, language: str, *, name: Optional[str] = None) -> dict[str, Any]:
+    client = client_for(name)
+    artifact_id: Optional[str] = None
+    try:
+        artifact = client.upload_artifact(video)
+        artifact_id = str(artifact["id"])
+        result = client.require("POST", "/skills/run", {"skill": "speech.transcription", "input": {"video_artifact": artifact_id, "script": script, "language": language}})
+        output = result.get("output", {})
+        subtitles = output.get("subtitles_srt") if isinstance(output, dict) else None
+        if not isinstance(subtitles, str) or not subtitles.strip():
+            raise AtomClientError("Atom Server returned no subtitle content")
+        return {"status": result.get("status"), "skill": "speech.transcription", "execution": result.get("execution", {}), "metadata": result.get("metadata", {}), "subtitles_srt": subtitles}
+    except AtomClientError as error:
+        if "speech.transcription" in str(error) and ("not registered" in str(error) or "Unknown Skill" in str(error)):
+            raise AtomClientError("Remote speech transcription needs Atom Server 0.6.27 or later. Update the Windows server, then reconnect.") from error
+        raise
+    finally:
+        if artifact_id:
+            try:
+                client.delete_artifact(artifact_id)
+            except AtomClientError:
+                pass
 
 
 def check_image(client: AtomClient) -> dict[str, Any]:

@@ -46,15 +46,17 @@ Atom is the mechanism; a Factory's definitions (its Lines, Skills, instructions,
 | Image pan and zoom | Local FFmpeg | `atom skill image-to-motion --input image.png` |
 | Script to captions | Local Python | `atom skill script-to-captions --input cues.json --output captions.srt` |
 | Audio inspect | Local FFmpeg | `atom skill audio-inspect --input voiceover.wav` |
-| Voice generation and transcription | Kokoro and Whisper, local Mac CPU | `atom voice install` |
-| Timed speech captions | Local Whisper model | `atom skill audio-transcribe --input voiceover.wav --output captions.srt --language es` |
+| Factory voice generation and transcription | Kokoro and faster-whisper on Atom Server Windows CPU (Atom Server 0.6.27+) | paired node required |
+| Factory procedural soundtrack | Atom Server Windows CPU via `music.generate` (Atom Server 0.6.27+) | paired node required |
+| Factory audio mix | Atom Server Windows CPU via `audio.mix` and streamed artifacts (Atom Server 0.6.27+) | paired node required |
+| Manual standalone speech captions | Local Whisper model | `atom skill audio-transcribe --input voiceover.wav --output captions.srt --language es` |
 | Voiceover and music mix | Local FFmpeg CPU | `atom skill audio-mix --input linkedin-video.mp4 --voice voiceover.wav --output final.mp4` |
 | Video validate | Local FFmpeg | `atom skill video-validate --input scene.mp4` |
 | LinkedIn render plan | Local Python | `atom skill linkedin-render-plan --input scenes.json --output render-plan.json` |
 
 A Skill receives an input and returns an output. Server Skills run on the Windows node; local Skills run on the Mac. `prompt-to-image` uses CUDA through stable-diffusion.cpp. `motion-image` renders a deterministic frame sequence with Chromium WebGL2/ANGLE on the Windows GPU and reports the renderer in its manifest. It does not generate or encode video. GPU video generation remains deferred. Use `atom skill list` to see each Skill's execution location.
 
-`scene-compose` turns newsletter text into an editable, source-linked storyboard. In a Factory Run, the selected Brand Profile, composition, format, and quality inputs are resolved before composition starts. The brand controls palette, typography, voice, and image direction; composition selects scene order, graphics, effects, and motion; format sets channel, canvas, safe areas, text limits, and target duration; quality sets measurable acceptance checks. A profile is reusable across compatible Lines. The current renderer supports vertical 1080 × 1920 at 30 fps. Premium runs use the pinned HyperFrames renderer and must pass the selected quality checks. Still images are generated only for scenes marked `generated_image`; they use the connected Windows image endpoint and never request GPU video. The Media Factory pauses for image review and final release approval. See [Create channel videos from a newsletter](docs/newsletter-video-workflow.md) for the workflow and [HyperFrames in Atom](docs/hyperframes.md) for runtime and compatibility details.
+`scene-compose` turns newsletter text into an editable, source-linked storyboard. In a Factory Run, the selected Brand Profile, composition, format, and quality inputs are resolved before composition starts. The brand controls palette, typography, voice, and image direction; composition selects scene order, graphics, effects, and motion; format sets channel, canvas, safe areas, text limits, and target duration; quality sets measurable acceptance checks. A profile is reusable across compatible Lines. The current renderer supports vertical 1080 × 1920 at 30 fps. Premium runs use the pinned HyperFrames renderer and must pass the selected quality checks. Still images are generated only for scenes marked `generated_image`; they use the connected Windows image endpoint and never request GPU video. The soundtrack-generation Stage sends its request to the connected Windows Atom Server and verifies the returned WAV hash and server-side loudness measurements. The Media Factory pauses for image review and final release approval. See [Create channel videos from a newsletter](docs/newsletter-video-workflow.md) for the workflow and [HyperFrames in Atom](docs/hyperframes.md) for runtime and compatibility details.
 
 `script-to-captions`, `linkedin-render-plan`, `audio-inspect`, and `video-validate` run on the Mac. `script-to-captions` reads a JSON object with a `cues` array. Each cue has `start_seconds`, `end_seconds`, and `text`. `linkedin-render-plan` reads a `scenes` array. Each scene has `video` and `duration_seconds`. It writes a 1080 × 1920 plan at 30 fps with safe areas. `image-to-motion`, `audio-inspect`, `video-validate`, and `scene-render` require FFmpeg. Install it with `brew install ffmpeg`.
 
@@ -105,7 +107,7 @@ What the inputs choose: a `deliverable-request` adds the written deliverables, a
 
 A brand profile enters the production as one JSON file, so a brand whose typefaces are font files cannot be used yet: name an installed font family instead, and the production refuses a profile with font files and says so.
 
-Everything runs on this machine: the agent Stages call `claude -p`, voice and transcription use the local models (`atom voice install`), and the render uses HyperFrames (`cd hyperframes && npm ci && npx hyperframes browser ensure`). Generated still images and the GPU render need an Atom Server; the `premium` quality profile, the only one, asks for at least three image scenes. `atom factory profiles` lists the composition, format and quality profiles, and each input accepts a profile JSON of your own.
+Factory media execution uses the paired Windows node for voice synthesis, speech transcription, soundtrack generation, audio mixing, generated still images, and premium HyperFrames rendering. Factory voice models are provisioned in an isolated, versioned server runtime; the Factory Stages have no local model fallback. Binary video and audio artifacts stream to and from the node with SHA-256 checks and a 24-hour cleanup window. Standalone `atom voice` commands remain local CLI utilities. See the [remote voice runtime implementation record](docs/issues/remote-voice-runtime.md) for acceptance checks and Windows validation status. The `premium` quality profile asks for at least three image scenes. `atom factory profiles` lists the composition, format and quality profiles, and each input accepts a profile JSON of your own.
 
 Every Factory has its own folder of definitions: `definitions/brand/` (`atom factory run brand identity-to-profile`), `definitions/newsletter-video/` and `definitions/short-video/` (see its README). Each Stage declares its Artifact inputs and outputs, its Skills and its acceptance criteria, and every Artifact has a contract that the runtime checks.
 
@@ -176,7 +178,7 @@ cd hyperframes
 npm ci
 ```
 
-Newsletter drafting and still-image generation need a connected Atom server. Local style previews, storyboard edits, effects, rendering, narration, transcription, audio mix, and review run on the Mac CPU. Install the pinned Kokoro and faster-whisper models with `atom voice install`; check readiness with `atom voice status`. `voice-generate` defaults to English; use `--language es` for Spanish. Pass `--voice` to a Factory Run to use a reviewed recording instead, and pass `--music` for licensed music. `scene-review` marks deterministic source checks separately from human aesthetic review.
+Newsletter drafting, still-image generation, Factory voice synthesis and transcription, Factory soundtrack generation and mixing, and premium HyperFrames rendering need a connected Atom Server. The first `atom start` on Server 0.6.27+ provisions pinned Kokoro and faster-whisper models in the server's isolated voice runtime; `atom status --details` and `atom skill list` report their readiness. Standalone `voice-generate` defaults to English; use `--language es` for Spanish. Pass `--voice` to a Factory Run to use a reviewed recording instead, and pass `--music` for licensed music. `scene-review` marks deterministic source checks separately from human aesthetic review.
 
 ## Choose the agent of each Stage
 
@@ -274,7 +276,7 @@ For a new client, replace `brew upgrade` with `brew install glyfo/atom/atom`.
 
 Enter the Windows IP and pairing code from `atom start`. `atom connect` verifies the network connection and authorization.
 
-Release tags: `cli-v0.5.115` here and `v0.5.0` in [atom-server](https://github.com/glyfo/atom-server). The Mac client and Windows server have separate version numbers and release tags. Run `atom --version` on each machine to see the installed package version. Updating the Homebrew client does not update the Windows server. To install a Server release, run the installer of atom-server again on the Windows host, then run `atom start` there. `atom status` reports whether text inference actually offloads model layers to CUDA; a detected RTX alone does not count as proof.
+Release tags: `cli-v0.5.115` here and `v0.6.27` in [atom-server](https://github.com/glyfo/atom-server). The Mac client and Windows server have separate version numbers and release tags. Run `atom --version` on each machine to see the installed package version. Updating the Homebrew client does not update the Windows server. To install a Server release, run the installer of atom-server again on the Windows host, then run `atom start` there. `atom status` reports whether text inference actually offloads model layers to CUDA; a detected RTX alone does not count as proof.
 
 ## Test Skills
 
