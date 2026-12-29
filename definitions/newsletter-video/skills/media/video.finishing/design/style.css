@@ -171,3 +171,15 @@
 .look-swiss .split-editorial .content{align-items:flex-start!important;text-align:left}
 .look-swiss .scene.hero-image.has-image .shade{background:linear-gradient(180deg,rgba(0,0,0,.18) 0%,rgba(0,0,0,.24) 40%,rgba(0,0,0,.66) 70%,rgba(0,0,0,.84) 100%)!important}
 .look-swiss .hero-image .content{justify-content:flex-end!important;padding-top:0!important}
+
+/* The story thread: one ticket in the upper left, in three states. */
+.thread{position:absolute;z-index:9;left:88px;top:150px;width:620px;padding:28px 36px;border-radius:30px;background:rgba(17,22,34,.94);border:4px solid #3a445e;box-shadow:0 26px 60px rgba(0,0,0,.5)}
+.thread small{display:flex;justify-content:space-between;font:800 32px var(--font-display);letter-spacing:.12em;text-transform:uppercase;color:#aab4ca}.thread small em{font:600 32px var(--font-display);letter-spacing:0;text-transform:none;font-style:normal;opacity:.7}
+.thread .v{margin:14px 0 0;font:800 60px/1.1 var(--font-display);color:#fff}.thread .bad{display:none;color:#ff8d73;text-decoration:line-through;text-decoration-thickness:6px}
+.thread .stamp{position:absolute;right:-28px;bottom:-34px;width:104px;height:104px;border-radius:50%;display:grid;place-items:center;font:800 60px var(--font-display);opacity:0;color:#0d111b}
+.thread .s-flawed{background:#ff6b4a}.thread .s-checking{background:#f4c36a}.thread .s-approved{background:#7ee6aa}
+.thread[data-state=flawed]{border-color:#ff6b4a}.thread[data-state=checking]{border-color:#f4c36a}.thread[data-state=approved]{border-color:#7ee6aa}
+.thread[data-state=flawed] .s-checking,.thread[data-state=flawed] .s-approved,.thread[data-state=checking] .s-flawed,.thread[data-state=checking] .s-approved,.thread[data-state=approved] .s-flawed,.thread[data-state=approved] .s-checking{visibility:hidden}
+.thumb .solved{position:absolute;left:24px;bottom:20px;padding:14px 28px;border-radius:16px;background:#7ee6aa;color:#0d111b;font:800 40px var(--font-display);opacity:0}
+.flow .caught{position:absolute;z-index:3;right:20px;top:-24px;padding:12px 24px;border-radius:14px;background:#ff6b4a;color:#14070a;font:800 34px var(--font-display);font-style:normal;opacity:0}
+.flow .card{position:relative}
