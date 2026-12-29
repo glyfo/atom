@@ -17,6 +17,7 @@ from . import scheduler
 from .acceptance import input_problems
 from .artifacts import contract_problems
 from .definitions import Snapshot, StageDefinition
+from .gates import gate_subject
 from .ports import AgentExecutor, ArtifactRef, ArtifactStore, Clock, CriterionVerdict, GateDecision, HumanGate, SkillExecutor, SkillRequest, SkillResult
 from .records import AttemptRecord, RecordStore, RunRecord
 from .safety import validate_identifier
@@ -166,15 +167,20 @@ class Coordinator:
                 return self._revision(run, status="failed", ended_at=iso(self.clock.now_unix_nano()))
 
     def gate_input(self, run_id: str, stage_id: str) -> ArtifactRef:
-        """The instance that a person is asked to decide on at a human Stage of a running Run."""
+        """What a person is asked to decide on at a human Stage of a running Run: the reference that a decision is recorded against."""
+        return gate_subject(self.gate_inputs(run_id, stage_id))
+
+    def gate_inputs(self, run_id: str, stage_id: str) -> list[ArtifactRef]:
+        """The instances that a person reads to decide at a human Stage of a running Run."""
         stage = self.snapshot.stages[stage_id]
         if stage.executor != "human":
             raise RunStateError(f"Stage '{stage_id}' is not a decision of a person")
         run = self.records.latest_run(run_id)
-        ref = self._current_input(run_id, run, stage.inputs[0], self._done_stages(run_id))
-        if ref is None:
+        done = self._done_stages(run_id)
+        refs = [self._current_input(run_id, run, artifact, done) for artifact in stage.inputs]
+        if any(ref is None for ref in refs):
             raise RunStateError(f"Stage '{stage_id}' has nothing to decide on yet")
-        return ref
+        return refs  # type: ignore[return-value]
 
     def rerun_stage(self, run_id: str, stage_id: str, reason: str) -> None:
         """Ask for a Stage to run again. It adds a pending revision, and the Stages that depend on it run again only if their input changes."""
@@ -348,8 +354,9 @@ class Coordinator:
 
     def _human(self, run_id: str, stage: StageDefinition, refs: list[ArtifactRef], outcome: _Outcome) -> None:
         gate = self.executors.human
-        decision = gate.decision(run_id, stage.id, refs[0]) if gate is not None else None
-        if decision is not None and decision.artifact_sha256 is not None and decision.artifact_sha256 != refs[0].sha256:
+        subject = gate_subject(refs)
+        decision = gate.decision(run_id, stage.id, subject) if gate is not None else None
+        if decision is not None and decision.artifact_sha256 is not None and decision.artifact_sha256 != subject.sha256:
             decision = None
         if decision is None:
             outcome.waiting = True
@@ -370,7 +377,8 @@ class Coordinator:
 
     def _outputs_of(self, stage: StageDefinition, refs: list[ArtifactRef], outcome: _Outcome) -> dict[str, Path]:
         if outcome.decision is not None and outcome.decision.approved:
-            return dict(outcome.decision.outputs) or {stage.outputs[0]: self.artifacts.resolve(refs[0])}
+            carried = {stage.outputs[0]: self.artifacts.resolve(refs[0])} if len(refs) == 1 and len(stage.outputs) == 1 else {}
+            return dict(outcome.decision.outputs) or carried
         return dict(outcome.result.outputs) if outcome.result else {}
 
     def _conclude(self, run_id: str, stage: StageDefinition, number: int, started: str, refs: list[ArtifactRef], outcome: _Outcome) -> AttemptRecord:

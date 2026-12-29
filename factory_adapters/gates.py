@@ -15,8 +15,8 @@ from factory_core.ports import ArtifactRef
 
 
 class AtomHumanGate(FileHumanGate):
-    def record(self, run_id: str, gate_id: str, artifact: ArtifactRef, approved: bool, role: str, reason: str = "", findings: Sequence[Mapping[str, str]] = ()) -> Path:  # type: ignore[override]
-        path = super().record(run_id, gate_id, artifact, approved, role, reason)
+    def record(self, run_id: str, gate_id: str, artifact: ArtifactRef, approved: bool, role: str, reason: str = "", findings: Sequence[Mapping[str, str]] = (), outputs: Mapping[str, Path] | None = None) -> Path:  # type: ignore[override]
+        path = super().record(run_id, gate_id, artifact, approved, role, reason, outputs)
         body = json.loads(path.read_text(encoding="utf-8"))
         body.update({"findings": [dict(item) for item in findings], "decided_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")})
         path.write_text(json.dumps(body, indent=2, sort_keys=True) + "\n", encoding="utf-8")

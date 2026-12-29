@@ -182,6 +182,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     decide.add_argument("--role", required=True, help="The role in which the person decides")
     decide.add_argument("--reject", action="store_true", help="Reject instead of approve")
     decide.add_argument("--reason", default="")
+    decide.add_argument("--output", action="append", default=[], metavar="ARTIFACT=FILE", help="A document that the approval gives, one for each output of the Stage, when it has several inputs or outputs")
     decide.add_argument("--stage", help="The Stage to decide, when more than one waits")
     decide.add_argument("--finding", action="append", default=[], metavar="TARGET:DEFECT[:NOTE]", help="What was found, one per defect (for example scene-2:text-in-image), so that defects can be counted across productions")
     for command, help_text in (("progress", "Show where a production is and what it waits for"), ("cost", "Show what the Skills of a production reported as cost")):
@@ -570,7 +571,8 @@ def main(argv: Optional[list[str]] = None) -> int:
                             if not target.strip() or not defect.strip():
                                 raise ProduceError(f"A finding is TARGET:DEFECT[:NOTE]; '{text}' is not")
                             findings.append({"target": target.strip(), "defect": defect.strip(), **({"note": note.strip()} if note.strip() else {})})
-                        output = bench.decide(not args.reject, args.role, args.reason, args.stage, findings)
+                        given = {name: Path(value) for name, value in parse_pairs(args.output, "output").items()}
+                        output = bench.decide(not args.reject, args.role, args.reason, args.stage, findings, given)
                     elif args.factory_command == "correct":
                         shows = dict(parse_pairs([text.replace(":", "=", 1) for text in args.show], "show"))
                         fixes = []
