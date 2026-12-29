@@ -42,7 +42,7 @@
 .flow .row{position:relative;display:flex;align-items:center;gap:30px;height:150px;margin-top:30px}
 .flow .node{flex:0 0 112px;height:112px;border-radius:50%;display:grid;place-items:center;background:#1a2233;border:3px solid #3a465f;color:#dfe5f2;z-index:2}
 .flow svg{width:56px;height:56px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-.flow .card{flex:1;height:150px;display:flex;flex-direction:column;justify-content:center;padding:0 40px;border-radius:30px;border:3px solid rgba(255,255,255,.1);background:#171e2d}
+.flow .card{flex:1;min-width:0;height:150px;display:flex;flex-direction:column;justify-content:center;padding:0 40px;border-radius:30px;border:3px solid rgba(255,255,255,.1);background:#171e2d}
 .flow .card small{font:800 32px var(--font-display);letter-spacing:.2em;color:#8e99b0}.flow .card b{font:750 52px/1.15 var(--font-display);color:#fff;white-space:nowrap}
 .flow .ok{position:absolute;right:30px;width:76px;height:76px;border-radius:50%;background:#7ee6aa;color:#0d111b;display:grid;place-items:center}.flow .ok svg{stroke-width:3.4;width:46px;height:46px}.flow .ok path{stroke-dasharray:24}
 .flow .rail{position:absolute;left:53px;top:315px;width:8px;height:720px;border-radius:9px;background:#27314a}.flow .rail u{position:absolute;left:0;top:0;width:100%;height:0;border-radius:9px;background:linear-gradient(#7ee6aa,#ff7757)}

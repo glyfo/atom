@@ -86,6 +86,10 @@ scenes.forEach((s,i)=>{
   s.classList.add('g-flow'); s.querySelectorAll('.three-panel').forEach(e=>e.remove());
   box.innerHTML=`<div class="flow"><h2>${esc(head)}</h2><div class="rail"><u></u></div>${steps.map((n,k)=>`<div class="row"><span class="node">${ico(icons[k===steps.length-1?4:k%4])}</span><div class="card"><small>${esc(T.stage)} ${k+1}</small><b>${esc(n)}</b></div><span class="ok">${ico('M5 12.5l4.5 4.5L19 7')}</span></div>`).join('')}</div>`;
   const rows=[...box.querySelectorAll('.row')], fill=box.querySelector('.rail u');
+  // a long step stays in its card: its size comes down until it fits, and only then does it take two lines
+  rows.forEach(r=>{const b=r.querySelector('.card b'),over=()=>b.scrollWidth>b.clientWidth+1;
+    for(let px=parseFloat(getComputedStyle(b).fontSize);px>40&&over();px-=2)b.style.fontSize=(px-2)+'px';
+    if(over()){b.style.setProperty('white-space','normal','important');b.style.lineHeight='1.08';}});
   if(V.steps==='one'){ // one step is on the screen at a time, as it is said
     const each=(d-.6)/rows.length;
     rows.forEach((r,k)=>{const from=k?a+k*each:a;r.insertAdjacentHTML('afterbegin',`<i class="count">${k+1} / ${rows.length}</i>`);
