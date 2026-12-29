@@ -12,7 +12,7 @@ import subprocess
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
-from atom_media import caption_burn, recipes
+from atom_media import caption_burn, recipes, story_thread
 from atom_media.errors import MediaError
 from atom_media.hyperframes import HYPERFRAMES_DIR, build_hyperframes_project, hyperframes_executable
 
@@ -99,6 +99,16 @@ def design_of(definitions: Path) -> Path:
     return found[0]
 
 
+def _thread(bundle: Path, scenes: Sequence[Mapping[str, Any]]) -> dict[str, Any] | None:
+    """The story thread that the blueprint declares, with the state of each scene in order. One that cannot be drawn is left out."""
+    blueprint = bundle / "video-blueprint.json"
+    declared = json.loads(blueprint.read_text(encoding="utf-8")).get("thread") if blueprint.is_file() else None
+    ids = [str(item.get("id")) for item in scenes]
+    if declared is None or story_thread.problems(declared, ids):
+        return None
+    return {**{key: declared[key] for key in story_thread.LIMITS}, "note": "Illustration", "states": [declared["states"][item] for item in ids]}
+
+
 def build(timeline: Path, words: Sequence[dict[str, Any]], workspace: Path, variant: str, design: Path, rules: Mapping[str, Any] | None = None, config: Mapping[str, Any] | None = None) -> tuple[Path, dict[str, Any]]:
     """The composition of the approved timeline with its finishing layer, in a copy under `workspace`: (project directory, what went into it)."""
     source = timeline if (timeline / "scene.json").is_file() else timeline / "project"
@@ -125,10 +135,14 @@ def build(timeline: Path, words: Sequence[dict[str, Any]], workspace: Path, vari
         "variant": config["variants"][variant], "texts": config["texts"], "title": _title(bundle, str(scene.get("title") or "")),
         "cta": {"label": "", "detail": "", **(style.get("call_to_action") or {})}, "accent": str(theme.get("accent") or "#ff7757"),
     }
+    data["thread"] = _thread(bundle, scene["scenes"])
     css = (design / "style.css").read_text(encoding="utf-8") + f":root{{--cap-top:{caption_burn.top_of_band() + 6}px}}"
     shutil.copyfile(design / "layer.js", project / "atom-finish.js")
     scripts = '<script src="atom-finish.js"></script>'
-    recipes_of_design = sorted(path for path in design.glob("*.js") if path.name != "layer.js")
+    if data["thread"]:
+        shutil.copyfile(design / "layer-thread.js", project / "atom-thread.js")
+        scripts += '<script src="atom-thread.js"></script>'
+    recipes_of_design = sorted(path for path in design.glob("*.js") if path.name not in {"layer.js", "layer-thread.js"})
     if any(data["drawn"]):
         three = sorted((HYPERFRAMES_DIR / "node_modules" / "three" / "build").glob("three*.min.js"))
         if not three:

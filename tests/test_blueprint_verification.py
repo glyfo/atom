@@ -43,7 +43,9 @@ def blueprint() -> dict:
         scene(3, Q[2], visual_mode="diagram", layout="process-flow", image_prompt="", asset_required=False, diagram_steps=STEPS),
         scene(4, Q[3], layout="evidence-card", visual_mode="generated_image"),
     ]
-    return {"title": "A bakery stops wasting flour", "narrative": {"language": "en", "opening": "A fifth of the flour was wasted", "beats": [s["narration"] for s in scenes], "closing": "Plan from the real stock"}, "scenes": scenes,
+    thread = {"label": "Flour order", "right": "Order 80 kg", "wrong": "Order 100 kg",
+              "states": {"hook": "flawed", "scene-1": "flawed", "scene-2": "checking", "scene-3": "checking", "scene-4": "approved", "cta": "approved"}}
+    return {"thread": thread, "title": "A bakery stops wasting flour", "narrative": {"language": "en", "opening": "A fifth of the flour was wasted", "beats": [s["narration"] for s in scenes], "closing": "Plan from the real stock"}, "scenes": scenes,
             "bookend_assets": {"hook": {"visual_direction": "wide", "scenario": SCENARIO, "image_prompt": PICTURE.replace("tray of fresh bread", "shop front lit and sharp")},
                                "cta": {"visual_direction": "close", "scenario": SCENARIO, "image_prompt": PICTURE.replace("tray of fresh bread", "single loaf")}}}
 

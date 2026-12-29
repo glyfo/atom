@@ -46,6 +46,19 @@ The subject of an `image_prompt` never carries writing: not a document, a signed
 
 The picture of a scene shows the place or the object where the idea of its sentence happens, not a mood that would fit any sentence. Test it before you answer: cover the headline; would a viewer guess what the scene is about from the picture alone? If the same picture would do for the sentence of another scene, it is not the picture of this one. A sentence about a rule that is forgotten shows the place where a rule is applied (a gate, a counter, a bench with its tool laid out), not a lamp or a desk.
 
+## The story thread: one object the viewer follows
+
+Write `thread` beside `scenes`: one concrete piece of work, taken as an example of what the newsletter talks about, that goes wrong in the first second and ends right.
+
+```json
+"thread": {"label": "Quote request", "right": "Price in EUR", "wrong": "Price in USD",
+  "states": {"hook": "flawed", "scene-1": "flawed", "scene-2": "flawed", "scene-3": "checking", "scene-4": "checking", "scene-5": "approved", "cta": "approved"}}
+```
+
+- `label` is at most 28 characters; `right` and `wrong` at most 24, and they differ. They are an illustration: never a figure or a name from the newsletter presented as fact.
+- `states` has `hook`, every scene and `cta`, each `flawed`, `checking` or `approved`. The hook is `flawed` and the closing is `approved`.
+- Write the narration so that it follows this object: the problem happens to it, the proposal changes what happens to it.
+
 ## Drawn scenes: show the idea when it can be drawn
 
 A photograph cannot show that something piles up and carries a mistake. When a sentence of the newsletter is about that (notes, messages, orders or requests that accumulate, with one that is wrong, ignored or caught), add `drawn` to that ONE scene: it is animated in 3D from your data. Use it once when the newsletter has such an idea, and never for a figure or a process (they have their own graphics). The scene keeps everything it had: its picture, its layout and its narration.

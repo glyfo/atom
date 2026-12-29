@@ -90,6 +90,14 @@ def blueprint_problems(blueprint: Mapping[str, object], brief: Mapping[str, obje
         quotes = scene.get("source_quotes")
         if not isinstance(quotes, list) or not quotes or not all(isinstance(item, str) and item.strip() and item in str(brief.get("source_text", "")) for item in quotes):
             problems.append(f"{name}: `source_quotes` must have one or more sentences copied word for word from `source_text`; at least one is missing or is not in the newsletter.")
+    rules = profile.get("composition_rules") if isinstance(profile.get("composition_rules"), dict) else {}
+    layout = rules.get("layout") if isinstance(rules.get("layout"), dict) else {}  # type: ignore[union-attr]
+    thread = blueprint.get("thread")
+    if thread is not None:
+        ids = ["hook", *(str(scene.get("id") or f"scene-{number}") for number, scene in enumerate(scenes, 1)), "cta"]
+        problems.extend(f"{item}." for item in recipes.thread_problems(thread, ids))
+    elif layout.get("story_thread"):
+        problems.append("Write `thread`, the one object that the viewer follows from its failure in the hook to its approval in the closing (see the story thread of the visual storytelling Skill).")
     drawn = [scene for scene in scenes if scene.get("drawn") is not None]
     if len(drawn) > recipes.MAXIMUM_DRAWN_SCENES:
         problems.append(f"{len(drawn)} scenes have `drawn`: keep it in {recipes.MAXIMUM_DRAWN_SCENES} scenes at most.")

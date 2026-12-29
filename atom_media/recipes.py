@@ -5,6 +5,8 @@ from __future__ import annotations
 
 from typing import Any, Mapping
 
+from atom_media.story_thread import problems as thread_problems  # noqa: F401 (the blueprint check asks for both here)
+
 RECIPES = ("accumulate",)
 OBJECTS = ("note", "mail", "box")
 ENDINGS = ("compress", "bury", "pull")
