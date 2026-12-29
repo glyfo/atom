@@ -1,6 +1,6 @@
 {
   "id": "editorial",
-  "version": "1.7.0",
+  "version": "1.8.0",
   "description": "A director-led editorial system with source-backed story beats, consistent typography, image-led bookends, and a clear conclusion.",
   "pattern": "hook-story-cta",
   "effects_recipe": "premium-v2",
@@ -268,6 +268,7 @@
     "minimum_words_in_a_page": 3
   },
   "layout": {
+    "motion_kit": "premium-1",
     "finishing": {
       "default": "signature",
       "caption_characters": 28,
