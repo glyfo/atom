@@ -32,6 +32,8 @@ class SkillRequest:
     criteria: Mapping[str, str] = field(default_factory=dict)
     produced: Mapping[str, Path] = field(default_factory=dict)
     params: Mapping[str, object] = field(default_factory=dict)
+    contracts: Mapping[str, Mapping[str, object]] = field(default_factory=dict)  # by output: format, required_fields, schema
+    resources: Mapping[str, Path] = field(default_factory=dict)  # by '<skill id>/<path>': the examples and references of the Skills
 
 
 @dataclass(frozen=True)

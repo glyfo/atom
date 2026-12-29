@@ -10,6 +10,8 @@ may show) belongs to the Factory and is changed in its definitions. A change of 
 | What | Where | Changed by |
 |---|---|---|
 | What an agent or a reviewer is told | the `SKILL.md` of an instructional Skill (`## section` blocks when a Skill needs several texts) | editing the file |
+| The shape of an output, which the agent is told | the Artifact: `required_fields` in `artifact.yaml`, and an optional `schema.json` beside it (told to the agent; only the required fields are checked) | editing the file |
+| Examples and longer knowledge of a Skill, which the agent can read | `examples/` and `references/` in the Skill folder | editing the files |
 | A limit, a list, a pattern, a threshold | the **profiles** that enter a production as Artifacts (`quality` -> `policy`, `composition` -> `imagery`, `format`, `brand`) | editing the profile that is given to `atom factory produce` |
 | Whether a Stage result is good enough | the `acceptance` criteria of the Stage (`deterministic`, `semantic` judged by a model, `human`) | editing the Stage |
 | Which Skills a Stage uses, in which order | the Stage and the Line | editing them |
