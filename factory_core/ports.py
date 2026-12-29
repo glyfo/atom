@@ -88,7 +88,6 @@ class GateDecision:
     reason: str = ""
     outputs: Mapping[str, Path] = field(default_factory=dict)
     artifact_sha256: str | None = None
-    decided_at: str = ""
 
 
 class ArtifactStore(Protocol):

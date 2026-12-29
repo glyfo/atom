@@ -142,7 +142,7 @@ def _artifact_schema(path: Path, problems: list[str]) -> dict[str, object] | Non
     return value
 
 
-DECISION_VALUES = ("decision", "role", "reason", "decided_at")
+DECISION_VALUES = ("decision", "role", "reason")
 
 
 def _from_decision_problems(raw: dict[str, object]) -> list[str]:

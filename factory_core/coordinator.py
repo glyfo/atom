@@ -390,7 +390,7 @@ class Coordinator:
             return False
         name = stage.outputs[0]
         fields = self.snapshot.artifacts[name].from_decision
-        text = filled_from_decision(outputs[name], fields, decision.approved, decision.role, decision.reason, decision.decided_at) if fields else None
+        text = filled_from_decision(outputs[name], fields, decision.approved, decision.role, decision.reason) if fields else None
         if text is None:
             return False
         target = self.workspace_root / run_id / stage.id / f"{number:03d}" / f"{name}.json"

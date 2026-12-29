@@ -803,7 +803,7 @@ def _check_carried(snapshot, stage, role: str, reason: str, carried: Path) -> No
     name = stage.outputs[0]
     if "reason" in after.from_decision.values() and not reason.strip():
         raise ProduceError(f"Approving '{stage.id}' needs --reason: '{name}' records it")
-    text = filled_from_decision(carried, after.from_decision, True, role, reason, "now") if after.from_decision else None
+    text = filled_from_decision(carried, after.from_decision, True, role, reason) if after.from_decision else None
     with tempfile.TemporaryDirectory() as temporary:
         content = carried
         if text is not None:
