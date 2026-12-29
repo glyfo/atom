@@ -9,7 +9,7 @@ import unittest
 
 from factory_core.artifacts import FileArtifactStore
 from factory_core.definitions import DefinitionError, load_definitions
-from factory_core.executors.agent import ClaudeCodeCli, HeadlessAgentExecutor, prompt_for
+from factory_core.executors.agent import ClaudeCodeCli, HeadlessAgentExecutor, answer_schema, prompt_for
 from factory_core.ports import SkillRequest
 
 
@@ -91,6 +91,10 @@ class AgentContractTests(unittest.TestCase):
         (folder / "link.md").symlink_to(self.root / "outside.md")
         with self.assertRaises(DefinitionError):
             self.load()
+
+    def test_a_remark_has_its_own_field(self) -> None:
+        self.assertIn("notes", answer_schema(("plan",), {})["properties"])
+        self.assertIn("put any remark in notes", self.prompt(self.request(self.load())))
 
     def test_the_examples_are_copied_into_the_workspace(self) -> None:
         write(self.root, "skills/garden/plan.method/references/soil/clay.md", "Clay holds water.\n")

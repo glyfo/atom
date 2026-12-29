@@ -49,6 +49,7 @@ def answer_schema(outputs: Sequence[str], criteria: Mapping[str, str]) -> dict[s
             "outputs": {"type": "object", "required": list(outputs), "properties": {name: {"type": "string"} for name in outputs}},
             "verdicts": {"type": "object", "properties": {name: verdict for name in criteria}},
             "not_covered": {"type": ["string", "null"]},
+            "notes": {"type": ["string", "null"]},
         },
     }
 
@@ -155,7 +156,8 @@ def prompt_for(request: SkillRequest, instructions: str, allowed_skills: Sequenc
         *_resource_lines(request),
         "Acceptance criteria. Give a verdict with a reason for each one:", *[f"- {name}: {sentence}" for name, sentence in request.criteria.items()], "",
         "If you cannot do the work with those Skills, return a reason in not_covered and do not improvise.",
-        "Answer with one JSON object: outputs (Artifact id to relative file path), verdicts (criterion id to {passed, reason}) and not_covered.",
+        "not_covered stops the work: leave it null when you wrote the outputs, and put any remark in notes.",
+        "Answer with one JSON object: outputs (Artifact id to relative file path), verdicts (criterion id to {passed, reason}), not_covered and notes.",
     ]
     return "\n".join(lines)
 
