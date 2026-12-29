@@ -347,7 +347,10 @@ def _write_factory_story_artifacts(
     }
     _write_json(output_dir / "directorial-treatment.json", treatment)
     _write_json(output_dir / "narrative.json", narrative)
+    # What only the director knows is not derived from the storyboard: the story thread stays through every assembly.
+    thread = _read_json_if_present(output_dir / "video-blueprint.json").get("thread")
     _write_json(output_dir / "video-blueprint.json", {
+        **({"thread": thread} if thread else {}),
         "source_content_brief": "content-brief.json",
         "resolved_media_profile": "resolved-media-profile.json",
         "narrative": narrative,
