@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
 from factory_core.artifacts import FileArtifactStore
 from factory_core.coordinator import Coordinator, Executors
-from factory_core.definitions import load_definitions
+from factory_core.definitions import DefinitionError, load_definitions
 from factory_core.gates import FileHumanGate
 from factory_adapters.produce import ProduceError, Workbench
 from factory_core.records import RecordStore
@@ -80,6 +81,44 @@ class GateDocumentTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DecisionFieldTests(unittest.TestCase):
+    """Fields that the decision fills, so that a person approves with one command."""
+
+    def setUp(self) -> None:
+        temporary = TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        invented(self.root, ("draft",), ("plan",))
+        write(self.root, "artifacts/plan/artifact.yaml", "id: plan\nversion: 0.0.1\nname: plan\ndescription: Invented.\nformat: json\ncontract:\n  required_fields:\n    - text\n    - approved_by\n    - why\n  from_decision:\n    approved_by: role\n    why: reason\n")
+        write(self.root, "given/draft.json", '{"text": "x"}')
+        self.snapshot = load_definitions(self.root, "garden", "planning")
+
+    def test_the_decision_fills_the_fields(self) -> None:
+        gate = FileHumanGate(self.root / "gates")
+        coordinator = Coordinator(self.snapshot, RecordStore(self.root / "records"), FileArtifactStore(self.root / "store"), Executors(human=gate), FakeClock(), self.root / "work")
+        run = coordinator.start({"draft": self.root / "given/draft.json"})
+        coordinator.advance(run)
+        gate.record(run, "plan.confirm", coordinator.gate_input(run, "plan.confirm"), True, "owner", "it fits")
+        self.assertEqual("done", coordinator.advance(run)["status"])
+        made = next((self.root / "store").rglob("plan.json"))
+        self.assertEqual({"text": "x", "approved_by": "owner", "why": "it fits"}, json.loads(made.read_text(encoding="utf-8")))
+
+    def test_what_cannot_be_made_is_refused_before_it_is_written(self) -> None:
+        draft = self.root / "given/draft.json"
+        Workbench._check_documents(self.snapshot, "plan.confirm", True, {}, "owner", "it fits", draft)
+        with self.assertRaisesRegex(ProduceError, "--reason"):
+            Workbench._check_documents(self.snapshot, "plan.confirm", True, {}, "owner", "", draft)
+        write(self.root, "given/draft.json", "{}")
+        with self.assertRaisesRegex(ProduceError, "--output plan=FILE"):
+            Workbench._check_documents(self.snapshot, "plan.confirm", True, {}, "owner", "it fits", draft)
+
+    def test_an_unknown_source_is_a_problem_of_the_definitions(self) -> None:
+        path = self.root / "artifacts/plan/artifact.yaml"
+        path.write_text(path.read_text(encoding="utf-8").replace("approved_by: role", "approved_by: mood"), encoding="utf-8")
+        with self.assertRaises(DefinitionError):
+            load_definitions(self.root, "garden", "planning")
 
 
 class WorkbenchChecksTests(unittest.TestCase):

@@ -17,7 +17,7 @@ from . import scheduler
 from .acceptance import input_problems
 from .artifacts import contract_problems
 from .definitions import Snapshot, StageDefinition
-from .gates import gate_subject
+from .gates import filled_from_decision, gate_subject
 from .ports import AgentExecutor, ArtifactRef, ArtifactStore, Clock, CriterionVerdict, GateDecision, HumanGate, SkillExecutor, SkillRequest, SkillResult
 from .records import AttemptRecord, RecordStore, RunRecord
 from .safety import validate_identifier
@@ -378,12 +378,31 @@ class Coordinator:
     def _outputs_of(self, stage: StageDefinition, refs: list[ArtifactRef], outcome: _Outcome) -> dict[str, Path]:
         if outcome.decision is not None and outcome.decision.approved:
             carried = {stage.outputs[0]: self.artifacts.resolve(refs[0])} if len(refs) == 1 and len(stage.outputs) == 1 else {}
-            return dict(outcome.decision.outputs) or carried
+            if outcome.decision.outputs:
+                return dict(outcome.decision.outputs)
+            return carried
         return dict(outcome.result.outputs) if outcome.result else {}
+
+    def _fill_from_decision(self, run_id: str, stage: StageDefinition, number: int, outputs: dict[str, Path], outcome: _Outcome) -> bool:
+        """When the approved input is carried forward, write into it the fields that the output takes from the decision."""
+        decision = outcome.decision
+        if decision is None or decision.outputs or len(outputs) != 1:
+            return False
+        name = stage.outputs[0]
+        fields = self.snapshot.artifacts[name].from_decision
+        text = filled_from_decision(outputs[name], fields, decision.approved, decision.role, decision.reason, decision.decided_at) if fields else None
+        if text is None:
+            return False
+        target = self.workspace_root / run_id / stage.id / f"{number:03d}" / f"{name}.json"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text, encoding="utf-8")
+        outputs[name] = target
+        return True
 
     def _conclude(self, run_id: str, stage: StageDefinition, number: int, started: str, refs: list[ArtifactRef], outcome: _Outcome) -> AttemptRecord:
         problems: list[str] = []
         outputs = self._outputs_of(stage, refs, outcome) if outcome.failure is None else {}
+        filled = self._fill_from_decision(run_id, stage, number, outputs, outcome)
         verdicts = {item.criterion_id: item for item in (outcome.result.verdicts if outcome.result else ())}
         criteria: list[dict[str, object]] = []
         if outcome.failure is None:
@@ -406,7 +425,7 @@ class Coordinator:
         accepted = outcome.failure is None and not problems
         if accepted:
             produced_by = {"factory_version": self.snapshot.factory_version, "line": self.snapshot.line.id, "stage": stage.id, "run": run_id}
-            carried = outcome.decision is not None and outcome.decision.approved and not outcome.decision.outputs
+            carried = outcome.decision is not None and outcome.decision.approved and not outcome.decision.outputs and not filled
             for artifact in stage.outputs:
                 version = self.snapshot.artifacts[artifact].version
                 made = self.artifacts.derive(refs[0], artifact, version, produced_by, "passed") if carried else self.artifacts.put(run_id, artifact, version, outputs[artifact], produced_by, "passed")

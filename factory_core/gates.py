@@ -6,6 +6,7 @@ A decision about a draft does not carry over to a changed draft: the next decisi
 from __future__ import annotations
 
 import dataclasses
+from datetime import datetime, timezone
 import hashlib
 import json
 from pathlib import Path
@@ -27,6 +28,19 @@ def gate_subject(refs: Sequence[ArtifactRef]) -> ArtifactRef:
         return refs[0]
     bound = "\n".join(f"{ref.type} {ref.sha256}" for ref in refs)
     return dataclasses.replace(refs[0], sha256=hashlib.sha256(bound.encode("utf-8")).hexdigest())
+
+
+def filled_from_decision(content: Path, fields: Mapping[str, str], approved: bool, role: str, reason: str, decided_at: str) -> str | None:
+    """The JSON content with the fields that the decision fills, or None when it is not a JSON object."""
+    values = {"decision": "approved" if approved else "rejected", "role": role, "reason": reason, "decided_at": decided_at}
+    try:
+        value = json.loads(content.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        return None
+    if not isinstance(value, dict):
+        return None
+    value.update({name: values[source] for name, source in fields.items()})
+    return json.dumps(value, ensure_ascii=False, indent=2)
 
 
 class FileHumanGate:
@@ -61,7 +75,8 @@ class FileHumanGate:
         if not role.strip():
             raise InvalidRecordError("gate decision", ["a decision needs the role that made it"])
         path = self._path(run_id, gate_id, artifact.sha256)
-        body = {"approved": approved, "role": role, "reason": reason, "artifact": artifact.artifact_id, "artifact_sha256": artifact.sha256}
+        body = {"approved": approved, "role": role, "reason": reason, "artifact": artifact.artifact_id, "artifact_sha256": artifact.sha256,
+                "decided_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
         if outputs:
             body["outputs"] = self._keep(run_id, gate_id, outputs)
         try:
@@ -84,4 +99,4 @@ class FileHumanGate:
             if not content.is_file() or hashlib.sha256(content.read_bytes()).hexdigest() != item["sha256"]:
                 raise CorruptRecordError(f"The output '{name}' of the decision at {path} is not the document that was given")
             outputs[name] = content
-        return GateDecision(bool(value["approved"]), str(value["role"]), str(value.get("reason", "")), outputs, artifact_sha256=artifact.sha256)
+        return GateDecision(bool(value["approved"]), str(value["role"]), str(value.get("reason", "")), outputs, artifact_sha256=artifact.sha256, decided_at=str(value.get("decided_at", "")))
