@@ -6,7 +6,7 @@ and artifacts/<artifact>/artifact.yaml.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import hashlib
 import json
 from pathlib import Path
@@ -32,6 +32,7 @@ class ArtifactDefinition:
     required_fields: tuple[str, ...]
     raw: dict[str, object]
     schema: dict[str, object] | None = None
+    from_decision: dict[str, str] = field(default_factory=dict)  # field of the content -> what of the decision fills it
 
 
 @dataclass(frozen=True)
@@ -121,7 +122,9 @@ def _stage(raw: dict[str, object]) -> StageDefinition:
 def _artifact(raw: dict[str, object], schema: dict[str, object] | None = None) -> ArtifactDefinition:
     contract = raw.get("contract")
     required = _strings(contract.get("required_fields")) if isinstance(contract, dict) else ()
-    return ArtifactDefinition(str(raw["id"]), str(raw["version"]), str(raw["format"]), required, raw, schema)
+    filled = contract.get("from_decision") if isinstance(contract, dict) else None
+    from_decision = {str(k): str(v) for k, v in filled.items()} if isinstance(filled, dict) else {}
+    return ArtifactDefinition(str(raw["id"]), str(raw["version"]), str(raw["format"]), required, raw, schema, from_decision)
 
 
 def _artifact_schema(path: Path, problems: list[str]) -> dict[str, object] | None:
@@ -137,6 +140,20 @@ def _artifact_schema(path: Path, problems: list[str]) -> dict[str, object] | Non
         problems.append(f"Artifact '{path.parent.name}': schema.json must be an object")
         return None
     return value
+
+
+DECISION_VALUES = ("decision", "role", "reason")
+
+
+def _from_decision_problems(raw: dict[str, object]) -> list[str]:
+    """`contract.from_decision` names the fields of a JSON content that the decision of a person fills."""
+    contract = raw.get("contract")
+    filled = contract.get("from_decision") if isinstance(contract, dict) else None
+    if filled is None:
+        return []
+    if raw.get("format") != "json" or not isinstance(filled, dict) or any(str(value) not in DECISION_VALUES for value in filled.values()):
+        return [f"Artifact '{raw.get('id')}': from_decision maps fields of a JSON content to " + ", ".join(DECISION_VALUES)]
+    return []
 
 
 def _skill_resources(raw: dict[str, object], directory: Path, problems: list[str]) -> tuple[tuple[str, str], ...]:
@@ -270,6 +287,7 @@ def _load_artifacts(root: Path, line: LineDefinition, stages: dict[str, StageDef
             if not (root / "artifacts" / artifact_id / "artifact.yaml").is_file():
                 problems.append(f"unknown Artifact '{artifact_id}'")
             continue
+        problems.extend(_from_decision_problems(raw))
         found[artifact_id] = _artifact(raw, _artifact_schema(root / "artifacts" / artifact_id / "schema.json", problems))
     return found
 

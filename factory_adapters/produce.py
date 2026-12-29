@@ -15,6 +15,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from dataclasses import dataclass
 from datetime import datetime
@@ -25,7 +26,7 @@ try:
 except ImportError:  # no lock on a system without it
     fcntl = None  # type: ignore[assignment]
 
-from factory_core.gates import gate_subject
+from factory_core.gates import filled_from_decision, gate_subject
 from factory_core.artifacts import FileArtifactStore, contract_problems
 from factory_core.coordinator import Executors
 from factory_core.definitions import Snapshot, load_definitions, validate_identifier
@@ -599,7 +600,7 @@ class Workbench:
             if state.run == run_id:
                 production.guard(state.line, run_id, "running")
         line = next(state.line for state in production.advance_free(self.id) if state.run == run_id)
-        self._check_documents(production.snapshots[line], stage_id, approved, outputs or {})
+        self._check_documents(production.snapshots[line], stage_id, approved, outputs or {}, role, reason, Path(_artifacts.resolve(ref)))
         gate.record(run_id, stage_id, ref, approved, role, reason, findings, outputs)
         self._record_feedback(run_id, stage_id, ref.artifact_id, approved, role, reason, findings)
         with keep_awake():
@@ -608,7 +609,7 @@ class Workbench:
         return self.progress()
 
     @staticmethod
-    def _check_documents(snapshot, stage_id: str, approved: bool, outputs: Mapping[str, Path]) -> None:  # type: ignore[no-untyped-def]
+    def _check_documents(snapshot, stage_id: str, approved: bool, outputs: Mapping[str, Path], role: str = "", reason: str = "", carried: Path | None = None) -> None:  # type: ignore[no-untyped-def]
         """Refuse documents that could not be accepted, before the decision is written: a decision is never replaced."""
         stage = snapshot.stages[stage_id]
         if not approved:
@@ -616,6 +617,8 @@ class Workbench:
                 raise ProduceError("A rejection gives no documents")
             return
         if not outputs and len(stage.inputs) == 1 and len(stage.outputs) == 1:
+            if carried is not None:
+                _check_carried(snapshot, stage, role, reason, carried)
             return
         if set(outputs) != set(stage.outputs):
             raise ProduceError(f"Approving '{stage_id}' needs one document for each output: " + " ".join(f"--output {name}=FILE" for name in stage.outputs))
@@ -792,6 +795,23 @@ def _seconds(attempt: Mapping[str, object]) -> int | None:
         return int((datetime.fromisoformat(str(attempt["ended_at"]).replace("Z", "+00:00")) - datetime.fromisoformat(str(attempt["started_at"]).replace("Z", "+00:00"))).total_seconds())
     except (KeyError, ValueError):
         return None
+
+
+def _check_carried(snapshot, stage, role: str, reason: str, carried: Path) -> None:  # type: ignore[no-untyped-def]
+    """Refuse an approval whose input cannot become the output: what the decision fills is added first."""
+    before, after = snapshot.artifacts[stage.inputs[0]], snapshot.artifacts[stage.outputs[0]]
+    name = stage.outputs[0]
+    if "reason" in after.from_decision.values() and not reason.strip():
+        raise ProduceError(f"Approving '{stage.id}' needs --reason: '{name}' records it")
+    text = filled_from_decision(carried, after.from_decision, True, role, reason) if after.from_decision else None
+    with tempfile.TemporaryDirectory() as temporary:
+        content = carried
+        if text is not None:
+            content = Path(temporary) / "content.json"
+            content.write_text(text, encoding="utf-8")
+        problems = ["its format differs from the input"] if before.format != after.format else contract_problems(after, content)
+    if problems:
+        raise ProduceError(f"Approving '{stage.id}' cannot make '{name}' from its input: {'; '.join(problems)}. Give it with --output {name}=FILE")
 
 
 def parse_pairs(items: Sequence[str], what: str) -> dict[str, str]:

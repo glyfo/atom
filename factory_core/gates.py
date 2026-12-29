@@ -29,6 +29,19 @@ def gate_subject(refs: Sequence[ArtifactRef]) -> ArtifactRef:
     return dataclasses.replace(refs[0], sha256=hashlib.sha256(bound.encode("utf-8")).hexdigest())
 
 
+def filled_from_decision(content: Path, fields: Mapping[str, str], approved: bool, role: str, reason: str) -> str | None:
+    """The JSON content with the fields that the decision fills, or None when it is not a JSON object."""
+    values = {"decision": "approved" if approved else "rejected", "role": role, "reason": reason}
+    try:
+        value = json.loads(content.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        return None
+    if not isinstance(value, dict):
+        return None
+    value.update({name: values[source] for name, source in fields.items()})
+    return json.dumps(value, ensure_ascii=False, indent=2)
+
+
 class FileHumanGate:
     """Layout: <root>/<run>/gates/<gate>/<sha256>.json, and the documents that a decision gave in <root>/<run>/gate-outputs/.
     It implements the HumanGate port."""
