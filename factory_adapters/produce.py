@@ -478,6 +478,11 @@ class Workbench:
         for run_id, stage_id, ref in production.decisions_wanted(self.id):  # a video that waits for its approval is rejected by the correction
             gate.record(run_id, stage_id, ref, False, role, reason, findings)
             self._record_feedback(run_id, stage_id, ref.artifact_id, False, role, reason, findings)
+            if run_id == previous_run:
+                # The Line that is corrected waits for this very decision: what was shown is what it delivered, so that the rest of it can be
+                # kept, and its Run is closed by the rejection before it is made again.
+                delivered = delivered or {name: ref for name in production.snapshots[line].stages[stage_id].outputs}
+                production._coordinator(line).advance(run_id)
         if delivered:
             ref = next(iter(delivered.values()))
             self._record_feedback(previous_run, "correction", ref.artifact_id, False, role, reason, findings)

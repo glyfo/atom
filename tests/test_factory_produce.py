@@ -268,6 +268,15 @@ class ProduceTests(unittest.TestCase):
         state = self.bench.correct([{"where": "scene-1", "kind": "script", "note": "weak opening"}], "editor")
         self.assertEqual(["faceless-intake", "short-video-production"], state["made_again"])
 
+    def test_a_line_that_waits_for_its_approval_can_be_corrected_and_is_given_what_was_shown(self) -> None:
+        state = self.start()
+        waiting = next(item for item in state["lines"] if item["status"] == "waiting")
+        self.bench.correction_kinds = {"picture": waiting["line"]}
+        state = self.bench.correct([{"where": "scene-1", "kind": "picture", "note": "it does not say the idea"}], "editor")
+        self.assertEqual([waiting["line"]], state["made_again"])
+        correction = json.loads((self.bench.directory / "corrections" / f"{waiting['line']}.json").read_text(encoding="utf-8"))
+        self.assertTrue(correction["delivered"])
+
     def test_a_correction_needs_a_kind_that_the_definitions_know(self) -> None:
         self.finished()
         self.bench.correction_kinds = {"picture": "short-video-production"}
