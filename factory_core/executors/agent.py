@@ -124,6 +124,26 @@ class CodexCli:
         return parse_json_text(last_message.read_text(encoding="utf-8"))
 
 
+def _contract_lines(request: SkillRequest) -> list[str]:
+    """What the content of each output must be, as its Artifact declares it."""
+    lines: list[str] = []
+    for name, contract in request.contracts.items():
+        directory = contract["format"] == "directory"
+        lines.append(f"- {name}: format {contract['format']}")
+        if contract["required_fields"]:
+            label = "required files" if directory else "required fields"
+            lines.append(f"  {label}: {', '.join(contract['required_fields'])}")
+        if "schema" in contract:
+            lines.append(f"  JSON Schema: {json.dumps(contract['schema'], ensure_ascii=False, separators=(',', ':'))}")
+    return ["Contract of each output:", *lines, ""] if lines else []
+
+
+def _resource_lines(request: SkillRequest) -> list[str]:
+    if not request.resources:
+        return []
+    return ["Examples and references of your Skills, read only, in the directory skills/:", *[f"- skills/{name}" for name in sorted(request.resources)], ""]
+
+
 def prompt_for(request: SkillRequest, instructions: str, allowed_skills: Sequence[str], inputs: Mapping[str, str]) -> str:
     lines = [
         "You are one executor of a production Stage. Follow only the instructions of the Skills below, and use no other Skill.",
@@ -131,6 +151,8 @@ def prompt_for(request: SkillRequest, instructions: str, allowed_skills: Sequenc
         "Inputs, read only, in the directory inputs/:", *[f"- {name}: {path}" for name, path in inputs.items()], "",
         "Write each output as a file in the directory outputs/ and name it in your answer by its Artifact id:",
         *[f"- {name}" for name in request.outputs], "",
+        *_contract_lines(request),
+        *_resource_lines(request),
         "Acceptance criteria. Give a verdict with a reason for each one:", *[f"- {name}: {sentence}" for name, sentence in request.criteria.items()], "",
         "If you cannot do the work with those Skills, return a reason in not_covered and do not improvise.",
         "Answer with one JSON object: outputs (Artifact id to relative file path), verdicts (criterion id to {passed, reason}) and not_covered.",
@@ -175,8 +197,18 @@ class HeadlessAgentExecutor:
         (request.workspace / "outputs").mkdir(exist_ok=True)
         return copied
 
+    def _skill_files(self, request: SkillRequest) -> None:
+        """Copy the examples and references of the Skills into the workspace. Copies, so that the definitions cannot be written to."""
+        directory = request.workspace / "skills"
+        shutil.rmtree(directory, ignore_errors=True)
+        for name, source in request.resources.items():
+            target = directory / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(source, target)
+
     def execute(self, request: SkillRequest, instructions: str, allowed_skills: Sequence[str]) -> SkillResult:
         copied = self._stage_inputs(request)
+        self._skill_files(request)
         prompt = prompt_for(request, instructions, allowed_skills, copied)
         with tempfile.TemporaryDirectory(prefix="agent-answer-") as scratch:
             schema, last_message = Path(scratch) / "schema.json", Path(scratch) / "last-message.txt"

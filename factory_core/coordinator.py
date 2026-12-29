@@ -293,7 +293,22 @@ class Coordinator:
         return outcome
 
     def _request(self, run_id: str, stage: StageDefinition, refs: list[ArtifactRef], number: int, workspace: Path, skill: str, produced: Mapping[str, Path] | None = None) -> SkillRequest:
-        return SkillRequest(run_id, stage.id, number, skill, tuple(refs), workspace, stage.outputs, dict(stage.acceptance), dict(produced or {}))
+        return SkillRequest(run_id, stage.id, number, skill, tuple(refs), workspace, stage.outputs, dict(stage.acceptance), dict(produced or {}), contracts=self._contracts(stage), resources=self._resources(stage))
+
+    def _contracts(self, stage: StageDefinition) -> dict[str, dict[str, object]]:
+        found: dict[str, dict[str, object]] = {}
+        for name in stage.outputs:
+            artifact = self.snapshot.artifacts[name]
+            contract: dict[str, object] = {"format": artifact.format, "required_fields": list(artifact.required_fields)}
+            if artifact.schema is not None:
+                contract["schema"] = artifact.schema
+            found[name] = contract
+        return found
+
+    def _resources(self, stage: StageDefinition) -> dict[str, Path]:
+        """Where each example and reference file of the Stage's Skills is, by '<skill id>/<path in the Skill>'."""
+        skills = (self.snapshot.skills[name] for name in stage.skills)
+        return {f"{skill.id}/{path}": skill.directory / path for skill in skills for path, _ in skill.resources}
 
     def _logic(self, run_id: str, stage: StageDefinition, refs: list[ArtifactRef], number: int, workspace: Path, outcome: _Outcome) -> None:
         executor = self.executors.logic

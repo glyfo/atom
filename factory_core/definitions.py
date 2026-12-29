@@ -31,6 +31,7 @@ class ArtifactDefinition:
     format: str
     required_fields: tuple[str, ...]
     raw: dict[str, object]
+    schema: dict[str, object] | None = None
 
 
 @dataclass(frozen=True)
@@ -42,6 +43,7 @@ class SkillDefinition:
     instructions: str
     raw: dict[str, object]
     directory: Path
+    resources: tuple[tuple[str, str], ...] = ()  # (path inside the Skill directory, SHA-256) of its examples and references
 
 
 @dataclass(frozen=True)
@@ -116,10 +118,39 @@ def _stage(raw: dict[str, object]) -> StageDefinition:
     )
 
 
-def _artifact(raw: dict[str, object]) -> ArtifactDefinition:
+def _artifact(raw: dict[str, object], schema: dict[str, object] | None = None) -> ArtifactDefinition:
     contract = raw.get("contract")
     required = _strings(contract.get("required_fields")) if isinstance(contract, dict) else ()
-    return ArtifactDefinition(str(raw["id"]), str(raw["version"]), str(raw["format"]), required, raw)
+    return ArtifactDefinition(str(raw["id"]), str(raw["version"]), str(raw["format"]), required, raw, schema)
+
+
+def _artifact_schema(path: Path, problems: list[str]) -> dict[str, object] | None:
+    """The optional schema.json next to artifact.yaml: the shape of the content, which the producer is told."""
+    if not path.is_file():
+        return None
+    try:
+        value = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
+        problems.append(f"Artifact '{path.parent.name}': schema.json is not valid JSON: {error}")
+        return None
+    if not isinstance(value, dict):
+        problems.append(f"Artifact '{path.parent.name}': schema.json must be an object")
+        return None
+    return value
+
+
+def _skill_resources(raw: dict[str, object], directory: Path, problems: list[str]) -> tuple[tuple[str, str], ...]:
+    """The files of examples/ and references/. A file that points outside the Skill directory is a problem."""
+    found: list[tuple[str, str]] = []
+    for folder in ("examples", "references"):
+        for path in sorted((directory / folder).rglob("*")):
+            if not path.is_file() or "__pycache__" in path.parts or path.name.startswith("."):
+                continue
+            if directory.resolve() not in path.resolve().parents:
+                problems.append(f"Skill '{raw.get('id')}': '{path.name}' leaves the Skill directory")
+                continue
+            found.append((path.relative_to(directory).as_posix(), hashlib.sha256(path.read_bytes()).hexdigest()))
+    return tuple(found)
 
 
 def _skill(raw: dict[str, object], directory: Path, problems: list[str]) -> SkillDefinition:
@@ -130,7 +161,7 @@ def _skill(raw: dict[str, object], directory: Path, problems: list[str]) -> Skil
         problems.append(f"Skill '{raw.get('id')}': the entrypoint leaves the Skill directory")
         target = directory
     instructions = target.read_text(encoding="utf-8") if entrypoint and target.is_file() and target.suffix == ".md" else ""
-    return SkillDefinition(str(raw["id"]), str(raw["version"]), str(implementation.get("type", "")), entrypoint, instructions, raw, directory)  # type: ignore[union-attr]
+    return SkillDefinition(str(raw["id"]), str(raw["version"]), str(implementation.get("type", "")), entrypoint, instructions, raw, directory, _skill_resources(raw, directory, problems))  # type: ignore[union-attr]
 
 
 def _check_graph(line: LineDefinition, stages: dict[str, StageDefinition], factory_outputs: tuple[str, ...], problems: list[str]) -> None:
@@ -193,6 +224,10 @@ def load_definitions(root: Path, factory_id: str, line_id: str) -> Snapshot:
         raise DefinitionError(problems)
     payload = {"factory": factory_raw, "line": line_raw, "stages": {k: v.raw for k, v in sorted(stages.items())},
                "skills": {k: [v.raw, v.instructions] for k, v in sorted(skills.items())}, "artifacts": {k: v.raw for k, v in sorted(artifacts.items())}}
+    # Added only when present, so that a set without them keeps the digest it had.
+    schemas = {k: v.schema for k, v in sorted(artifacts.items()) if v.schema is not None}
+    resources = {k: v.resources for k, v in sorted(skills.items()) if v.resources}
+    payload.update({key: value for key, value in (("schemas", schemas), ("resources", resources)) if value})
     digest = hashlib.sha256(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
     return Snapshot(str(factory_raw["id"]), str(factory_raw["version"]), line, stages, skills, artifacts, digest)
 
@@ -235,7 +270,7 @@ def _load_artifacts(root: Path, line: LineDefinition, stages: dict[str, StageDef
             if not (root / "artifacts" / artifact_id / "artifact.yaml").is_file():
                 problems.append(f"unknown Artifact '{artifact_id}'")
             continue
-        found[artifact_id] = _artifact(raw)
+        found[artifact_id] = _artifact(raw, _artifact_schema(root / "artifacts" / artifact_id / "schema.json", problems))
     return found
 
 
