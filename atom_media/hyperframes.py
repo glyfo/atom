@@ -18,6 +18,7 @@ from typing import Any, Callable
 
 from atom_media.animation import camera_of
 from atom_media.blocks import GPU_GRAPHICS
+from atom_media import premium_motion
 from atom_media.quality import require_premium_quality
 
 REPOSITORY = Path(__file__).resolve().parents[1]
@@ -294,6 +295,7 @@ def build_hyperframes_project(bundle_dir: Path, *, quality_scope: str | None = N
             font_families[str(role)] = family
             font_faces.append(f"@font-face{{font-family:'{family}';src:url('assets/{name}')}}")
 
+    kit = layout_tokens.get("motion_kit") == premium_motion.KIT
     scene_html, timeline_js = [], []
     cursor = 0.0
     for index, scene in enumerate(scenes):
@@ -356,15 +358,23 @@ def build_hyperframes_project(bundle_dir: Path, *, quality_scope: str | None = N
         elif graphic_id == "process-line-3d":
             steps_count = len(scene.get("diagram_steps") or [])
             graphic_html = f'<div class="three-panel" data-atom-graphic="process-line-3d" data-steps="{steps_count}" data-start="{start:.4f}" data-duration="{seconds:.4f}"><canvas aria-label="Three-dimensional process line with {steps_count} stations"></canvas></div>'
-        classes = "scene " + layout + ("" if metric else " no-metric")
+        classes = "scene " + layout + ("" if metric else " no-metric") + (" kit" if kit else "")
+        move = premium_motion.lead_move(layout, has_metric=bool(metric), steps=len(steps)) if kit else ""
+        if move in {"headline", "settle"} and headline_class == "headline":
+            headline = premium_motion.words(headline)
+        if move == "figure":
+            metric_html = metric_html.replace('<div class="metric">', '<div class="metric"><i class="rule"></i>', 1)
+        leak_html = '<div class="leak"></div>' if kit and index == 0 else ""
         image_style = " has-image" if image else ""
         scene_html.append(
             f'<section id="scene-{index}" class="{classes}{image_style} {block_classes}" data-track-index="{index}">'
             f'<div class="image-layer">{background}</div><div class="shade"{scrim_style}></div>'
             f'{graphic_html}<div class="content"><p class="eyebrow">{eyebrow}</p><h1 class="{headline_class}">{headline}</h1>'
-            f'{body_html}{metric_html}{diagram_html}{quote_html}{cta_html}</div>'
+            f'{body_html}{metric_html}{diagram_html}{quote_html}{cta_html}</div>{leak_html}'
             f'<div class="progress"><i></i></div></section>'
         )
+        if kit:
+            timeline_js.extend(premium_motion.moves(index, move, start, seconds, steps=len(steps)))
         transition = _scene_transition(scene)
         easing = "power3.out"
         timeline_js.append(f"tl.set('#scene-{index}',{{opacity:1,zIndex:{index+1}}},{start:.4f});")
@@ -495,7 +505,7 @@ blockquote{{border-left:10px solid var(--accent);padding:12px 0 12px 42px;margin
     )
     (root / "index.html").write_text(
         "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=1080,height=1920\"><title>Atom media composition</title>"
-        f"<style>{''.join(font_faces)}{css}</style><script src=\"assets/gsap.min.js\"></script></head><body>"
+        f"<style>{''.join(font_faces)}{css}{premium_motion.CSS if kit else ''}</style><script src=\"assets/gsap.min.js\"></script></head><body>"
         f'<div id="root" data-hf-root data-composition-id="atom-newsletter-video" data-start="0" data-duration="{float(duration):.4f}" data-fps="30" data-width="1080" data-height="1920">'
         f'{"".join(scene_html)}</div><script>window.__timelines=window.__timelines||{{}};const tl=gsap.timeline({{paused:true}});{"".join(timeline_js)}window.__timelines["atom-newsletter-video"]=tl;tl.seek(0);</script>{fit_script}{three_script}</body></html>',
         encoding="utf-8",
