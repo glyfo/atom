@@ -14,6 +14,7 @@ may show) belongs to the Factory and is changed in its definitions. A change of 
 | Examples and longer knowledge of a Skill, which the agent can read | `examples/` and `references/` in the Skill folder | editing the files |
 | A limit, a list, a pattern, a threshold | the **profiles** that enter a production as Artifacts (`quality` -> `policy`, `composition` -> `imagery`, `format`, `brand`) | editing the profile that is given to `atom factory produce` |
 | Whether a Stage result is good enough | the `acceptance` criteria of the Stage (`deterministic`, `semantic` judged by a model, `human`) | editing the Stage |
+| A decision of a person on several documents, or that gives several | a `human` Stage; the person gives each output with `atom factory decide ... --output artifact=FILE` | editing the Stage |
 | Which Skills a Stage uses, in which order | the Stage and the Line | editing them |
 | How a Skill runs, how the node is called, how time and cost are recorded | the code of Atom (`atom_media`, `factory_adapters`, `atom_skill`) | **a release** |
 

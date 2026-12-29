@@ -77,6 +77,7 @@ class HumanGate(Protocol):
 @dataclass(frozen=True)
 class GateDecision:
     """A decision of a person. When it approves and gives no outputs, the approved input is carried forward as the output.
+    That is possible only at a Stage with one input and one output: any other approval gives every output.
 
     When `artifact_sha256` is given, the decision applies to that content only. A decision about content that has since
     changed is stale and does not count.

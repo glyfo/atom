@@ -460,15 +460,14 @@ class PlanningAndDefinitions(unittest.TestCase):
                 load_definitions(copy, "toy", "brief-to-package")
             self.assertTrue(any("is a command, and an agent is given instructions only" in problem for problem in raised.exception.problems), raised.exception.problems)
 
-    def test_a_human_gate_needs_one_input_and_one_output(self) -> None:
+    def test_a_human_gate_can_read_several_inputs(self) -> None:
         with TemporaryDirectory() as temporary:
             copy = Path(temporary) / "d"
             shutil.copytree(FIXTURE, copy)
             stage = copy / "factories/toy/stages/draft.review.yaml"
             stage.write_text(stage.read_text(encoding="utf-8").replace("input_artifacts:\n  - draft\n", "input_artifacts:\n  - draft\n  - outline\n"), encoding="utf-8")
-            with self.assertRaises(DefinitionError) as raised:
-                load_definitions(copy, "toy", "brief-to-package")
-            self.assertTrue(any("exactly one input" in problem for problem in raised.exception.problems))
+            snapshot = load_definitions(copy, "toy", "brief-to-package")
+            self.assertEqual(("draft", "outline"), snapshot.stages["draft.review"].inputs)
 
 
 if __name__ == "__main__":

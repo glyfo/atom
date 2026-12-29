@@ -25,7 +25,8 @@ try:
 except ImportError:  # no lock on a system without it
     fcntl = None  # type: ignore[assignment]
 
-from factory_core.artifacts import FileArtifactStore
+from factory_core.gates import gate_subject
+from factory_core.artifacts import FileArtifactStore, contract_problems
 from factory_core.coordinator import Executors
 from factory_core.definitions import Snapshot, load_definitions, validate_identifier
 from factory_adapters import runtime_snapshot
@@ -514,10 +515,21 @@ class Workbench:
             raise ProduceError(f"The video ends at {end:.1f} s; there is nothing at {where} s")
         raise ProduceError("This production has no approved timeline to find the second in; name the scene")
 
+    @staticmethod
+    def _wanted_entry(production, artifacts, states, run: str, stage_id: str, ref) -> dict[str, object]:  # type: ignore[no-untyped-def]
+        """What waits for a person. With several documents to read or to give, they are all listed."""
+        entry: dict[str, object] = {"run": run, "stage": stage_id, "artifact": ref.artifact_id, "type": ref.type, "path": str(artifacts.resolve(ref))}
+        line = next(state.line for state in states if state.run == run)
+        stage = production.snapshots[line].stages[stage_id]
+        if len(stage.inputs) > 1 or len(stage.outputs) > 1:
+            entry["inputs"] = [{"type": item.type, "path": str(artifacts.resolve(item))} for item in production._coordinator(line).gate_inputs(run, stage_id)]
+            entry["outputs_to_give"] = list(stage.outputs)
+        return entry
+
     def progress(self) -> dict[str, object]:
         production, _gate, artifacts, _records = self._open()
         states = production.advance_free(self.id)
-        wanted = [{"run": run, "stage": stage, "artifact": ref.artifact_id, "type": ref.type, "path": str(artifacts.resolve(ref))} for run, stage, ref in production.decisions_wanted(self.id)]
+        wanted = [self._wanted_entry(production, artifacts, states, run, stage, ref) for run, stage, ref in production.decisions_wanted(self.id)]
         statuses = [state.status for state in states]
         status = "failed" if "failed" in statuses else "done" if all(item == "done" for item in statuses) else "waiting" if wanted else "running"
         config = agent_routing.from_saved(json.loads(self._setup_path.read_text(encoding="utf-8")).get("agents"))
@@ -575,7 +587,7 @@ class Workbench:
             return f"{type(error).__name__}: {error}"
 
     @alone
-    def decide(self, approved: bool, role: str, reason: str = "", stage: str | None = None, findings: Sequence[Mapping[str, str]] = ()) -> dict[str, object]:
+    def decide(self, approved: bool, role: str, reason: str = "", stage: str | None = None, findings: Sequence[Mapping[str, str]] = (), outputs: Mapping[str, Path] | None = None) -> dict[str, object]:
         """Record the decision of a person on what is waiting, and continue the production."""
         production, gate, _artifacts, _records = self._open()
         wanted = [item for item in production.decisions_wanted(self.id) if stage is None or item[1] == stage]
@@ -586,12 +598,30 @@ class Workbench:
         for state in production.advance_free(self.id):
             if state.run == run_id:
                 production.guard(state.line, run_id, "running")
-        gate.record(run_id, stage_id, ref, approved, role, reason, findings)
+        line = next(state.line for state in production.advance_free(self.id) if state.run == run_id)
+        self._check_documents(production.snapshots[line], stage_id, approved, outputs or {})
+        gate.record(run_id, stage_id, ref, approved, role, reason, findings, outputs)
         self._record_feedback(run_id, stage_id, ref.artifact_id, approved, role, reason, findings)
         with keep_awake():
             production.advance(self.id)
             self._repair(production)
         return self.progress()
+
+    @staticmethod
+    def _check_documents(snapshot, stage_id: str, approved: bool, outputs: Mapping[str, Path]) -> None:  # type: ignore[no-untyped-def]
+        """Refuse documents that could not be accepted, before the decision is written: a decision is never replaced."""
+        stage = snapshot.stages[stage_id]
+        if not approved:
+            if outputs:
+                raise ProduceError("A rejection gives no documents")
+            return
+        if not outputs and len(stage.inputs) == 1 and len(stage.outputs) == 1:
+            return
+        if set(outputs) != set(stage.outputs):
+            raise ProduceError(f"Approving '{stage_id}' needs one document for each output: " + " ".join(f"--output {name}=FILE" for name in stage.outputs))
+        problems = [f"{name}: {problem}" for name, path in outputs.items() for problem in contract_problems(snapshot.artifacts[name], Path(path))]
+        if problems:
+            raise ProduceError("The documents do not meet their contracts: " + "; ".join(problems))
 
     @property
     def evidence(self) -> EvidenceStore:
@@ -666,7 +696,7 @@ class Workbench:
     @staticmethod
     def _human_attributes(records, artifacts, gate, run, lines, stage_id, record) -> dict[str, object]:  # type: ignore[no-untyped-def]
         """What a person decided and how long the production waited for them: from the moment that the input was ready to the moment of the decision."""
-        decision = gate.extras(run, stage_id, artifacts.get(run, record["inputs"][0])) or None
+        decision = gate.extras(run, stage_id, gate_subject([artifacts.get(run, item) for item in record["inputs"]])) or None
         if decision is None:
             return {}
         found: dict[str, object] = {"aif.human.decided_at": decision.get("decided_at")}
