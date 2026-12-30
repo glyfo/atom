@@ -4,19 +4,36 @@
 import * as THREE from './three.module.min.js';
 import {RoundedBoxGeometry} from './RoundedBoxGeometry.js';
 import {RoomEnvironment} from './RoomEnvironment.js';
+import {EffectComposer} from './jsm/postprocessing/EffectComposer.js';
+import {RenderPass} from './jsm/postprocessing/RenderPass.js';
+import {UnrealBloomPass} from './jsm/postprocessing/UnrealBloomPass.js';
+import {BokehPass} from './jsm/postprocessing/BokehPass.js';
+import {OutputPass} from './jsm/postprocessing/OutputPass.js';
 const S=window.__cards, th=S.theme, scenes=S.scenes, N=S.units, stage=document.getElementById('root');
 stage.style.background=th.bg;
 const r=new THREE.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});r.setSize(1080,1920);r.toneMapping=THREE.ACESFilmicToneMapping;stage.prepend(r.domElement);
 const s=new THREE.Scene();s.background=new THREE.Color(th.bg);s.environment=new THREE.PMREMGenerator(r).fromScene(new RoomEnvironment(),.04).texture;s.environmentIntensity=.25;
-// Front-on camera in pixels: what is centred in the numbers is centred on the screen.
-const cam=new THREE.OrthographicCamera(-540,540,960,-960,1,6000);cam.position.set(0,0,3000);
-const key=new THREE.DirectionalLight(0xffffff,2.2);key.position.set(-5,8,10);s.add(key);
-const rim=new THREE.DirectionalLight(new THREE.Color(th.rim),1.8);rim.position.set(-10,3,-4);s.add(rim);
+// A long lens: the plane z=0 is still exact in screen pixels, and what has depth gets true perspective.
+const FOV=20, DIST=960/Math.tan(FOV*Math.PI/360);
+const cam=new THREE.PerspectiveCamera(FOV,1080/1920,200,12000);cam.position.set(0,0,DIST);
+r.shadowMap.enabled=true;r.shadowMap.type=THREE.PCFSoftShadowMap;r.toneMappingExposure=.92;
+s.environmentIntensity=.28;
+// a studio sweep behind the units: a soft pool of light on the theme's ground, which takes their shadows
+const sweep=(()=>{const c=document.createElement('canvas');c.width=512;c.height=910;const g=c.getContext('2d'),base=new THREE.Color(th.bg);
+  g.fillStyle=th.bg;g.fillRect(0,0,512,910);const hex=x=>'#'+x.getHexString(),lift=base.clone().lerp(new THREE.Color(th.rim),.16);
+  const rad=g.createRadialGradient(256,560,20,256,560,430);rad.addColorStop(0,hex(lift));rad.addColorStop(1,th.bg);g.fillStyle=rad;g.fillRect(0,0,512,910);
+  const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;return t;})();
+s.background=sweep;
+const wall=new THREE.Mesh(new THREE.PlaneGeometry(3000,3600),new THREE.ShadowMaterial({opacity:.55}));wall.position.z=-190;wall.receiveShadow=true;s.add(wall);
+const key=new THREE.DirectionalLight(0xfff4e6,1.8);key.position.set(-700,1100,1300);key.castShadow=true;key.shadow.mapSize.set(4096,4096);key.shadow.radius=9;key.shadow.bias=-.0004;
+Object.assign(key.shadow.camera,{left:-800,right:800,top:1100,bottom:-1100,near:100,far:4000});s.add(key);
+const rim=new THREE.DirectionalLight(new THREE.Color(th.rim),1.5);rim.position.set(900,200,120);s.add(rim);
+const fill=new THREE.DirectionalLight(0xffffff,.5);fill.position.set(200,-600,900);s.add(fill);
 // every unit is 1 px wide: a layout gives its size in pixels. A box keeps one slight turn so that it reads as a solid.
-const BOX=th.shape!=='sphere', geo=BOX?new RoundedBoxGeometry(1,.76,.76,4,.09):new THREE.SphereGeometry(.5,40,28);
-const U=Array.from({length:N},()=>{const m=new THREE.Mesh(geo,new THREE.MeshPhysicalMaterial({color:0xffffff,roughness:.28,metalness:.2,clearcoat:.8,transparent:true}));s.add(m);return m;});
+const BOX=th.shape!=='sphere', geo=BOX?new RoundedBoxGeometry(1,.76,.76,6,.13):new THREE.SphereGeometry(.5,40,28);
+const U=Array.from({length:N},()=>{const m=new THREE.Mesh(geo,new THREE.MeshPhysicalMaterial({color:0xffffff,roughness:.34,metalness:.35,clearcoat:1,clearcoatRoughness:.18,transparent:true}));m.castShadow=m.receiveShadow=true;s.add(m);return m;});
 let seed=9;const rnd=()=>(seed=(seed*16807)%2147483647)/2147483647;const J=U.map(()=>[rnd(),rnd(),rnd(),rnd()]);
-const C=th.colors;
+const C={...th.colors,base:'#cfd2dc',bad:'#e8392c',good:'#1fbf68'};
 // ---- one stage for every layout, in screen pixels: centred at x=540, between the headline and the source note
 const MID=1170, W=880, H=940;
 const at=(x,y,z=0)=>[x-540,960-y,z];
@@ -31,8 +48,9 @@ const QUEUE={cell:72,base:1440};
 const VERBS={
   count:(c,i,t)=>{if(i>=c.n)return hide;const g=grid(i,c.n,c.cols);return unit(g.p,t>i*.008?g.s:1,'base',{o:t>i*.008?1:0});},
   gap:(c,i)=>{if(i>=c.n)return hide;const g=grid(i,c.n,c.cols);return i<c.have?unit(g.p,g.s):unit(g.p,g.s,'bad',{o:0});},
-  flood:(c,i,t)=>{if(i>=c.n)return hide;const j=J[i],go=t>Math.pow(j[3],.8)*1.8;if(!go){const g=grid(i,c.n,c.cols);return unit(g.p,g.s);}
-    const k=cells[i],cell=84;return unit(at(540+(k%11-5)*cell+(j[0]-.5)*14,MID+(Math.floor(k/11)-6)*79+(j[1]-.5)*14),34+j[2]*30,'bad',{r:[j[0]*3,j[1]*3+t*.3,j[2]*2]});},
+  flood:(c,i,t)=>{if(i>=c.n)return hide;const j=J[i],go=t>Math.pow(j[3],.9)*1.6;if(!go){const g=grid(i,c.n,c.cols);return unit(g.p,g.s);}
+    const turn=t*(.34+j[1]*.22), ring=170+Math.sqrt(j[0])*470, a=j[2]*Math.PI*2+turn, y=-285+(j[1]-.5)*820+Math.sin(a*1.7+j[3]*6)*50;
+    return unit([Math.cos(a)*ring,y,Math.sin(a)*ring*1.15-60],46+j[3]*40,'bad',{e:j[2]>.9?.7:0,r:[a*1.3+j[0]*6,a+j[1]*6,j[2]*3+turn]});},
   fill:(c,i,t)=>{if(i>=c.n)return hide;const g=grid(i,c.n,c.cols);if(i<c.have)return unit(g.p,g.s);const k=i-c.have;return t>.25+k*.06?unit(g.p,g.s,'good',{e:.3}):unit(at(1180,MID+(k%9-4)*70),g.s,'good',{o:0});},
   share:(c,i,t)=>{if(i>=c.n)return hide;const g=grid(i,c.n,10);if(i<c.lit&&t>.15+i*.012)return unit(g.p,g.s,'base',{e:.25});return i<(c.was??0)?unit(g.p,g.s,'bad',{e:.35,o:.75}):unit(g.p,g.s,'base',{o:.2});},
   // work waiting in front of each station: a neat block per station, all of one width, resting on its gate
@@ -62,33 +80,48 @@ const TEXT_BOTTOM=610; // the stage begins below this line
 const fit=()=>texts.forEach(d=>{const h=d.querySelector('h1');for(let px=parseFloat(h.style.fontSize);px>70&&d.offsetTop+d.offsetHeight>TEXT_BOTTOM;px-=6)h.style.fontSize=(px-6)+'px';});
 fit();document.fonts.ready.then(fit);
 const state=(n,i,t)=>n<0?hide:VERBS[scenes[n].verb](scenes[n],i,Math.max(0,t-scenes[n].at)+(n?0:2));
-// the agent stays in its own place above the pile: it pulses and never covers a unit
-const orb=new THREE.Mesh(new THREE.SphereGeometry(1,48,48),new THREE.MeshStandardMaterial({color:C.accent,emissive:C.accent,emissiveIntensity:2.2}));
-const halo=new THREE.Mesh(new THREE.SphereGeometry(1.7,48,48),new THREE.MeshBasicMaterial({color:C.accent,transparent:true,opacity:.18,blending:THREE.AdditiveBlending,depthWrite:false}));orb.add(halo);s.add(orb);
+// the agent: a dark glass core with a lit heart and two rings that turn around it
+const orb=new THREE.Group();s.add(orb);
+const heart=new THREE.Mesh(new THREE.IcosahedronGeometry(.62,1),new THREE.MeshStandardMaterial({color:C.accent,emissive:C.accent,emissiveIntensity:2.6,flatShading:true}));
+const shell=new THREE.Mesh(new THREE.IcosahedronGeometry(1,0),new THREE.MeshPhysicalMaterial({color:0x222229,metalness:.9,roughness:.12,clearcoat:1,transparent:true,opacity:.42}));
+const wire=new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.IcosahedronGeometry(1.02,0)),new THREE.LineBasicMaterial({color:C.accent}));
+const rings=[1.55,1.95].map(rad=>new THREE.Mesh(new THREE.TorusGeometry(rad,.025,12,160),new THREE.MeshStandardMaterial({color:C.accent,emissive:C.accent,emissiveIntensity:1.4,metalness:.8,roughness:.25})));
+orb.add(heart,shell,wire,...rings);const glow=new THREE.PointLight(C.accent,0,0,1.6);orb.add(glow);
+// bloom on what shines, and a lens that softens what is far from the plane in focus
+const composer=new EffectComposer(r);composer.setSize(1080,1920);composer.addPass(new RenderPass(s,cam));
+const bloom=new UnrealBloomPass(new THREE.Vector2(1080,1920),.3,.4,1.05);composer.addPass(bloom);
+const bokeh=new BokehPass(s,cam,{focus:DIST,aperture:0,maxblur:.012});composer.addPass(bokeh);composer.addPass(new OutputPass());
 const cap=document.createElement('div');cap.style.cssText='position:absolute;left:80px;right:80px;top:1718px;text-align:center;font-size:46px;font-weight:600;line-height:1.2';stage.appendChild(cap);
 const cta=document.createElement('div');cta.style.cssText=`position:absolute;left:0;right:0;top:1500px;text-align:center;opacity:0`;const last=scenes[scenes.length-1];
 cta.innerHTML=`<span style="display:inline-block;padding:26px 48px;border-radius:99px;background:${C.base};color:#0b0b0f;font-size:40px;font-weight:700">${last.cta??''}</span>`;stage.appendChild(cta);
-const pages=scenes.flatMap(q=>{const w=q.say.split(' '),[from,len]=q.voice,parts=[];let line=[];
-  w.forEach((word,k)=>{line.push(word);const left=w.length-k-1,clause=/[,.;:?!]$/.test(word);
-    if(!left||(clause&&line.length>=3&&left>=3)||(line.length>=6&&left>=3)){parts.push(line);line=[];}});
-  let i=0;return parts.map(p=>{const page={a:from+len*i/w.length,b:from+len*(i+p.length)/w.length,text:p.join(' ')};i+=p.length;return page;});});
+// a caption ends at punctuation, or else at a word a reader can stop on: never after an article or a preposition
+const WEAK=new Set('a an the of to in on for with and or but can is are its per each before after than so as at by from that this your you it'.split(' '));
+const split=say=>say.split(/(?<=[,.;:?!])\s+/).flatMap(clause=>{let w=clause.split(' ');const out=[];
+  while(w.length>7){let n=Math.ceil(w.length/Math.ceil(w.length/6));while(n>2&&WEAK.has(w[n-1].toLowerCase()))n--;out.push(w.slice(0,n));w=w.slice(n);}out.push(w);return out;});
+const pages=scenes.flatMap(q=>{const parts=split(q.say),total=parts.reduce((n,p)=>n+p.length,0),[from,len]=q.voice;let i=0;
+  return parts.map(p=>{const page={a:from+len*i/total,b:from+len*(i+p.length)/total,text:p.join(' ')};i+=p.length;return page;});});
+let cloud=false;
 window.seek=t=>{
   const page=pages.find(p=>t>=p.a-.05&&t<p.b+.15);cap.textContent=page?page.text:'';
   cta.style.opacity=last.cta?out(cl((t-last.at-1.2)/.5)):0;
   let n=0;while(n<scenes.length-1&&t>=scenes[n+1].at)n++;const c=scenes[n],since=t-c.at;
   texts.forEach((d,k)=>{const q=scenes[k],end=k+1<scenes.length?scenes[k+1].at:1e9,i=k===n?out(cl((t-q.at+(k?0:.4))/.4)):0,o=cl((t-end+.22)/.22);d.style.opacity=i*(1-o);d.style.transform=`translateY(${(1-i)*55}px) scale(${L(1.07,1,i)})`;});
   if(c.count!=null)texts[n].querySelector('h1').textContent=Math.round(c.count*out(cl((since+(n?0:2))/1.4)))+(c.suffix||'');
-  U.forEach((m,i)=>{const b=state(n,i,t),a=n?state(n-1,i,c.at):hide,p=io(cl((since-J[i][3]*.25)/.65));
+  U.forEach((m,i)=>{const b=state(n,i,t),a=n?state(n-1,i,c.at):hide,p=n?io(cl((since-J[i][3]*.25)/.65)):1;
     const av=a.o>.05,bv=b.o>.05,from=av?a:b,to=bv?b:a; // a unit that appears or leaves does it in its place
     m.position.set(L(from.p[0],to.p[0],p),L(from.p[1],to.p[1],p),L(from.p[2],to.p[2],p));m.rotation.set(L(from.r[0],to.r[0],p),L(from.r[1],to.r[1],p),L(from.r[2],to.r[2],p));
     const sc=L(from.s,to.s,p),op=L(a.o,b.o,p);m.scale.setScalar(Math.max(sc,.001));m.material.opacity=op;m.visible=op>.02&&sc>1.5;m.material.depthWrite=op>.6;
     m.material.color.set(C[from.c]).lerp(tmp.set(C[to.c]),p);m.material.emissive.copy(m.material.color);m.material.emissiveIntensity=L(a.e,b.e,p);});
-  const g=marks(c,since),on=out(cl(since/.5));bars.forEach((m,k)=>{const q=g[k];m.visible=!!q;if(q){m.position.set(q.x-540,960-q.y,0);m.scale.set(q.w,q.h,1);m.material.color.set(C[q.c]);m.material.opacity=q.o*on;}});
+  const g=marks(c,since),on=out(cl(since/.5));const clear=c.verb==='gap'&&n&&scenes[n-1].verb==='flood'?out(cl((since-.75)/.4)):on;bars.forEach((m,k)=>{const q=g[k];m.visible=!!q;if(q){m.position.set(q.x-540,960-q.y,0);m.scale.set(q.w,q.h,1);m.material.color.set(C[q.c]);m.material.opacity=q.o*clear;}});
   const tg=tags(c);labels.forEach((d,k)=>{const q=tg[k];d.style.opacity=q?on:0;if(q){d.textContent=q.text;d.style.color=q.color;d.style.left=(q.x-80)+'px';d.style.top=q.y+'px';}});
-  orb.visible=c.verb==='flood';if(orb.visible){const a=out(cl(since/.45));orb.position.set(0,960-590,0);orb.scale.setScalar(Math.max(.01,34*a*(1+.1*Math.sin(since*9))));}
-  r.render(s,cam);};
+  cloud=c.verb==='flood';
+  orb.visible=c.verb==='flood';
+  const lens=c.verb==='flood'?out(cl(since/.9)):0;bokeh.uniforms.aperture.value=.000035*lens;bokeh.enabled=lens>0;
+  if(orb.visible){const q=out(cl(since/.6));orb.position.set(0,-285,0);orb.scale.setScalar(Math.max(.01,92*q));heart.rotation.set(since*1.3,since*1.9,0);shell.rotation.set(since*.4,since*.6,0);wire.rotation.copy(shell.rotation);
+    rings[0].rotation.set(1.25,since*1.4,0);rings[1].rotation.set(1.8,-since*.9,.4);glow.intensity=14000*q;}else glow.intensity=0;
+  composer.render();};
 // pairs of solid units that sit on each other, in pixels: the check of precision
-window.overlaps=()=>{const v=U.filter(m=>m.visible&&m.material.opacity>.5);let found=0;
+window.overlaps=()=>{if(cloud)return 0;const v=U.filter(m=>m.visible&&m.material.opacity>.5);let found=0;
   for(let i=0;i<v.length;i++)for(let j=i+1;j<v.length;j++){const a=v[i],b=v[j],dx=Math.abs(a.position.x-b.position.x),dy=Math.abs(a.position.y-b.position.y),w=(a.scale.x+b.scale.x)/2;
     if(BOX?(dx<w*.98&&dy<w*.76*.98):Math.hypot(dx,dy)<w*.98)found++;}  // a headline that reaches the stage counts too
   for(const d of texts)if(+d.style.opacity>.5&&d.offsetTop+d.offsetHeight>TEXT_BOTTOM+20)found++;

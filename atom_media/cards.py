@@ -8,12 +8,14 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import random
 import re
 import shutil
 import struct
 import subprocess
 import tempfile
+import time
 import wave
 from pathlib import Path
 from typing import Any, Callable, Mapping
@@ -141,6 +143,31 @@ def sound(video: Mapping[str, Any], duration: float, output: Path) -> None:
         audio.writeframes(b"".join(struct.pack("<h", int(max(-1.0, min(1.0, v)) * 32000)) for v in buffer))
 
 
+ADDONS = ("postprocessing/EffectComposer.js", "postprocessing/RenderPass.js", "postprocessing/UnrealBloomPass.js", "postprocessing/BokehPass.js", "postprocessing/OutputPass.js")
+IMPORT = re.compile(r"""(from\s+)(['"])([^'"]+)\2""")
+
+
+def _copy_addons(source: Path, assets: Path) -> None:
+    """The post-processing of three.js and every file it imports, with the bare `three` import pointed at the copy of the project."""
+    pending, seen = list(ADDONS), set()
+    while pending:
+        relative = pending.pop()
+        if relative in seen:
+            continue
+        seen.add(relative)
+        origin = source / relative
+        if not origin.is_file():
+            raise MediaError(f"The cards engine needs {origin}")
+        text = origin.read_text(encoding="utf-8")
+        for match in IMPORT.finditer(text):
+            if match.group(3).startswith("."):
+                pending.append(os.path.normpath(os.path.join(os.path.dirname(relative), match.group(3))).replace(os.sep, "/"))
+        up = "../" * (relative.count("/") + 1)
+        target = assets / "jsm" / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(IMPORT.sub(lambda match: f"{match.group(1)}'{up}three.module.min.js'" if match.group(3) == "three" else match.group(0), text), encoding="utf-8")
+
+
 def build_project(video: Mapping[str, Any], duration: float, project: Path) -> Path:
     """A self-contained HyperFrames project that draws the cards on its one timeline."""
     assets = project / "assets"
@@ -155,6 +182,7 @@ def build_project(video: Mapping[str, Any], duration: float, project: Path) -> P
     for name, folder in (("RoundedBoxGeometry.js", "geometries"), ("RoomEnvironment.js", "environments")):
         text = (three / "examples" / "jsm" / folder / name).read_text(encoding="utf-8")
         (assets / name).write_text(text.replace("from 'three';", "from './three.module.min.js';"), encoding="utf-8")
+    _copy_addons(three / "examples" / "jsm", assets)
     css = (REPOSITORY / "media-blocks/cards-engine.css").read_text(encoding="utf-8")
     encoded = json.dumps(video, ensure_ascii=False).replace("<", "\\u003c")
     (project / "index.html").write_text(
@@ -176,14 +204,32 @@ def overlaps(project: Path, video: Mapping[str, Any], duration: float) -> list[s
     return [f"scene {i + 1}: {count} things overlap" for i, count in enumerate(json.loads(done.stdout)) if count]
 
 
-def render(cards: Mapping[str, Any], workspace: Path, speak: Callable[[str, Path], None], draw: Callable[[Path, Path], Mapping[str, Any]]) -> tuple[Path, dict[str, Any]]:
+# a node that drops for a moment is tried again; any other failure is not
+TRANSIENT = ("Cannot connect", "timed out", "Connection reset", "Connection refused", "Host is down")
+RETRY_PAUSES = (10.0, 30.0, 90.0)
+MUSIC_GAIN = 0.3
+
+
+def patient(work: Callable[[], Any], sleep: Callable[[float], None] = time.sleep) -> Any:
+    """What `work` returns, trying again after a pause when the connection to the node failed."""
+    for pause in (*RETRY_PAUSES, None):
+        try:
+            return work()
+        except Exception as error:  # the client and the media errors carry the cause in their text
+            if pause is None or not any(text in str(error) for text in TRANSIENT):
+                raise
+            sleep(pause)
+
+
+def render(cards: Mapping[str, Any], workspace: Path, speak: Callable[[str, Path], None], draw: Callable[[Path, Path], Mapping[str, Any]],
+           music: Callable[[float, Path], None] | None = None) -> tuple[Path, dict[str, Any]]:
     """The video of the cards: each line spoken (`speak`), the frames drawn (`draw`), the sound mixed under them. Returns it with its report."""
     workspace.mkdir(parents=True, exist_ok=True)
     voices: list[Path] = []
     seconds: list[float] = []
     for number, scene in enumerate(cards["scenes"], 1):
         path = workspace / f"voice-{number}.wav"
-        speak(str(scene["say"]), path)
+        patient(lambda: speak(str(scene["say"]), path))
         with wave.open(str(path)) as audio:
             seconds.append(audio.getnframes() / audio.getframerate())
         voices.append(path)
@@ -193,13 +239,19 @@ def render(cards: Mapping[str, Any], workspace: Path, speak: Callable[[str, Path
     if found:
         raise MediaError("; ".join(found))
     silent, effects, output = workspace / "silent.mp4", workspace / "effects.wav", workspace / "cards-video.mp4"
-    drawn = draw(project, silent)
+    drawn = patient(lambda: draw(project, silent))
     sound(video, duration, effects)
     inputs = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", str(silent), "-i", str(effects)]
     for voice in voices:
         inputs += ["-i", str(voice)]
+    bed = workspace / "music.wav"
+    if music is not None:
+        patient(lambda: music(duration + 0.5, bed))
+        inputs += ["-i", str(bed)]
     chain = ";".join(f"[{i + 2}:a]adelay={int(scene['voice'][0] * 1000)}[v{i}]" for i, scene in enumerate(video["scenes"]))
-    mix = f"{chain};[1:a]volume=0.55[fx];[fx]" + "".join(f"[v{i}]" for i in range(len(voices))) + f"amix=inputs={len(voices) + 1}:normalize=0:duration=first,loudnorm=I=-16:TP=-1.5[a]"
+    mix = f"{chain};[1:a]volume=0.55[fx];[fx]" + "".join(f"[v{i}]" for i in range(len(voices))) + (f"[m]" if music is not None else "") + f"amix=inputs={len(voices) + (2 if music is not None else 1)}:normalize=0:duration=first,loudnorm=I=-16:TP=-1.5[a]"
+    if music is not None:
+        mix = f"[{len(voices) + 2}:a]volume={MUSIC_GAIN}[m];" + mix
     done = subprocess.run([*inputs, "-filter_complex", mix, "-map", "0:v", "-map", "[a]", "-c:v", "copy", "-ar", "48000", "-c:a", "aac", "-movflags", "+faststart", str(output)], capture_output=True, text=True, check=False, timeout=600)
     if done.returncode != 0:
         raise MediaError(f"ffmpeg could not mix the sound: {done.stderr.strip()[-600:]}")
