@@ -1,0 +1,17 @@
+id: cards.approve
+version: 1.0.0
+name: Approve the scene cards
+objective: Record a person's decision on the cards before anything is spoken or drawn.
+
+input_artifacts:
+  - scene-cards
+
+output_artifacts:
+  - approved-scene-cards
+
+execution:
+  mode: guided
+  executor: human
+
+acceptance:
+  decision-recorded: The decision and the role that made it are recorded.

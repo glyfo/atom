@@ -1,0 +1,21 @@
+id: cards.verify
+version: 1.0.0
+name: Check the scene cards
+objective: Check the verbs, quantities, texts and figures of the cards against the newsletter.
+
+input_artifacts:
+  - content-brief
+  - scene-cards-draft
+
+output_artifacts:
+  - scene-cards
+
+execution:
+  mode: deterministic
+  executor: logic
+
+skills:
+  - cards.verification
+
+acceptance:
+  cards-hold: Every card can be drawn and every figure is one the newsletter states.

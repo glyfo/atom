@@ -1,0 +1,7 @@
+id: cards-video
+version: 1.0.0
+name: Cards video
+description: The video drawn from the approved cards, with its sound.
+format: video/mp4
+contract:
+  kind: video/mp4

@@ -1,0 +1,7 @@
+id: cards.verification
+version: 1.0.0
+name: Card verification
+description: Check that the scene cards can be drawn and that every figure is stated by the newsletter.
+implementation:
+  type: executable
+  entrypoint: run.py

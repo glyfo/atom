@@ -1,0 +1,17 @@
+id: cards.review
+version: 1.0.0
+name: Approve the video
+objective: Record a person's decision on the finished video of the cards.
+
+input_artifacts:
+  - cards-video
+
+output_artifacts:
+  - approved-cards-video
+
+execution:
+  mode: guided
+  executor: human
+
+acceptance:
+  decision-recorded: The decision and the role that made it are recorded.

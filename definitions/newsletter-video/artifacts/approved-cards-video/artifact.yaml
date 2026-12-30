@@ -1,0 +1,7 @@
+id: approved-cards-video
+version: 1.0.0
+name: Approved cards video
+description: The video of the cards that a person approved.
+format: video/mp4
+contract:
+  kind: video/mp4

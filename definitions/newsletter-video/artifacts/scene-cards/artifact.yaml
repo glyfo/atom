@@ -1,0 +1,10 @@
+id: scene-cards
+version: 1.0.0
+name: Scene cards
+description: The checked source of a video: a verb, its quantities, the words and the spoken line of each scene.
+format: json
+contract:
+  required_fields:
+    - units
+    - theme
+    - scenes

@@ -1,0 +1,22 @@
+id: cards.render
+version: 1.0.0
+name: Render the cards
+objective: Speak each card, draw the video on the Atom Server and mix its sound.
+
+input_artifacts:
+  - approved-scene-cards
+
+output_artifacts:
+  - cards-video
+  - cards-report
+
+execution:
+  mode: deterministic
+  executor: logic
+
+skills:
+  - cards.rendering
+
+acceptance:
+  nothing-overlaps: No unit sits on another when a scene has settled.
+  video-is-complete: The video has picture and sound for the whole of the cards.

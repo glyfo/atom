@@ -1,0 +1,10 @@
+id: approved-scene-cards
+version: 1.0.0
+name: Approved scene cards
+description: The cards that a person approved.
+format: json
+contract:
+  required_fields:
+    - units
+    - theme
+    - scenes

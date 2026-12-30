@@ -1,0 +1,8 @@
+id: cards-video
+name: Newsletter to video, from scene cards
+description: Turn a newsletter into a vertical video drawn from scene cards, one set of units followed through the story. No pictures are generated.
+
+lines:
+  - newsletter-intake
+  - card-design
+  - card-render
