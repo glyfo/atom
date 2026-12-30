@@ -9,6 +9,8 @@ import {RenderPass} from './jsm/postprocessing/RenderPass.js';
 import {UnrealBloomPass} from './jsm/postprocessing/UnrealBloomPass.js';
 import {BokehPass} from './jsm/postprocessing/BokehPass.js';
 import {OutputPass} from './jsm/postprocessing/OutputPass.js';
+import {createSets,SET_VERBS} from './cards-sets.js';
+import {createBackdrop} from './cards-backdrops.js';
 const S=window.__cards, th=S.theme, scenes=S.scenes, N=S.units, stage=document.getElementById('root');
 stage.style.background=th.bg;
 const r=new THREE.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});r.setSize(1080,1920);r.toneMapping=THREE.ACESFilmicToneMapping;stage.prepend(r.domElement);
@@ -46,6 +48,7 @@ const cells=Array.from({length:11*13},(_,k)=>k).sort((a,b)=>Math.sin(a*91.7)-Mat
 const QUEUE={cell:72,base:1440};
 // ---- the verbs: what each one does with the units. `t` is the time since its scene began.
 const VERBS={
+  ...Object.fromEntries(SET_VERBS.map(verb=>[verb,()=>hide])),
   count:(c,i,t)=>{if(i>=c.n)return hide;const g=grid(i,c.n,c.cols);return unit(g.p,t>i*.008?g.s:1,'base',{o:t>i*.008?1:0});},
   gap:(c,i)=>{if(i>=c.n)return hide;const g=grid(i,c.n,c.cols);return i<c.have?unit(g.p,g.s):unit(g.p,g.s,'bad',{o:0});},
   flood:(c,i,t)=>{if(i>=c.n)return hide;const j=J[i],go=t>Math.pow(j[3],.9)*1.6;if(!go){const g=grid(i,c.n,c.cols);return unit(g.p,g.s);}
@@ -73,9 +76,11 @@ const tags=c=>c.verb==='queue'?Array.from({length:c.stations},(_,k)=>({x:540+(k-
   c.verb==='line'?[900,1210,1520].map(y=>({x:540+270,y:y-30,text:'✓',color:C.good})):[];
 const cl=(x,a=0,b=1)=>Math.min(b,Math.max(a,x)),out=x=>1-Math.pow(1-x,4),io=x=>x<.5?8*x*x*x*x:1-Math.pow(-2*x+2,4)/2,L=(a,b,x)=>a+(b-a)*x;
 const texts=scenes.map(c=>{const d=document.createElement('div');d.className='t';const col=C[c.tone||'base'];
-  d.innerHTML=(c.kicker?`<small style="color:${col}">${c.kicker}</small>`:'')+`<h1 style="font-size:${c.count!=null?360:(c.size_px??160)}px;color:${c.tone?col:'#f5f5f7'}">${c.count!=null?0:c.big}</h1>`+(c.sub?`<p>${c.sub}</p>`:'');stage.appendChild(d);return d;});
+  d.innerHTML=(c.kicker?`<small style="color:${col}">${c.kicker}</small>`:'')+`<h1 style="font-size:${c.count!=null?360:(c.size_px??160)}px;color:${c.tone?col:'#f5f5f7'}">${c.count!=null?0:(c.big??'')}</h1>`+(c.sub?`<p>${c.sub}</p>`:'');stage.appendChild(d);return d;});
 const ill=document.createElement('div');ill.className='ill';ill.textContent=S.note;stage.appendChild(ill);
 const tmp=new THREE.Color();
+const sets=createSets({scene3d:s,stage,colors:C,at});sets.prepare(scenes);
+const backdrop=createBackdrop({kind:th.backdrop,scene3d:s,rim:th.rim,accent:C.accent,at});
 const TEXT_BOTTOM=610; // the stage begins below this line
 const fit=()=>texts.forEach(d=>{const h=d.querySelector('h1');for(let px=parseFloat(h.style.fontSize);px>70&&d.offsetTop+d.offsetHeight>TEXT_BOTTOM;px-=6)h.style.fontSize=(px-6)+'px';});
 fit();document.fonts.ready.then(fit);
@@ -119,6 +124,13 @@ window.seek=t=>{
   const lens=c.verb==='flood'?out(cl(since/.9)):0;bokeh.uniforms.aperture.value=.000035*lens;bokeh.enabled=lens>0;
   if(orb.visible){const q=out(cl(since/.6));orb.position.set(0,-285,0);orb.scale.setScalar(Math.max(.01,92*q));heart.rotation.set(since*1.3,since*1.9,0);shell.rotation.set(since*.4,since*.6,0);wire.rotation.copy(shell.rotation);
     rings[0].rotation.set(1.25,since*1.4,0);rings[1].rotation.set(1.8,-since*.9,.4);glow.intensity=14000*q;}else glow.intensity=0;
+  sets.seek(n,since);backdrop(t);
+  // one camera move a scene at most: a push in, a dolly zoom, or the focus that arrives
+  let fov=FOV,far=DIST;const length=(n+1<scenes.length?scenes[n+1].at:since+c.at+3)-c.at;
+  if(c.camera==='push')far=DIST*L(1.06,.95,io(cl(since/length)));
+  if(c.camera==='dolly'){fov=L(34,13,io(cl(since/length)));far=960/Math.tan(fov*Math.PI/360);}
+  cam.fov=fov;cam.position.z=far;cam.updateProjectionMatrix();
+  if(c.camera==='rack'){bokeh.enabled=since<1.4;bokeh.uniforms.focus.value=L(DIST-900,DIST,io(cl(since/1.3)));bokeh.uniforms.aperture.value=.00005;}else bokeh.uniforms.focus.value=DIST;
   composer.render();};
 // pairs of solid units that sit on each other, in pixels: the check of precision
 window.overlaps=()=>{if(cloud)return 0;const v=U.filter(m=>m.visible&&m.material.opacity>.5);let found=0;
