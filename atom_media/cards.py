@@ -80,6 +80,8 @@ def problems(cards: object, source: str) -> list[str]:
         unknown = sorted({item.replace(",", ".") for item in figures} - stated)
         if unknown:
                 found.append(f"{name}: the figure {', '.join(unknown)} is not in the newsletter. Remove it, or make the whole video an illustration (`note` starts with \"Illustration\").")
+    verbs = [scene.get("verb") for scene in scenes if isinstance(scene, dict)]
+    found.extend(f"scenes {i} and {i + 1} both use `{verb}`: the picture would not change. Merge them or choose another verb." for i, (verb, following) in enumerate(zip(verbs, verbs[1:]), 1) if verb == following and verb in ("line", "one", "flood", "count"))
     total = sum(len(str(scene.get("say", "")).split()) for scene in scenes if isinstance(scene, dict))
     if total > MOST_WORDS:
         found.append(f"The video is too long: {total} spoken words in all, {MOST_WORDS} at most.")
@@ -171,7 +173,7 @@ def overlaps(project: Path, video: Mapping[str, Any], duration: float) -> list[s
                           capture_output=True, text=True, check=False, timeout=300)
     if done.returncode != 0:
         raise MediaError(f"The cards could not be measured: {done.stderr.strip()[-600:]}")
-    return [f"scene {i + 1}: {count} units overlap" for i, count in enumerate(json.loads(done.stdout)) if count]
+    return [f"scene {i + 1}: {count} things overlap" for i, count in enumerate(json.loads(done.stdout)) if count]
 
 
 def render(cards: Mapping[str, Any], workspace: Path, speak: Callable[[str, Path], None], draw: Callable[[Path, Path], Mapping[str, Any]]) -> tuple[Path, dict[str, Any]]:
