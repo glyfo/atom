@@ -213,7 +213,7 @@ class ProduceTests(unittest.TestCase):
         self.assertEqual("faceless-intake", body["line"])
         previous = body["feedback"][0].get("previous", {})
         notes = bench._revision_notes(type("R", (), {"run_id": body["run"]})())
-        self.assertIn("A rule rejected the previous version" if previous else "Reason:", notes)
+        self.assertIn("A review rejected the previous version" if previous else "Reason:", notes)
         # a person's rejection is never repaired by itself, whatever the allowance
         human = Workbench(self.root / "productions", "p4", executors)
         human.self_repair = {"faceless-intake": 2, "short-video-production": 2}
@@ -224,6 +224,20 @@ class ProduceTests(unittest.TestCase):
         stopped = Workbench(self.root / "productions", "p3", flaky)
         stopped.self_repair = {}
         self.assertEqual("failed", stopped.produce("short-video", "short-video", self.inputs, {"source": "faceless"})["status"])
+
+    def test_a_line_with_findings_is_polished_before_a_person_is_asked_and_only_as_often_as_allowed(self) -> None:
+        class Findings(Workbench):
+            @staticmethod
+            def _polish_reason(shown: Path) -> str | None:
+                return "scene 3 says nothing"
+
+        bench = Findings(self.root / "productions", "p5", executors)
+        bench.self_polish = {"faceless-intake": 2, "short-video-production": 2}
+        state = bench.produce("short-video", "short-video", self.inputs, {"source": "faceless"})
+        self.assertEqual("waiting", state["status"], state)  # after its two passes the person is asked
+        revisions = sorted((self.root / "productions" / "p5" / "records" / "productions" / "p5.revisions").glob("*.json"))
+        self.assertEqual(2, len(revisions))
+        self.assertTrue(json.loads(revisions[0].read_text(encoding="utf-8"))["reason"].startswith("Made again by itself to polish it"))
 
     def test_the_agent_that_makes_a_line_again_after_a_rule_is_given_the_draft_that_the_rule_refused(self) -> None:
         """The second pass of the director wrote everything again (0.58 USD): now it gets the draft and is told to change only what the rule named."""
