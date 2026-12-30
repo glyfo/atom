@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import random
 import re
 import shutil
@@ -142,6 +143,31 @@ def sound(video: Mapping[str, Any], duration: float, output: Path) -> None:
         audio.writeframes(b"".join(struct.pack("<h", int(max(-1.0, min(1.0, v)) * 32000)) for v in buffer))
 
 
+ADDONS = ("postprocessing/EffectComposer.js", "postprocessing/RenderPass.js", "postprocessing/UnrealBloomPass.js", "postprocessing/BokehPass.js", "postprocessing/OutputPass.js")
+IMPORT = re.compile(r"""(from\s+)(['"])([^'"]+)\2""")
+
+
+def _copy_addons(source: Path, assets: Path) -> None:
+    """The post-processing of three.js and every file it imports, with the bare `three` import pointed at the copy of the project."""
+    pending, seen = list(ADDONS), set()
+    while pending:
+        relative = pending.pop()
+        if relative in seen:
+            continue
+        seen.add(relative)
+        origin = source / relative
+        if not origin.is_file():
+            raise MediaError(f"The cards engine needs {origin}")
+        text = origin.read_text(encoding="utf-8")
+        for match in IMPORT.finditer(text):
+            if match.group(3).startswith("."):
+                pending.append(os.path.normpath(os.path.join(os.path.dirname(relative), match.group(3))).replace(os.sep, "/"))
+        up = "../" * (relative.count("/") + 1)
+        target = assets / "jsm" / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(IMPORT.sub(lambda match: f"{match.group(1)}'{up}three.module.min.js'" if match.group(3) == "three" else match.group(0), text), encoding="utf-8")
+
+
 def build_project(video: Mapping[str, Any], duration: float, project: Path) -> Path:
     """A self-contained HyperFrames project that draws the cards on its one timeline."""
     assets = project / "assets"
@@ -156,6 +182,7 @@ def build_project(video: Mapping[str, Any], duration: float, project: Path) -> P
     for name, folder in (("RoundedBoxGeometry.js", "geometries"), ("RoomEnvironment.js", "environments")):
         text = (three / "examples" / "jsm" / folder / name).read_text(encoding="utf-8")
         (assets / name).write_text(text.replace("from 'three';", "from './three.module.min.js';"), encoding="utf-8")
+    _copy_addons(three / "examples" / "jsm", assets)
     css = (REPOSITORY / "media-blocks/cards-engine.css").read_text(encoding="utf-8")
     encoded = json.dumps(video, ensure_ascii=False).replace("<", "\\u003c")
     (project / "index.html").write_text(
