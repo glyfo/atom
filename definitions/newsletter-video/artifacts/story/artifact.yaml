@@ -1,0 +1,9 @@
+id: story
+version: 1.0.0
+name: Story
+description: The story of a video before any picture: who or what is followed, and the beats in order, each with its message and its evidence.
+format: json
+contract:
+  required_fields:
+    - protagonist
+    - beats

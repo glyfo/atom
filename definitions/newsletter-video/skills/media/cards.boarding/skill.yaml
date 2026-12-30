@@ -1,0 +1,7 @@
+id: cards.boarding
+version: 1.0.0
+name: Card boarding
+description: Join the preview and its review into the board that a person approves.
+implementation:
+  type: executable
+  entrypoint: run.py

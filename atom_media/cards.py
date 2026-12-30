@@ -136,6 +136,67 @@ def problems(cards: object, source: str) -> list[str]:
     return found
 
 
+OPENINGS = ("hero", "shards", "portal")
+UNIT_VERBS = ("count", "gap", "flood", "fill", "share", "queue", "line", "one")
+COUNTED = re.compile(r"(\d+)\s+(?:stages|steps|layers)", re.I)
+
+
+def _words(value: object) -> set[str]:
+    return set(re.findall(r"[a-z0-9%]+", str(value).lower()))
+
+
+def story_problems(cards_: Mapping[str, Any], story: Mapping[str, Any]) -> list[str]:
+    """What keeps the cards from telling the story: the rules of the narrative, not of the drawing."""
+    scenes = [scene for scene in cards_.get("scenes") or [] if isinstance(scene, dict)]
+    beats = [str(beat.get("id")) for beat in story.get("beats") or [] if isinstance(beat, dict)]
+    found: list[str] = []
+    if [str(scene.get("beat")) for scene in scenes] != beats:
+        found.append(f"One scene for each beat, in order, with `beat`: {', '.join(beats)}.")
+    if scenes and scenes[0].get("verb") not in OPENINGS:
+        found.append(f"The first scene opens with one of {', '.join(OPENINGS)}.")
+    if scenes and (scenes[-1].get("verb") not in ("one", "logo") or not scenes[-1].get("cta")):
+        found.append("The last scene is `one` or `logo`, with `cta`.")
+    if sum(scene.get("verb") in UNIT_VERBS for scene in scenes) < 2:
+        found.append(f"At least two scenes move the units ({', '.join(UNIT_VERBS)}), so that one thing is followed.")
+    for number, scene in enumerate(scenes, 1):
+        said = _words(scene.get("say"))
+        for key in ("big", "title", "body", "sub"):
+            shown = _words(scene.get(key, ""))
+            if len(shown) >= 5 and said and len(shown & said) / len(shown) > 0.85:
+                found.append(f"scene {number}: `{key}` repeats what is spoken. Say it shorter or say something else.")
+        text = " ".join(str(scene.get(key, "")) for key in ("say", "kicker", "big", "title"))
+        listed = scene.get("layers") or scene.get("lines")
+        counted = COUNTED.search(text)
+        if counted and isinstance(listed, list) and len(listed) != int(counted.group(1)):
+            found.append(f"scene {number}: it says {counted.group(1)} and lists {len(listed)}.")
+    return found
+
+
+def preview(cards_: Mapping[str, Any], out: Path, workspace: Path) -> int:
+    """One frame of every scene, tiled in `sheet.png` beside `cards.json`, drawn on this machine. Returns how many frames."""
+    seconds = [max(1.6, len(str(scene.get("say", "")).split()) / 2.4) for scene in cards_["scenes"]]
+    video, duration = timed(cards_, seconds)
+    project = build_project(video, duration, workspace / "preview-project")
+    ends = [video["scenes"][i + 1]["at"] if i + 1 < len(video["scenes"]) else duration for i in range(len(video["scenes"]))]
+    times = [round(scene["at"] + (end - scene["at"]) * 0.82, 2) for scene, end in zip(video["scenes"], ends)]
+    shots = workspace / "shots"
+    executable = HYPERFRAMES_DIR / "node_modules" / ".bin" / "hyperframes"
+    done = subprocess.run([str(executable), "snapshot", str(project), "--at", ",".join(str(t) for t in times), "--no-end", "-o", str(shots)], capture_output=True, text=True, check=False, timeout=600)
+    frames = sorted(shots.glob("frame-*.png"))
+    if done.returncode != 0 or len(frames) != len(times):
+        raise MediaError(f"The preview could not be drawn: {(done.stderr or done.stdout).strip()[-600:]}")
+    out.mkdir(parents=True, exist_ok=True)
+    columns = min(4, len(frames))
+    layout = "|".join(f"{(i % columns) * 390}_{(i // columns) * 693}" for i in range(len(frames)))
+    inputs = [value for frame in frames for value in ("-i", str(frame))]
+    graph = ";".join(f"[{i}:v]scale=384:683,pad=390:693:3:5:white[v{i}]" for i in range(len(frames))) + ";" + "".join(f"[v{i}]" for i in range(len(frames))) + f"xstack=inputs={len(frames)}:layout={layout}:fill=white"
+    tiled = subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", *inputs, "-filter_complex", graph, "-frames:v", "1", str(out / "sheet.png")], capture_output=True, text=True, check=False, timeout=300)
+    if tiled.returncode != 0:
+        raise MediaError(f"The frames could not be put together: {tiled.stderr.strip()[-600:]}")
+    (out / "cards.json").write_text(json.dumps(cards_, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return len(frames)
+
+
 def timed(cards: Mapping[str, Any], seconds: list[float]) -> tuple[dict[str, Any], float]:
     """The cards with the time of each scene, from the length of its spoken line, and the colours of the ground; with the length of the video."""
     result = json.loads(json.dumps(cards))

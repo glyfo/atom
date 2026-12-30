@@ -51,8 +51,8 @@ class _ListeningCli:
 class RecordingAgentExecutor(HeadlessAgentExecutor):
     """The agent executor of Core, that hands the prompt and the answer of each attempt to `on_transcript(request, prompt, stdout, stderr, returncode)`."""
 
-    def __init__(self, cli: AgentCli, artifacts: Any, *, on_transcript: Callable[..., None] | None = None, notes_for: Callable[[SkillRequest], str] | None = None, **limits: Any) -> None:
-        self._on_transcript, self._notes_for = on_transcript, notes_for
+    def __init__(self, cli: AgentCli, artifacts: Any, *, on_transcript: Callable[..., None] | None = None, notes_for: Callable[[SkillRequest], str] | None = None, policy: dict[str, Any] | None = None, **limits: Any) -> None:
+        self._on_transcript, self._notes_for, self._policy = on_transcript, notes_for, dict(policy or {})
         self._answer: tuple[str, str, int] | None = None
         self._answered_at: float | None = None
         super().__init__(_ListeningCli(cli, self._listen), artifacts, **limits)
@@ -74,11 +74,31 @@ class RecordingAgentExecutor(HeadlessAgentExecutor):
                 stdout, stderr, code = self._answer or ("", "no answer from the agent CLI", -1)
                 # Where the time of the attempt went: until the CLI answered (its own clock says how much of it was the model) and after (reading the answer, the criteria).
                 timing = {"wall_seconds": round(time.monotonic() - started, 1), "answered_after_seconds": round(self._answered_at - started, 1) if self._answered_at else None}
+                timing["call"] = {**self._policy, "given": [{"artifact": ref.type, "bytes": _size(Path(self.artifacts.resolve(ref)))} for ref in request.inputs], "prompt_chars": len(prompt), "told_about_the_last_attempt": bool(notes)}
                 self._on_transcript(request, prompt, stdout, stderr, code, timing)
+
+
+def _size(path: Path) -> int:
+    return path.stat().st_size if path.is_file() else sum(item.stat().st_size for item in path.rglob("*") if item.is_file())
+
+
+def call_record(request: SkillRequest, stdout: str, returncode: int, timing: dict[str, Any]) -> dict[str, Any]:
+    """One line about one call of an agent: who was asked, under what limits, with what, and what it cost. A failed call is recorded too."""
+    try:
+        answer = json.loads(stdout)
+    except ValueError:
+        answer = {}
+    answer = answer if isinstance(answer, dict) else {}
+    usage = answer.get("usage") if isinstance(answer.get("usage"), dict) else {}
+    return {"run": request.run_id, "stage": request.stage_id, "attempt": request.attempt, **timing.get("call", {}), "seconds": timing.get("wall_seconds"), "returncode": returncode,
+            "turns": answer.get("num_turns"), "cost_usd": answer.get("total_cost_usd"), "stopped": answer.get("subtype"),
+            "input_tokens": sum(int(usage.get(key) or 0) for key in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")), "output_tokens": int(usage.get("output_tokens") or 0)}
 
 
 def write_transcript(folder: Path, request: SkillRequest, prompt: str, stdout: str, stderr: str, returncode: int, timing: dict[str, Any] | None = None) -> None:
     folder.mkdir(parents=True, exist_ok=True)
     name = f"{request.run_id}--{request.stage_id}--{request.attempt}"
     (folder / f"{name}.prompt.txt").write_text(prompt, encoding="utf-8")
+    with (folder.parent / "calls.jsonl").open("a", encoding="utf-8") as calls:
+        calls.write(json.dumps(call_record(request, stdout, returncode, timing or {}), ensure_ascii=False) + "\n")
     (folder / f"{name}.response.json").write_text(json.dumps({"returncode": returncode, "stdout": stdout, "stderr": stderr, **({"timing": timing} if timing else {})}, indent=1), encoding="utf-8")

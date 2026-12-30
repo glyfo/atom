@@ -1,0 +1,8 @@
+id: cards-critique
+version: 1.0.0
+name: Cards critique
+description: What a reviewer who did not write the cards found in the frames.
+format: json
+contract:
+  required_fields:
+    - defects

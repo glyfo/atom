@@ -385,7 +385,7 @@ class Workbench:
         configuration = {
             "definition_digest": snapshot.digest,
             "atom": {"version": self.version, "code_digest": code},
-            "agents": {stage: {"cli": route.cli, "model": route.model or "default"} for stage, route in sorted(routes.items())},
+            "agents": {stage: {**route.to_json(), "model": route.model or "default"} for stage, route in sorted(routes.items())},
             "agent_flags": {"lean": os.environ.get("ATOM_AGENT_LEAN", "on").lower() != "off"},
             "skill_environment": runtime_snapshot.without_secrets(self._skill_environment),
             "skill_timeouts": dict(self._skill_timeouts),

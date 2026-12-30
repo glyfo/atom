@@ -4,5 +4,6 @@ description: Turn a newsletter into a vertical video drawn from scene cards, one
 
 lines:
   - newsletter-intake
+  - card-story
   - card-design
   - card-render

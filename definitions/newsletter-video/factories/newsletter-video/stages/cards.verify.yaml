@@ -1,10 +1,11 @@
 id: cards.verify
 version: 1.0.0
 name: Check the scene cards
-objective: Check the verbs, quantities, texts and figures of the cards against the newsletter.
+objective: Check the cards against the rules of the library, the story and the newsletter.
 
 input_artifacts:
   - content-brief
+  - story
   - scene-cards-draft
 
 output_artifacts:
@@ -18,4 +19,4 @@ skills:
   - cards.verification
 
 acceptance:
-  cards-hold: Every card can be drawn and every figure is one the newsletter states.
+  cards-hold: Every card can be drawn, follows the story and states only what the newsletter states.

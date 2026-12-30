@@ -1,6 +1,6 @@
 # Card design
 
-Write the Artifact `scene-cards-draft`, one JSON object. Read `content-brief` (claims, metrics and `source_text`, the newsletter). Everything on screen and spoken is in the language of the newsletter.
+Write the Artifact `scene-cards-draft`, one JSON object. Read `story` (the beats, decided before you: keep their order and meaning) and `content-brief` (claims, metrics and `source_text`, the newsletter). You direct: for each beat choose the element that shows it best. Everything on screen and spoken is in the language of the newsletter.
 
 The video follows **one set of units** (items of work, people, cases) from a problem to what to do about it. Each scene says with a **verb** where the units go; they move from the last arrangement to the next, so there are no cuts.
 
@@ -92,6 +92,11 @@ Three shapes of story. Take the one that fits, then write every word from the ne
 
 ## Rules
 
+- One scene for each beat of the story, in order, each with `"beat": "<id>"`.
+- The first scene is `hero`, `shards` or `portal`. The last is `one` or `logo`, with `cta`.
+- At least two scenes use the verbs that move the units (`count`, `gap`, `flood`, `fill`, `share`, `queue`, `line`, `one`), so that one thing is followed.
+- The screen never repeats the narration: `big`, `title` and `body` say it shorter or say something else than `say`.
+- When a scene says how many stages, steps or layers there are, its list has exactly that many.
 - `camera` has no effect on `queue`, `line`, `stack`, `bars`, `chart`, `gap` and `fill`: their labels stay on the screen.
 - `note` is one short line, at most 80 characters: the source, or `Illustration`.
 - At most 75 spoken words in all (about 35 seconds). `queue` shows work that waits: never use it for the solution.

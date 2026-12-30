@@ -1,0 +1,21 @@
+id: cards.board
+version: 1.0.0
+name: Put the board together
+objective: Join the frames and the findings into what a person approves.
+
+input_artifacts:
+  - cards-preview
+  - cards-critique
+
+output_artifacts:
+  - cards-board
+
+execution:
+  mode: deterministic
+  executor: logic
+
+skills:
+  - cards.boarding
+
+acceptance:
+  board-is-complete: The board has the cards, the frames and the findings.

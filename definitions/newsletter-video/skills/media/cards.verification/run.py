@@ -16,7 +16,8 @@ from atom_skill import verdict
 def handle(request: Mapping[str, object], workspace: Path) -> dict[str, object]:
     brief = json.loads(input_path(request, "content-brief").read_text(encoding="utf-8"))
     draft = json.loads(input_path(request, "scene-cards-draft").read_text(encoding="utf-8"))
-    found = cards.problems(draft, str(brief.get("source_text", "")))
+    story = json.loads(input_path(request, "story").read_text(encoding="utf-8"))
+    found = cards.problems(draft, str(brief.get("source_text", ""))) or cards.story_problems(draft, story)
     if found:
         raise AtomSkillError("The scene cards do not hold. Write them again and fix each point:\n" + "\n".join(f"- {item}" for item in found))
     (workspace / "scene-cards.json").write_text(json.dumps(draft, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

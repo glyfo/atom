@@ -1,0 +1,13 @@
+id: card-story
+version: 1.0.0
+name: Card story
+description: Decide the story of the video before any picture.
+
+input_artifacts:
+  - content-brief
+
+output_artifacts:
+  - story
+
+stages:
+  - story.design

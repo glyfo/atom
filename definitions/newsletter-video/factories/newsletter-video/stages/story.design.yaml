@@ -1,0 +1,21 @@
+id: story.design
+version: 1.0.0
+name: Write the story
+objective: Decide what the video says, in which order and what is followed, before any picture is chosen.
+
+input_artifacts:
+  - content-brief
+
+output_artifacts:
+  - story
+
+execution:
+  mode: adaptive
+  executor: agent
+
+skills:
+  - story.writing
+
+acceptance:
+  one-thing-is-followed: One concrete thing is followed from the problem to what to do about it.
+  every-beat-has-evidence: Every beat that states a fact quotes the newsletter.

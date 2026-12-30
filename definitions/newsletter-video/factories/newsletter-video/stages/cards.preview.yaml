@@ -1,0 +1,20 @@
+id: cards.preview
+version: 1.0.0
+name: Draw the preview
+objective: Draw one frame of every scene before anything is spoken or rendered.
+
+input_artifacts:
+  - scene-cards
+
+output_artifacts:
+  - cards-preview
+
+execution:
+  mode: deterministic
+  executor: logic
+
+skills:
+  - cards.previewing
+
+acceptance:
+  every-scene-has-a-frame: There is a frame for every card.
