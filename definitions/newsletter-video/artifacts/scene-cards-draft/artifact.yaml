@@ -1,0 +1,10 @@
+id: scene-cards-draft
+version: 1.0.0
+name: Scene cards draft
+description: The cards of a video as the director wrote them, before they are checked.
+format: json
+contract:
+  required_fields:
+    - units
+    - theme
+    - scenes

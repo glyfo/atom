@@ -1,0 +1,15 @@
+id: card-render
+version: 1.0.0
+name: Card render
+description: Draw the approved cards into a video and have it approved.
+
+input_artifacts:
+  - approved-scene-cards
+
+output_artifacts:
+  - approved-cards-video
+  - cards-report
+
+stages:
+  - cards.render
+  - cards.review

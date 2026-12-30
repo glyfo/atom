@@ -1,0 +1,206 @@
+"""Videos drawn from scene cards: one set of units on one stage, and a verb per scene that says where they go.
+
+A card is the source of the video. It says the verb, its quantities, the words on the screen and what is spoken. The colours are not in the card:
+each one has one meaning in every video. The frames are drawn by HyperFrames on the Atom Server.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import random
+import re
+import shutil
+import struct
+import subprocess
+import tempfile
+import wave
+from pathlib import Path
+from typing import Any, Callable, Mapping
+
+from atom_media.errors import MediaError
+from atom_media.hyperframes import HYPERFRAMES_DIR, REPOSITORY
+
+COLOURS = {"base": "#e8e8ed", "good": "#2ed47a", "bad": "#ff5a4e", "accent": "#ffb020"}
+GROUNDS = {"black": ("#050506", "#8a93b0"), "navy": ("#070b1a", "#5b8cff")}
+SHAPES = ("box", "sphere")
+TONES = ("base", "good", "bad", "accent")
+MOST_UNITS = 160
+# what a verb needs besides the words
+VERBS: dict[str, tuple[str, ...]] = {"count": ("n",), "gap": ("n", "have"), "flood": ("n",), "fill": ("n", "have"), "share": ("n", "lit"), "queue": ("n", "stations"), "line": (), "one": ()}
+NUMBER = re.compile(r"\d+(?:[.,]\d+)?")
+PERCENT = re.compile(r"(\d+(?:[.,]\d+)?)\s*(?:%|percent\b)", re.I)
+MOST_WORDS = 75  # about 35 s of speech with its pauses
+
+
+def problems(cards: object, source: str) -> list[str]:
+    """Every way in which the cards cannot be drawn or say what the source does not, one sentence each."""
+    if not isinstance(cards, dict) or not isinstance(cards.get("scenes"), list):
+        return ["The cards must be an object with a `scenes` array."]
+    found: list[str] = []
+    theme = cards.get("theme") if isinstance(cards.get("theme"), dict) else {}
+    if theme.get("ground") not in GROUNDS or theme.get("shape") not in SHAPES:  # type: ignore[union-attr]
+        found.append(f"`theme.ground` is one of {', '.join(GROUNDS)} and `theme.shape` one of {', '.join(SHAPES)}.")
+    units = cards.get("units")
+    if not isinstance(units, int) or not 1 <= units <= MOST_UNITS:
+        return [*found, f"`units` is a whole number from 1 to {MOST_UNITS}."]
+    scenes = cards["scenes"]
+    if not 4 <= len(scenes) <= 8:
+        found.append(f"Write 4 to 8 scenes; there are {len(scenes)}.")
+    illustration = str(cards.get("note", "")).startswith("Illustration")
+    stated = {item.replace(",", ".") for item in NUMBER.findall(source)}
+    for number, scene in enumerate(scenes, 1):
+        name = f"scene {number}"
+        if not isinstance(scene, dict) or scene.get("verb") not in VERBS:
+            found.append(f"{name}: `verb` is one of {', '.join(VERBS)}.")
+            continue
+        for key in VERBS[scene["verb"]]:
+            value = scene.get(key)
+            if not isinstance(value, int) or value < 0 or (key == "n" and not 1 <= value <= units):
+                found.append(f"{name}: `{key}` is a whole number, and `n` is at most `units`.")
+        if scene["verb"] in ("gap", "fill") and isinstance(scene.get("have"), int) and isinstance(scene.get("n"), int) and scene["have"] >= scene["n"]:
+            found.append(f"{name}: `have` is less than `n`.")
+        if scene["verb"] == "queue" and scene.get("stations") not in (2, 3, 4, 5):
+            found.append(f"{name}: `stations` is 2 to 5.")
+        words = str(scene.get("say", "")).split()
+        if not 3 <= len(words) <= 18:
+            found.append(f"{name}: `say` has 3 to 18 words.")
+        for key, limit in (("kicker", 40), ("big", 40), ("sub", 60), ("cta", 60)):
+            if len(str(scene.get(key, ""))) > limit:
+                found.append(f"{name}: `{key}` has at most {limit} characters.")
+        if scene.get("count") is None and not str(scene.get("big", "")).strip():
+            found.append(f"{name}: write `big`, or a `count` for a figure.")
+        if scene.get("tone") not in (None, *TONES):
+            found.append(f"{name}: `tone` is one of {', '.join(TONES)}.")
+        # Every figure that is shown or said is one the source states. An illustration may invent quantities, never a percentage.
+        shown = " ".join(str(scene.get(key, "")) for key in ("say", "kicker", "big", "sub"))
+        if scene.get("count") is not None:
+            shown += f" {scene['count']}{scene.get('suffix', '')}"
+        figures = PERCENT.findall(shown) if illustration else NUMBER.findall(shown)
+        unknown = sorted({item.replace(",", ".") for item in figures} - stated)
+        if unknown:
+                found.append(f"{name}: the figure {', '.join(unknown)} is not in the newsletter. Remove it, or make the whole video an illustration (`note` starts with \"Illustration\").")
+    total = sum(len(str(scene.get("say", "")).split()) for scene in scenes if isinstance(scene, dict))
+    if total > MOST_WORDS:
+        found.append(f"The video is too long: {total} spoken words in all, {MOST_WORDS} at most.")
+    return found
+
+
+def timed(cards: Mapping[str, Any], seconds: list[float]) -> tuple[dict[str, Any], float]:
+    """The cards with the time of each scene, from the length of its spoken line, and the colours of the ground; with the length of the video."""
+    result = json.loads(json.dumps(cards))
+    ground, rim = GROUNDS[result["theme"]["ground"]]
+    result["theme"] = {"bg": ground, "rim": rim, "shape": result["theme"]["shape"], "colors": COLOURS}
+    clock = 0.3
+    for index, (scene, length) in enumerate(zip(result["scenes"], seconds)):
+        scene["at"] = 0 if index == 0 else round(clock - 0.15, 2)
+        scene["voice"] = [round(clock, 2), round(length, 2)]
+        scene.setdefault("cols", 10)
+        clock += length + float(scene.get("pause", 0.35))
+    return result, round(clock + 1.0, 2)
+
+
+def sound(video: Mapping[str, Any], duration: float, output: Path) -> None:
+    """The effects of a video, one kind for each verb, synthesized: no licence, and the same cards give the same sound."""
+    rate = 48000
+    buffer = [0.0] * int(rate * duration)
+    noise = random.Random(3)
+
+    def add(at: float, length: float, value: Callable[[float], float]) -> None:
+        start = int(at * rate)
+        for i in range(int(length * rate)):
+            if 0 <= start + i < len(buffer):
+                buffer[start + i] += value(i / rate)
+
+    def hit(at: float) -> None:
+        add(at, 0.9, lambda x: 0.3 * math.sin(2 * math.pi * (50 * x + 40 * (1 - math.exp(-x * 18)) / 18)) * math.exp(-x * 6))
+
+    def tick(at: float, pitch: float, gain: float = 0.09) -> None:
+        add(at, 0.06, lambda x: gain * math.sin(2 * math.pi * pitch * x) * math.exp(-x * 95))
+
+    for scene in video["scenes"]:
+        at, verb = scene["at"] + 0.05, scene["verb"]
+        hit(at)
+        if verb in ("count", "share"):
+            for i in range(30):
+                tick(at + i * 0.03, 1400 + i * 25)
+        if verb in ("flood", "queue"):
+            for i in range(40):
+                tick(at + (i / 40) ** 0.8 * 2.0, 900 + noise.random() * 900)
+        if verb == "fill":
+            for i in range(min(40, scene["n"] - scene["have"])):
+                tick(at + 0.25 + i * 0.06, 620 + i * 22, 0.12)
+        if verb in ("one", "line"):
+            add(at, 2.4, lambda x: sum(0.06 * math.sin(2 * math.pi * f * x) for f in (261.6, 329.6, 392.0, 523.3)) * min(1.0, x * 20) * math.exp(-x * 1.3))
+    with wave.open(str(output), "wb") as audio:
+        audio.setnchannels(1)
+        audio.setsampwidth(2)
+        audio.setframerate(rate)
+        audio.writeframes(b"".join(struct.pack("<h", int(max(-1.0, min(1.0, v)) * 32000)) for v in buffer))
+
+
+def build_project(video: Mapping[str, Any], duration: float, project: Path) -> Path:
+    """A self-contained HyperFrames project that draws the cards on its one timeline."""
+    assets = project / "assets"
+    assets.mkdir(parents=True, exist_ok=True)
+    three = HYPERFRAMES_DIR / "node_modules" / "three"
+    copies = {"gsap.min.js": HYPERFRAMES_DIR / "node_modules/gsap/dist/gsap.min.js", "three.module.min.js": three / "build/three.module.min.js",
+              "three.core.min.js": three / "build/three.core.min.js", "THREE-LICENSE.txt": three / "LICENSE", "cards-engine.js": REPOSITORY / "media-blocks/cards-engine.js"}
+    for name, source in copies.items():
+        if not source.is_file():
+            raise MediaError(f"The cards engine needs {source}")
+        shutil.copyfile(source, assets / name)
+    for name, folder in (("RoundedBoxGeometry.js", "geometries"), ("RoomEnvironment.js", "environments")):
+        text = (three / "examples" / "jsm" / folder / name).read_text(encoding="utf-8")
+        (assets / name).write_text(text.replace("from 'three';", "from './three.module.min.js';"), encoding="utf-8")
+    css = (REPOSITORY / "media-blocks/cards-engine.css").read_text(encoding="utf-8")
+    encoded = json.dumps(video, ensure_ascii=False).replace("<", "\\u003c")
+    (project / "index.html").write_text(
+        f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=1080,height=1920"><style>{css}</style><script src="assets/gsap.min.js"></script></head><body>'
+        f'<div id="root" data-hf-root data-composition-id="atom-cards" data-start="0" data-duration="{duration:.4f}" data-fps="30" data-width="1080" data-height="1920"></div>'
+        f"<script>window.__cards={encoded};window.__timelines=window.__timelines||{{}};"
+        f"const tl=gsap.timeline({{paused:true}});tl.to({{}},{{duration:{duration:.4f}}});tl.eventCallback('onUpdate',()=>window.seek&&window.seek(tl.time()));"
+        "window.__timelines['atom-cards']=tl;</script><script type=\"module\" src=\"assets/cards-engine.js\"></script></body></html>", encoding="utf-8")
+    return project
+
+
+def overlaps(project: Path, video: Mapping[str, Any], duration: float) -> list[str]:
+    """Units that sit on each other when a scene has settled, measured in a browser."""
+    times = [(scene["at"], video["scenes"][i + 1]["at"] - 0.05 if i + 1 < len(video["scenes"]) else duration - 0.05) for i, scene in enumerate(video["scenes"])]
+    done = subprocess.run(["node", str(REPOSITORY / "media-blocks/cards-check.cjs"), str(HYPERFRAMES_DIR / "node_modules" / "puppeteer"), str(project / "index.html"), json.dumps([end for _, end in times])],
+                          capture_output=True, text=True, check=False, timeout=300)
+    if done.returncode != 0:
+        raise MediaError(f"The cards could not be measured: {done.stderr.strip()[-600:]}")
+    return [f"scene {i + 1}: {count} units overlap" for i, count in enumerate(json.loads(done.stdout)) if count]
+
+
+def render(cards: Mapping[str, Any], workspace: Path, speak: Callable[[str, Path], None], draw: Callable[[Path, Path], Mapping[str, Any]]) -> tuple[Path, dict[str, Any]]:
+    """The video of the cards: each line spoken (`speak`), the frames drawn (`draw`), the sound mixed under them. Returns it with its report."""
+    workspace.mkdir(parents=True, exist_ok=True)
+    voices: list[Path] = []
+    seconds: list[float] = []
+    for number, scene in enumerate(cards["scenes"], 1):
+        path = workspace / f"voice-{number}.wav"
+        speak(str(scene["say"]), path)
+        with wave.open(str(path)) as audio:
+            seconds.append(audio.getnframes() / audio.getframerate())
+        voices.append(path)
+    video, duration = timed(cards, seconds)
+    project = build_project(video, duration, workspace / "cards-project")
+    found = overlaps(project, video, duration)
+    if found:
+        raise MediaError("; ".join(found))
+    silent, effects, output = workspace / "silent.mp4", workspace / "effects.wav", workspace / "cards-video.mp4"
+    drawn = draw(project, silent)
+    sound(video, duration, effects)
+    inputs = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", str(silent), "-i", str(effects)]
+    for voice in voices:
+        inputs += ["-i", str(voice)]
+    chain = ";".join(f"[{i + 2}:a]adelay={int(scene['voice'][0] * 1000)}[v{i}]" for i, scene in enumerate(video["scenes"]))
+    mix = f"{chain};[1:a]volume=0.55[fx];[fx]" + "".join(f"[v{i}]" for i in range(len(voices))) + f"amix=inputs={len(voices) + 1}:normalize=0:duration=first,loudnorm=I=-16:TP=-1.5[a]"
+    done = subprocess.run([*inputs, "-filter_complex", mix, "-map", "0:v", "-map", "[a]", "-c:v", "copy", "-ar", "48000", "-c:a", "aac", "-movflags", "+faststart", str(output)], capture_output=True, text=True, check=False, timeout=600)
+    if done.returncode != 0:
+        raise MediaError(f"ffmpeg could not mix the sound: {done.stderr.strip()[-600:]}")
+    silent.unlink(missing_ok=True)
+    report = {"schema": "atom.cards-report/v1", "seconds": duration, "scenes": len(video["scenes"]), "overlaps": 0, "render": {key: drawn.get(key) for key in ("provider", "render_elapsed_ms")}}
+    return output, report

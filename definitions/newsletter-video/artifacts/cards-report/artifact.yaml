@@ -1,0 +1,10 @@
+id: cards-report
+version: 1.0.0
+name: Cards report
+description: What the render of the cards measured.
+format: json
+contract:
+  required_fields:
+    - seconds
+    - scenes
+    - overlaps

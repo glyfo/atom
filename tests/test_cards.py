@@ -1,0 +1,57 @@
+import unittest
+
+from atom_media import cards
+
+SOURCE = "80% of respondents report better individual productivity, but only 37% report a positive effect on EBIT."
+
+
+def draft(**change: object) -> dict:
+    scene = {"verb": "one", "big": "One thing.", "say": "Start with one outcome."}
+    value = {"note": "Source: a survey", "units": 100, "theme": {"ground": "navy", "shape": "sphere"},
+             "scenes": [{"verb": "share", "n": 100, "lit": 80, "count": 80, "suffix": "%", "say": "80 percent got faster."}, dict(scene), dict(scene), dict(scene)]}
+    value.update(change)
+    return value
+
+
+class CardRulesTests(unittest.TestCase):
+    def test_cards_that_quote_the_newsletter_hold(self) -> None:
+        self.assertEqual([], cards.problems(draft(), SOURCE))
+
+    def test_a_figure_the_newsletter_does_not_state_is_refused(self) -> None:
+        wrong = draft()
+        wrong["scenes"][0]["count"] = 81
+        self.assertIn("81", " ".join(cards.problems(wrong, SOURCE)))
+        invented = draft(note="Illustration")
+        invented["scenes"][1]["say"] = "The shelf holds 87 boxes."
+        self.assertEqual([], cards.problems(invented, SOURCE))
+
+    def test_an_illustration_may_invent_a_quantity_but_not_a_percentage(self) -> None:
+        wrong = draft(note="Illustration")
+        wrong["scenes"][1]["say"] = "Then 99 percent of them fail."
+        self.assertIn("99", " ".join(cards.problems(wrong, SOURCE)))
+
+    def test_a_video_that_says_too_much_is_refused(self) -> None:
+        long = draft()
+        for scene in long["scenes"]:
+            scene["say"] = "one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen"
+        long["scenes"] = long["scenes"] + [dict(long["scenes"][1])]
+        self.assertIn("too long", " ".join(cards.problems(long, SOURCE)))
+
+    def test_an_unknown_verb_and_missing_quantities_are_refused(self) -> None:
+        wrong = draft()
+        wrong["scenes"][1] = {"verb": "explode", "say": "Start with one outcome."}
+        wrong["scenes"][2] = {"verb": "gap", "n": 500, "big": "x", "say": "Some are missing here."}
+        found = " ".join(cards.problems(wrong, SOURCE))
+        self.assertIn("`verb` is one of", found)
+        self.assertIn("`have`", found)
+
+    def test_the_time_of_a_scene_is_that_of_its_spoken_line_and_the_colours_are_fixed(self) -> None:
+        video, duration = cards.timed(draft(), [2.0, 1.0, 1.0, 1.0])
+        self.assertEqual(cards.COLOURS, video["theme"]["colors"])
+        self.assertEqual(0, video["scenes"][0]["at"])
+        self.assertLess(video["scenes"][1]["at"], video["scenes"][2]["at"])
+        self.assertGreater(duration, 5.0)
+
+
+if __name__ == "__main__":
+    unittest.main()

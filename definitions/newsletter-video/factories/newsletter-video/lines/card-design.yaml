@@ -1,0 +1,15 @@
+id: card-design
+version: 1.0.0
+name: Card design
+description: Write the scene cards, check them and have them approved.
+
+input_artifacts:
+  - content-brief
+
+output_artifacts:
+  - approved-scene-cards
+
+stages:
+  - cards.design
+  - cards.verify
+  - cards.approve

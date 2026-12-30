@@ -1,0 +1,7 @@
+id: cards.rendering
+version: 1.0.0
+name: Card rendering
+description: Speak the cards, draw them on the Atom Server and mix the sound.
+implementation:
+  type: executable
+  entrypoint: run.py

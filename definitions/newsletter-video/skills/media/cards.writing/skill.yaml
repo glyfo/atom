@@ -1,0 +1,7 @@
+id: cards.writing
+version: 1.0.0
+name: Card writing
+description: Write the scene cards of a video drawn from one set of units.
+implementation:
+  type: instructional
+  entrypoint: SKILL.md

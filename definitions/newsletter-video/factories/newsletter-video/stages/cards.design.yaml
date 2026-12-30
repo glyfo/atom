@@ -1,0 +1,21 @@
+id: cards.design
+version: 1.0.0
+name: Write the scene cards
+objective: Turn the content brief into the scene cards of a video.
+
+input_artifacts:
+  - content-brief
+
+output_artifacts:
+  - scene-cards-draft
+
+execution:
+  mode: adaptive
+  executor: agent
+
+skills:
+  - cards.writing
+
+acceptance:
+  cards-tell-one-story: One set of units is followed from the problem to what to do about it.
+  nothing-is-inferred: No fact or figure is added that the newsletter does not state, unless the video is marked as an illustration.
