@@ -29,10 +29,42 @@ SHAPES = ("box", "sphere")
 TONES = ("base", "good", "bad", "accent")
 MOST_UNITS = 160
 # what a verb needs besides the words
-VERBS: dict[str, tuple[str, ...]] = {"count": ("n",), "gap": ("n", "have"), "flood": ("n",), "fill": ("n", "have"), "share": ("n", "lit"), "queue": ("n", "stations"), "line": (), "one": ()}
+VERBS: dict[str, tuple[str, ...]] = {"count": ("n",), "gap": ("n", "have"), "flood": ("n",), "fill": ("n", "have"), "share": ("n", "lit"), "queue": ("n", "stations"), "line": (), "one": (),
+                                     "hero": ("word",), "shards": ("word",), "logo": ("word",), "stack": ("layers",), "bars": ("items",), "card": ("title", "body"),
+                                     "portal": ("word",), "code": ("lines",), "chart": ("items",), "blocks": ("layers",), "ring": ("layers",)}
+CAMERAS = ("push", "dolly", "rack")
+BACKDROPS = ("orb", "galaxy", "halftone", "liquid")
+WORD_VERBS = {"hero": 12, "shards": 12, "logo": 10, "portal": 12}
 NUMBER = re.compile(r"\d+(?:[.,]\d+)?")
 PERCENT = re.compile(r"(\d+(?:[.,]\d+)?)\s*(?:%|percent\b)", re.I)
 MOST_WORDS = 75  # about 35 s of speech with its pauses
+
+
+def _set_problems(scene: Mapping[str, Any]) -> list[str]:
+    """What keeps a set piece from being drawn."""
+    verb, found = scene["verb"], []
+    if verb in WORD_VERBS:
+        word = scene.get("word")
+        if not isinstance(word, str) or not word.strip() or len(word) > WORD_VERBS[verb]:
+            found.append(f"`word` is a text of at most {WORD_VERBS[verb]} characters.")
+    if verb in ("stack", "blocks", "ring"):
+        layers = scene.get("layers")
+        if not isinstance(layers, list) or not 2 <= len(layers) <= {"stack": 4, "blocks": 6, "ring": 6}[verb] or not all(isinstance(item, str) and 0 < len(item) <= 22 for item in layers):
+            found.append("`layers` is 2 to 4 texts (6 for blocks and ring) of at most 22 characters.")
+    if verb in ("bars", "chart"):
+        items = scene.get("items")
+        if (not isinstance(items, list) or not 2 <= len(items) <= 5
+                or not all(isinstance(item, dict) and 0 < len(str(item.get("label", ""))) <= 24 and isinstance(item.get("value"), (int, float)) and item["value"] >= 0 for item in items)):
+            found.append("`items` is 2 to 5 objects with a `label` (24 characters) and a `value` of 0 or more.")
+    if verb == "code":
+        lines = scene.get("lines")
+        if not isinstance(lines, list) or not 1 <= len(lines) <= 6 or not all(isinstance(item, str) and len(item) <= 34 for item in lines):
+            found.append("`lines` is 1 to 6 texts of at most 34 characters.")
+    if verb == "card":
+        for key, limit in (("title", 28), ("body", 110)):
+            if not 0 < len(str(scene.get(key, ""))) <= limit:
+                found.append(f"`{key}` is a text of at most {limit} characters.")
+    return found
 
 
 def problems(cards: object, source: str) -> list[str]:
@@ -43,6 +75,8 @@ def problems(cards: object, source: str) -> list[str]:
     theme = cards.get("theme") if isinstance(cards.get("theme"), dict) else {}
     if theme.get("ground") not in GROUNDS or theme.get("shape") not in SHAPES:  # type: ignore[union-attr]
         found.append(f"`theme.ground` is one of {', '.join(GROUNDS)} and `theme.shape` one of {', '.join(SHAPES)}.")
+    if theme.get("backdrop") not in (None, *BACKDROPS):  # type: ignore[union-attr]
+        found.append(f"`theme.backdrop` is one of {', '.join(BACKDROPS)}, or none.")
     units = cards.get("units")
     if not isinstance(units, int) or not 1 <= units <= MOST_UNITS:
         return [*found, f"`units` is a whole number from 1 to {MOST_UNITS}."]
@@ -56,7 +90,10 @@ def problems(cards: object, source: str) -> list[str]:
         if not isinstance(scene, dict) or scene.get("verb") not in VERBS:
             found.append(f"{name}: `verb` is one of {', '.join(VERBS)}.")
             continue
+        found.extend(f"{name}: {item}" for item in _set_problems(scene))
         for key in VERBS[scene["verb"]]:
+            if key in ("word", "layers", "items", "title", "body", "lines"):
+                continue
             value = scene.get(key)
             if not isinstance(value, int) or value < 0 or (key == "n" and not 1 <= value <= units):
                 found.append(f"{name}: `{key}` is a whole number, and `n` is at most `units`.")
@@ -70,14 +107,21 @@ def problems(cards: object, source: str) -> list[str]:
         for key, limit in (("kicker", 40), ("big", 40), ("sub", 60), ("cta", 60)):
             if len(str(scene.get(key, ""))) > limit:
                 found.append(f"{name}: `{key}` has at most {limit} characters.")
-        if scene.get("count") is None and not str(scene.get("big", "")).strip():
+        if scene.get("count") is None and not str(scene.get("big", "")).strip() and scene["verb"] not in (*WORD_VERBS, "card", "code"):
             found.append(f"{name}: write `big`, or a `count` for a figure.")
+        if scene.get("camera") not in (None, *CAMERAS):
+            found.append(f"{name}: `camera` is one of {', '.join(CAMERAS)}.")
         if scene.get("tone") not in (None, *TONES):
             found.append(f"{name}: `tone` is one of {', '.join(TONES)}.")
         # Every figure that is shown or said is one the source states. An illustration may invent quantities, never a percentage.
         shown = " ".join(str(scene.get(key, "")) for key in ("say", "kicker", "big", "sub"))
         if scene.get("count") is not None:
             shown += f" {scene['count']}{scene.get('suffix', '')}"
+        shown += " " + " ".join(str(scene.get(key, "")) for key in ("word", "title", "body"))
+        shown += " " + " ".join(str(item) for key in ("layers", "lines") for item in scene.get(key) or [] if isinstance(item, str))
+        for item in scene.get("items") or []:
+            if isinstance(item, dict):
+                shown += f" {item.get('label', '')} {item.get('text', item.get('value', ''))}"
         figures = PERCENT.findall(shown) if illustration else NUMBER.findall(shown)
         unknown = sorted({item.replace(",", ".") for item in figures} - stated)
         if unknown:
@@ -94,7 +138,7 @@ def timed(cards: Mapping[str, Any], seconds: list[float]) -> tuple[dict[str, Any
     """The cards with the time of each scene, from the length of its spoken line, and the colours of the ground; with the length of the video."""
     result = json.loads(json.dumps(cards))
     ground, rim = GROUNDS[result["theme"]["ground"]]
-    result["theme"] = {"bg": ground, "rim": rim, "shape": result["theme"]["shape"], "colors": COLOURS}
+    result["theme"] = {"bg": ground, "rim": rim, "shape": result["theme"]["shape"], "backdrop": result["theme"].get("backdrop"), "colors": COLOURS}
     clock = 0.3
     for index, (scene, length) in enumerate(zip(result["scenes"], seconds)):
         scene["at"] = 0 if index == 0 else round(clock - 0.15, 2)
@@ -134,7 +178,10 @@ def sound(video: Mapping[str, Any], duration: float, output: Path) -> None:
         if verb == "fill":
             for i in range(min(40, scene["n"] - scene["have"])):
                 tick(at + 0.25 + i * 0.06, 620 + i * 22, 0.12)
-        if verb in ("one", "line"):
+        if verb in ("stack", "bars", "chart", "blocks", "code"):
+            for i in range(len(scene.get("layers") or scene.get("items") or scene.get("lines") or [])):
+                tick(at + 0.8 + i * 0.3, 700 + i * 120, 0.14)
+        if verb in ("one", "line", "logo", "hero", "shards", "card", "portal", "ring"):
             add(at, 2.4, lambda x: sum(0.06 * math.sin(2 * math.pi * f * x) for f in (261.6, 329.6, 392.0, 523.3)) * min(1.0, x * 20) * math.exp(-x * 1.3))
     with wave.open(str(output), "wb") as audio:
         audio.setnchannels(1)
@@ -143,7 +190,7 @@ def sound(video: Mapping[str, Any], duration: float, output: Path) -> None:
         audio.writeframes(b"".join(struct.pack("<h", int(max(-1.0, min(1.0, v)) * 32000)) for v in buffer))
 
 
-ADDONS = ("postprocessing/EffectComposer.js", "postprocessing/RenderPass.js", "postprocessing/UnrealBloomPass.js", "postprocessing/BokehPass.js", "postprocessing/OutputPass.js")
+ADDONS = ("geometries/TextGeometry.js", "geometries/RoundedBoxGeometry.js", "loaders/FontLoader.js", "postprocessing/EffectComposer.js", "postprocessing/RenderPass.js", "postprocessing/UnrealBloomPass.js", "postprocessing/BokehPass.js", "postprocessing/OutputPass.js")
 IMPORT = re.compile(r"""(from\s+)(['"])([^'"]+)\2""")
 
 
@@ -174,7 +221,8 @@ def build_project(video: Mapping[str, Any], duration: float, project: Path) -> P
     assets.mkdir(parents=True, exist_ok=True)
     three = HYPERFRAMES_DIR / "node_modules" / "three"
     copies = {"gsap.min.js": HYPERFRAMES_DIR / "node_modules/gsap/dist/gsap.min.js", "three.module.min.js": three / "build/three.module.min.js",
-              "three.core.min.js": three / "build/three.core.min.js", "THREE-LICENSE.txt": three / "LICENSE", "cards-engine.js": REPOSITORY / "media-blocks/cards-engine.js"}
+              "three.core.min.js": three / "build/three.core.min.js", "THREE-LICENSE.txt": three / "LICENSE", "cards-engine.js": REPOSITORY / "media-blocks/cards-engine.js",
+              "cards-sets.js": REPOSITORY / "media-blocks/cards-sets.js", "cards-backdrops.js": REPOSITORY / "media-blocks/cards-backdrops.js"}
     for name, source in copies.items():
         if not source.is_file():
             raise MediaError(f"The cards engine needs {source}")
@@ -183,6 +231,10 @@ def build_project(video: Mapping[str, Any], duration: float, project: Path) -> P
         text = (three / "examples" / "jsm" / folder / name).read_text(encoding="utf-8")
         (assets / name).write_text(text.replace("from 'three';", "from './three.module.min.js';"), encoding="utf-8")
     _copy_addons(three / "examples" / "jsm", assets)
+    font = three / "examples" / "fonts" / "helvetiker_bold.typeface.json"
+    if not font.is_file():
+        raise MediaError(f"The cards engine needs {font}")
+    (assets / "font.js").write_text("export default " + font.read_text(encoding="utf-8") + ";\n", encoding="utf-8")
     css = (REPOSITORY / "media-blocks/cards-engine.css").read_text(encoding="utf-8")
     encoded = json.dumps(video, ensure_ascii=False).replace("<", "\\u003c")
     (project / "index.html").write_text(

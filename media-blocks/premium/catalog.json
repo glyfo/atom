@@ -1,0 +1,399 @@
+{
+ "schema": "atom.premium-library/v1",
+ "categories": [
+  {
+   "category": "Apertura",
+   "entries": [
+    {
+     "name": "hero",
+     "kind": "action",
+     "from": "glass-hero",
+     "shows": "A glass lens sweeps over one huge word",
+     "needs": "word"
+    },
+    {
+     "name": "logo",
+     "kind": "action",
+     "from": "extruded-logo",
+     "shows": "Extruded metal letters",
+     "needs": "word"
+    },
+    {
+     "name": "shards",
+     "kind": "action",
+     "from": "glass-shard-title",
+     "shows": "Glass pieces fly in and form the title",
+     "needs": "word"
+    },
+    {
+     "name": "portal",
+     "kind": "action",
+     "from": "wireframe-portal-title",
+     "shows": "Line frames fly forward and the word comes out of them",
+     "needs": "word"
+    }
+   ]
+  },
+  {
+   "category": "Producto",
+   "entries": [
+    {
+     "name": "card",
+     "kind": "action",
+     "from": "orbit-card",
+     "shows": "One idea on a turning card",
+     "needs": "title, body"
+    },
+    {
+     "name": "blocks",
+     "kind": "action",
+     "from": "cuboid-carousel",
+     "shows": "Labelled blocks in a wave",
+     "needs": "layers"
+    },
+    {
+     "name": "ring",
+     "kind": "action",
+     "from": "carousel-text-circle-1",
+     "shows": "Labels circling one hub",
+     "needs": "layers"
+    }
+   ]
+  },
+  {
+   "category": "Cómo funciona",
+   "entries": [
+    {
+     "name": "stack",
+     "kind": "action",
+     "from": "exploded-stack",
+     "shows": "Layers that separate, each with its name",
+     "needs": "layers"
+    },
+    {
+     "name": "code",
+     "kind": "action",
+     "from": "code-3d-extrude",
+     "shows": "A few lines on a solid panel",
+     "needs": "lines"
+    },
+    {
+     "name": "queue",
+     "kind": "action",
+     "from": "engine",
+     "shows": "Work waiting before numbered stations",
+     "needs": "n, stations"
+    },
+    {
+     "name": "line",
+     "kind": "action",
+     "from": "engine",
+     "shows": "A flow with checkpoints and no waiting"
+    }
+   ]
+  },
+  {
+   "category": "Datos",
+   "entries": [
+    {
+     "name": "bars",
+     "kind": "action",
+     "from": "bar-chart-race",
+     "shows": "Horizontal bars that grow",
+     "needs": "items"
+    },
+    {
+     "name": "chart",
+     "kind": "action",
+     "from": "data-chart",
+     "shows": "Vertical bars with a trend line",
+     "needs": "items"
+    },
+    {
+     "name": "share",
+     "kind": "action",
+     "from": "engine",
+     "shows": "A proportion of 100 units",
+     "needs": "n, lit"
+    },
+    {
+     "name": "count",
+     "kind": "action",
+     "from": "engine",
+     "shows": "How many there are",
+     "needs": "n"
+    },
+    {
+     "name": "gap",
+     "kind": "action",
+     "from": "engine",
+     "shows": "What is missing",
+     "needs": "n, have"
+    },
+    {
+     "name": "fill",
+     "kind": "action",
+     "from": "engine",
+     "shows": "What comes back",
+     "needs": "n, have"
+    }
+   ]
+  },
+  {
+   "category": "Historia",
+   "entries": [
+    {
+     "name": "flood",
+     "kind": "action",
+     "from": "engine",
+     "shows": "The problem grows out of hand around the agent",
+     "needs": "n"
+    },
+    {
+     "name": "one",
+     "kind": "action",
+     "from": "engine",
+     "shows": "The one thing to keep"
+    }
+   ]
+  },
+  {
+   "category": "Cámara",
+   "entries": [
+    {
+     "name": "rack",
+     "kind": "camera",
+     "from": "rack-focus",
+     "shows": "The focus arrives on the subject"
+    },
+    {
+     "name": "dolly",
+     "kind": "camera",
+     "from": "camera-dolly-zoom",
+     "shows": "Dolly zoom"
+    },
+    {
+     "name": "push",
+     "kind": "camera",
+     "from": "engine",
+     "shows": "A slow push in"
+    }
+   ]
+  },
+  {
+   "category": "Fondo",
+   "entries": [
+    {
+     "name": "orb",
+     "kind": "backdrop",
+     "from": "cosmic-orb",
+     "shows": "An iridescent sphere"
+    },
+    {
+     "name": "galaxy",
+     "kind": "backdrop",
+     "from": "spiral-galaxy",
+     "shows": "A turning spiral of points"
+    },
+    {
+     "name": "halftone",
+     "kind": "backdrop",
+     "from": "halftone-field",
+     "shows": "A field of dots"
+    },
+    {
+     "name": "liquid",
+     "kind": "backdrop",
+     "from": "vfx-liquid-background",
+     "shows": "A slow liquid surface"
+    }
+   ]
+  }
+ ],
+ "not_converted": [
+  {
+   "piece": "product-turntable",
+   "reason": "needs a 3D model of a product"
+  },
+  {
+   "piece": "gallery-tunnel",
+   "reason": "needs real pictures"
+  },
+  {
+   "piece": "world-map",
+   "reason": "needs data by country and a map"
+  },
+  {
+   "piece": "canopy-part-title",
+   "reason": "leaves do not fit the tone of these videos"
+  }
+ ],
+ "templates": [
+  {
+   "name": "problem-fix",
+   "use": "Something is wrong and the newsletter says what to do",
+   "cards": {
+    "note": "Illustration",
+    "units": 120,
+    "theme": {
+     "ground": "black",
+     "shape": "box",
+     "backdrop": "halftone"
+    },
+    "scenes": [
+     {
+      "verb": "hero",
+      "say": "The numbers do not match.",
+      "word": "WRONG",
+      "kicker": "Your stock"
+     },
+     {
+      "verb": "gap",
+      "say": "Some of it is missing.",
+      "n": 120,
+      "have": 87,
+      "big": "Some are\nmissing.",
+      "tone": "bad"
+     },
+     {
+      "verb": "flood",
+      "say": "Adding an agent makes it worse.",
+      "n": 120,
+      "big": "Add an\nagent.",
+      "tone": "bad"
+     },
+     {
+      "verb": "fill",
+      "say": "Ask first and they come back.",
+      "n": 120,
+      "have": 87,
+      "big": "Ask first.",
+      "tone": "good",
+      "camera": "push"
+     },
+     {
+      "verb": "one",
+      "say": "Understand first, then automate.",
+      "big": "Understand\nfirst.",
+      "tone": "good",
+      "cta": "Read the full newsletter"
+     }
+    ]
+   }
+  },
+  {
+   "name": "how-it-works",
+   "use": "The newsletter explains a process",
+   "cards": {
+    "note": "Illustration",
+    "units": 100,
+    "theme": {
+     "ground": "navy",
+     "shape": "box",
+     "backdrop": "galaxy"
+    },
+    "scenes": [
+     {
+      "verb": "portal",
+      "say": "The model starts from nothing.",
+      "word": "MEMORY",
+      "kicker": "It has none"
+     },
+     {
+      "verb": "stack",
+      "say": "The work is split into layers.",
+      "layers": [
+       "Read",
+       "Check",
+       "Draft",
+       "Approve"
+      ],
+      "big": "Four layers."
+     },
+     {
+      "verb": "queue",
+      "say": "Without checks the work waits.",
+      "n": 60,
+      "stations": 5,
+      "big": "Work waits.",
+      "tone": "bad"
+     },
+     {
+      "verb": "line",
+      "say": "With checks it keeps moving.",
+      "big": "It flows.",
+      "tone": "good",
+      "camera": "push"
+     },
+     {
+      "verb": "logo",
+      "say": "Build the factory.",
+      "word": "ATOM",
+      "sub": "Build the factory.",
+      "cta": "Read the full newsletter"
+     }
+    ]
+   }
+  },
+  {
+   "name": "data-story",
+   "use": "The newsletter has figures",
+   "cards": {
+    "note": "Illustration",
+    "units": 100,
+    "theme": {
+     "ground": "navy",
+     "shape": "sphere",
+     "backdrop": "liquid"
+    },
+    "scenes": [
+     {
+      "verb": "shards",
+      "say": "Look at what the numbers say.",
+      "word": "NUMBERS"
+     },
+     {
+      "verb": "share",
+      "say": "Most people say they are faster.",
+      "n": 100,
+      "lit": 80,
+      "big": "Most are\nfaster."
+     },
+     {
+      "verb": "bars",
+      "say": "Fewer see it where it counts.",
+      "items": [
+       {
+        "label": "Faster",
+        "value": 8,
+        "text": "most"
+       },
+       {
+        "label": "More profit",
+        "value": 3,
+        "text": "few"
+       }
+      ],
+      "highlight": 1,
+      "tone": "bad",
+      "big": "Few see\nprofit.",
+      "camera": "rack"
+     },
+     {
+      "verb": "card",
+      "say": "Start with one result.",
+      "title": "Start small",
+      "body": "Pick one outcome and measure it before you expand."
+     },
+     {
+      "verb": "one",
+      "say": "Expand only if it holds.",
+      "big": "One\noutcome.",
+      "tone": "good",
+      "cta": "Read the full newsletter"
+     }
+    ]
+   }
+  }
+ ]
+}
