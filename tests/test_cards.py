@@ -13,6 +13,28 @@ def draft(**change: object) -> dict:
     return value
 
 
+class RetryTests(unittest.TestCase):
+    def test_a_lost_connection_is_tried_again_and_another_failure_is_not(self) -> None:
+        calls: list[int] = []
+
+        def flaky() -> str:
+            calls.append(1)
+            if len(calls) < 3:
+                raise RuntimeError("Cannot connect to Atom: timed out")
+            return "done"
+
+        self.assertEqual("done", cards.patient(flaky, sleep=lambda seconds: None))
+
+        def broken() -> str:
+            calls.append(1)
+            raise ValueError("the project is wrong")
+
+        calls.clear()
+        with self.assertRaises(ValueError):
+            cards.patient(broken, sleep=lambda seconds: None)
+        self.assertEqual(1, len(calls))
+
+
 class CardRulesTests(unittest.TestCase):
     def test_cards_that_quote_the_newsletter_hold(self) -> None:
         self.assertEqual([], cards.problems(draft(), SOURCE))

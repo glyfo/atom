@@ -68,10 +68,12 @@ const halo=new THREE.Mesh(new THREE.SphereGeometry(1.7,48,48),new THREE.MeshBasi
 const cap=document.createElement('div');cap.style.cssText='position:absolute;left:80px;right:80px;top:1718px;text-align:center;font-size:46px;font-weight:600;line-height:1.2';stage.appendChild(cap);
 const cta=document.createElement('div');cta.style.cssText=`position:absolute;left:0;right:0;top:1500px;text-align:center;opacity:0`;const last=scenes[scenes.length-1];
 cta.innerHTML=`<span style="display:inline-block;padding:26px 48px;border-radius:99px;background:${C.base};color:#0b0b0f;font-size:40px;font-weight:700">${last.cta??''}</span>`;stage.appendChild(cta);
-const pages=scenes.flatMap(q=>{const w=q.say.split(' '),[from,len]=q.voice,parts=[];let line=[];
-  w.forEach((word,k)=>{line.push(word);const left=w.length-k-1,clause=/[,.;:?!]$/.test(word);
-    if(!left||(clause&&line.length>=3&&left>=3)||(line.length>=6&&left>=3)){parts.push(line);line=[];}});
-  let i=0;return parts.map(p=>{const page={a:from+len*i/w.length,b:from+len*(i+p.length)/w.length,text:p.join(' ')};i+=p.length;return page;});});
+// a caption ends at punctuation, or else at a word a reader can stop on: never after an article or a preposition
+const WEAK=new Set('a an the of to in on for with and or but can is are its per each before after than so as at by from that this your you it'.split(' '));
+const split=say=>say.split(/(?<=[,.;:?!])\s+/).flatMap(clause=>{let w=clause.split(' ');const out=[];
+  while(w.length>7){let n=Math.ceil(w.length/Math.ceil(w.length/6));while(n>2&&WEAK.has(w[n-1].toLowerCase()))n--;out.push(w.slice(0,n));w=w.slice(n);}out.push(w);return out;});
+const pages=scenes.flatMap(q=>{const parts=split(q.say),total=parts.reduce((n,p)=>n+p.length,0),[from,len]=q.voice;let i=0;
+  return parts.map(p=>{const page={a:from+len*i/total,b:from+len*(i+p.length)/total,text:p.join(' ')};i+=p.length;return page;});});
 window.seek=t=>{
   const page=pages.find(p=>t>=p.a-.05&&t<p.b+.15);cap.textContent=page?page.text:'';
   cta.style.opacity=last.cta?out(cl((t-last.at-1.2)/.5)):0;
