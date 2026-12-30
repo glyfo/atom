@@ -150,6 +150,15 @@ def self_repair_allowance(definitions: Path) -> dict[str, int]:
     return {str(line): int(times) for line, times in declared.items() if isinstance(times, int) and times > 0}
 
 
+def polish_allowance(definitions: Path) -> dict[str, int]:
+    """How many times a Line is made again by itself when what it shows for approval still has findings (`polish` in `self-repair.json`)."""
+    try:
+        declared = json.loads((definitions / "self-repair.json").read_text(encoding="utf-8")).get("polish") or {}
+    except (OSError, ValueError, AttributeError):
+        return {}
+    return {str(line): int(times) for line, times in declared.items() if isinstance(times, int) and times > 0}
+
+
 def real_executors(snapshot: Snapshot, artifacts: FileArtifactStore, gate: FileHumanGate, agents: agent_routing.AgentsConfig | None = None, journal: Callable[..., None] | None = None, transcript: Callable[..., None] | None = None, records_root: Path | None = None, environment: Mapping[str, str] | None = None, notes_for: Callable[..., str] | None = None, timeouts: Mapping[str, int] | None = None) -> Executors:
     # A Skill is a program of its own folder. It finds the code of the set of definitions through the one path that is set here.
     logic = CommandSkillExecutor(commands_from_definitions(snapshot), artifacts, timeout_seconds=1800, environment={"PYTHONPATH": str(REPOSITORY), **login_identity(), **(environment or {})})
@@ -197,6 +206,8 @@ class Workbench:
     correction_kinds: dict[str, str] | None = None  # which Line corrects each kind of defect (read from the set of definitions when it is not given)
 
     self_repair: dict[str, int] | None = None  # Lines that are made again by themselves, and how many times (read from the set of definitions when it is not given)
+
+    self_polish: dict[str, int] | None = None  # Lines that are made again when what they show for approval has findings, and how many times
 
     def __init__(self, root: Path, production_id: str, executors_for: ExecutorsFor = real_executors) -> None:
         self.directory = root.expanduser().resolve() / validate_identifier(production_id, "production id")
@@ -291,7 +302,7 @@ class Workbench:
                 lines = ["A person rejected the previous version of this work. Do not repeat it: make it again taking this into account.", f"Reason: {body.get('reason', '')}"]
                 for item in body.get("feedback", []):
                     if item.get("previous"):
-                        lines = ["A rule rejected the previous version of this work. It is below. Change ONLY what the points of the reason name and keep everything else exactly as it is, word for word: do not rewrite what the rule did not name, and do not read the inputs again unless a fix needs them.", f"Reason: {body.get('reason', '')}"]
+                        lines = ["A review rejected the previous version of this work. It is below. Change ONLY what the points of the reason name and keep everything else exactly as it is, word for word: do not rewrite what the rule did not name, and do not read the inputs again unless a fix needs them.", f"Reason: {body.get('reason', '')}"]
                         lines += [f"Previous {name}:\n{text}" for name, text in item["previous"].items()]
                         continue
                     lines += [f"- {finding.get('target')}: {finding.get('defect')}" + (f" ({finding['note']})" if finding.get("note") else "") for finding in item.get("findings", [])]
@@ -325,18 +336,22 @@ class Workbench:
                     entries = attempt["executors"]
                     if entries and entries[0].get("executor") == "human":
                         return None
-                    return next((str(entry["reason"]) for entry in entries if entry.get("reason")), None)
+                    reason = next((str(entry["reason"]) for entry in entries if entry.get("reason")), None)
+                    # a lost connection or a file that a step did not leave is not fixed by doing the creative work again
+                    return None if reason and any(text in reason for text in ("Cannot connect", "timed out", "missing required file", "Connection refused")) else reason
         return None
 
     def _repair(self, production) -> None:  # type: ignore[no-untyped-def]
         """A Line that a rule failed is made again with the reason, as many times as its set of definitions allows. A person's rejection is not repaired: it waits for the person."""
         _production, _gate, _artifacts, records = self._open()
-        for _ in range(sum((self.self_repair or {}).values())):
+        for _ in range(sum((self.self_repair or {}).values()) + sum((self.self_polish or {}).values())):
             failed = [state for state in production.advance_free(self.id) if state.status == "failed"]
             if not failed:
+                if self._polish(production):
+                    continue
                 return
             state = failed[0]
-            used = len([item for item in production.revisions(self.id) if item["line"] == state.line and not any(entry.get("gate") in ("correction", "downstream") for entry in item["feedback"])])  # what a person asked for does not spend the repairs of the rules
+            used = len([item for item in production.revisions(self.id) if item["line"] == state.line and not any(entry.get("gate") in ("correction", "downstream", "polish") for entry in item["feedback"])])  # what a person asked for does not spend the repairs of the rules
             if used >= (self.self_repair or {}).get(state.line, 0):
                 return
             reason = self._failure_reason(records, production.snapshots[state.line], str(state.run))
@@ -345,6 +360,36 @@ class Workbench:
             previous = self._previous_work(records, production.snapshots[state.line], str(state.run))
             production.revise(self.id, state.line, "Made again by itself because a rule failed it: " + reason, [{"gate": "automatic", "reason": reason, "findings": [], **({"previous": previous} if previous else {})}])
             production.advance(self.id)
+
+    @staticmethod
+    def _polish_reason(shown: Path) -> str | None:
+        """What an Artifact that waits for approval says is still wrong with it (`polish.json` inside it)."""
+        try:
+            return str(json.loads((shown / "polish.json").read_text(encoding="utf-8"))["reason"]).strip() or None
+        except (OSError, ValueError, KeyError, TypeError):
+            return None
+
+    def _polish(self, production) -> bool:  # type: ignore[no-untyped-def]
+        """Before a person is asked, a Line whose own review found something is made again with the findings, while its allowance lasts.
+        The rejection is recorded under its own role, so that the trace shows that no person refused anything."""
+        if not self.self_polish:
+            return False
+        _production, gate, artifacts, records = self._open()
+        for run_id, stage_id, ref in production.decisions_wanted(self.id):
+            line = next(state.line for state in production.advance_free(self.id) if state.run == run_id)
+            used = len([item for item in production.revisions(self.id) if item["line"] == line and any(entry.get("gate") == "polish" for entry in item["feedback"])])
+            if used >= self.self_polish.get(line, 0):
+                continue
+            reason = self._polish_reason(Path(artifacts.resolve(ref)))
+            if reason is None:
+                continue
+            gate.record(run_id, stage_id, ref, False, "atom-polish", reason, [])
+            production._coordinator(line).advance(run_id)
+            previous = self._previous_work(records, production.snapshots[line], run_id)
+            production.revise(self.id, line, "Made again by itself to polish it: " + reason, [{"gate": "polish", "reason": reason, "findings": [], **({"previous": previous} if previous else {})}])
+            production.advance(self.id)
+            return True
+        return False
 
     def _record_transcript(self, request, prompt: str, stdout: str, stderr: str, returncode: int, timing: dict | None = None) -> None:  # type: ignore[no-untyped-def]
         """What each agent was asked and what it answered, kept beside the production (agents/<run>--<stage>--<attempt>.*), to compare one prompt with another."""
@@ -370,6 +415,8 @@ class Workbench:
         self._skill_timeouts = skill_timeouts(definitions)
         if self.self_repair is None:
             self.self_repair = self_repair_allowance(definitions)
+        if self.self_polish is None:
+            self.self_polish = polish_allowance(definitions)
         production = RevisingProduction(load_recipe(folder / "recipes" / f"{recipe}.yaml"), snapshots, records, artifacts, lambda snapshot: self._executors(snapshot, artifacts, gate, config), Clock(), self.directory / "workspaces", keep_workspaces=False)
         self._evidence_kinds = evidence_kinds(definitions)
         code = runtime_snapshot.code_digest(REPOSITORY, definitions)

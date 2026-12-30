@@ -12,10 +12,10 @@ STORY = {"protagonist": "A quote", "beats": [{"id": "b1"}, {"id": "b2"}, {"id": 
 def told(**change: object) -> dict:
     scenes = [{"beat": "b1", "verb": "hero", "word": "QUOTE", "say": "The quote is still waiting today."},
               {"beat": "b2", "verb": "queue", "big": "It waits.", "say": "Work waits before every station in the company."},
-              {"beat": "b3", "verb": "one", "big": "One.", "say": "Start with one outcome only.", "cta": "Read it"}]
+              {"beat": "b3", "verb": "one", "label": "A quote", "checks": ["A person"], "big": "One.", "say": "Start with one outcome only.", "cta": "Read it"}]
     for index, value in change.items():
         scenes[int(index[1:])].update(value)  # type: ignore[arg-type]
-    return {"scenes": scenes}
+    return {"theme": {"style": "flow", "why": "a process", "ground": "navy", "backdrop": "liquid"}, "scenes": scenes}
 
 
 class StoryRuleTests(unittest.TestCase):
@@ -31,6 +31,12 @@ class StoryRuleTests(unittest.TestCase):
     def test_a_count_that_disagrees_with_its_list_is_found(self) -> None:
         found = cards.story_problems(told(s1={"verb": "stack", "big": "5 stages", "layers": ["a", "b"]}), STORY)
         self.assertIn("says 5 and lists 2", " ".join(found))
+
+
+    def test_a_closing_or_a_flood_that_says_nothing_is_refused(self) -> None:
+        found = " ".join(cards.story_problems(told(s1={"verb": "flood", "tags": None}, s2={"checks": None}), STORY))
+        self.assertIn("what piles up", found)
+        self.assertIn("what was resolved", found)
 
 
 class LimitTests(unittest.TestCase):

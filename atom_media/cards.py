@@ -31,7 +31,8 @@ MOST_UNITS = 160
 # what a verb needs besides the words
 VERBS: dict[str, tuple[str, ...]] = {"count": ("n",), "gap": ("n", "have"), "flood": ("n",), "fill": ("n", "have"), "share": ("n", "lit"), "queue": ("n", "stations"), "line": (), "one": (),
                                      "hero": ("word",), "shards": ("word",), "logo": ("word",), "stack": ("layers",), "bars": ("items",), "card": ("title", "body"),
-                                     "portal": ("word",), "code": ("lines",), "chart": ("items",), "blocks": ("layers",), "ring": ("layers",)}
+                                     "portal": ("word",), "code": ("lines",), "chart": ("items",), "blocks": ("layers",), "ring": ("layers",),
+                                     "steps": ("items",), "versus": ("items",)}
 CAMERAS = ("push", "dolly", "rack")
 BACKDROPS = ("orb", "galaxy", "halftone", "liquid")
 WORD_VERBS = {"hero": 12, "shards": 12, "logo": 10, "portal": 12}
@@ -49,8 +50,8 @@ def _set_problems(scene: Mapping[str, Any]) -> list[str]:
             found.append(f"`word` is a text of at most {WORD_VERBS[verb]} characters.")
     if verb in ("stack", "blocks", "ring"):
         layers = scene.get("layers")
-        if not isinstance(layers, list) or not 2 <= len(layers) <= {"stack": 4, "blocks": 6, "ring": 6}[verb] or not all(isinstance(item, str) and 0 < len(item) <= 22 for item in layers):
-            found.append("`layers` is 2 to 4 texts (6 for blocks and ring) of at most 22 characters.")
+        if not isinstance(layers, list) or not {"stack": 3, "blocks": 2, "ring": 2}[verb] <= len(layers) <= {"stack": 4, "blocks": 6, "ring": 6}[verb] or not all(isinstance(item, str) and 0 < len(item) <= 22 for item in layers):
+            found.append("`layers` is 3 or 4 texts for stack and 2 to 6 for blocks and ring, of at most 22 characters.")
     if verb in ("bars", "chart"):
         items = scene.get("items")
         if (not isinstance(items, list) or not 2 <= len(items) <= 5
@@ -60,6 +61,25 @@ def _set_problems(scene: Mapping[str, Any]) -> list[str]:
         lines = scene.get("lines")
         if not isinstance(lines, list) or not 1 <= len(lines) <= 6 or not all(isinstance(item, str) and len(item) <= 34 for item in lines):
             found.append("`lines` is 1 to 6 texts of at most 34 characters.")
+    if verb == "versus":
+        items = scene.get("items")
+        if not isinstance(items, list) or len(items) != 2 or not all(isinstance(item, dict) and 0 < len(str(item.get("label", ""))) <= 24 and 0 < len(str(item.get("value", ""))) <= 16 for item in items):
+            found.append("`items` of `versus` is 2 objects with a `label` (24 characters) and a `value` (16 characters).")
+    if len(str(scene.get("hub", ""))) > 16:
+        found.append("`hub` has at most 16 characters.")
+    if verb == "steps":
+        items = scene.get("items")
+        if not isinstance(items, list) or not 2 <= len(items) <= 6 or not all(isinstance(item, dict) and 0 < len(str(item.get("label", ""))) <= 26 and len(str(item.get("by", ""))) <= 8 for item in items):
+            found.append("`items` of `steps` is 2 to 6 objects with a `label` (26 characters) and `by` (8 characters).")
+    for key, most, limit in (("tags", 3, 16), ("chips", 3, 16), ("checks", 3, 28), ("gates", 3, 16)):
+        value = scene.get(key)
+        if value is not None and (not isinstance(value, list) or not 1 <= len(value) <= most or not all(isinstance(item, str) and 0 < len(item) <= limit for item in value)):
+            found.append(f"`{key}` is 1 to {most} texts of at most {limit} characters.")
+    for key, limit in (("fix", 30), ("mark", 8)):
+        if len(str(scene.get(key, ""))) > limit:
+            found.append(f"`{key}` has at most {limit} characters.")
+    if len(str(scene.get("label", ""))) > 26:
+        found.append("`label` has at most 26 characters.")
     if verb == "card":
         for key, limit in (("title", 28), ("body", 110)):
             if not 0 < len(str(scene.get(key, ""))) <= limit:
@@ -119,7 +139,8 @@ def problems(cards: object, source: str) -> list[str]:
         shown = " ".join(str(scene.get(key, "")) for key in ("say", "kicker", "big", "sub"))
         if scene.get("count") is not None:
             shown += f" {scene['count']}{scene.get('suffix', '')}"
-        shown += " " + " ".join(str(scene.get(key, "")) for key in ("word", "title", "body"))
+        shown += " " + " ".join(str(scene.get(key, "")) for key in ("word", "title", "body", "label", "hub", "fix", "mark"))
+        shown += " " + " ".join(str(item) for key in ("tags", "chips", "checks", "gates") for item in scene.get(key) or [])
         shown += " " + " ".join(str(item) for key in ("layers", "lines") for item in scene.get(key) or [] if isinstance(item, str))
         for item in scene.get("items") or []:
             if isinstance(item, dict):
@@ -136,7 +157,7 @@ def problems(cards: object, source: str) -> list[str]:
     return found
 
 
-OPENINGS = ("hero", "shards", "portal")
+OPENINGS = ("versus", "hero", "shards", "portal")
 UNIT_VERBS = ("count", "gap", "flood", "fill", "share", "queue", "line", "one")
 COUNTED = re.compile(r"(\d+)\s+(?:stages|steps|layers)", re.I)
 
@@ -152,6 +173,20 @@ def story_problems(cards_: Mapping[str, Any], story: Mapping[str, Any]) -> list[
     found: list[str] = []
     if [str(scene.get("beat")) for scene in scenes] != beats:
         found.append(f"One scene for each beat, in order, with `beat`: {', '.join(beats)}.")
+    wanted = cards_.get("wanted")
+    if wanted is not None and (not isinstance(wanted, list) or len(wanted) > 3 or not all(isinstance(item, str) and len(item) <= 100 for item in wanted)):
+        found.append("`wanted` is at most 3 texts of at most 100 characters.")
+    theme = cards_.get("theme") or {}
+    from atom_media import library
+    style = library.styles().get(str(theme.get("style")))
+    if not style:
+        found.append(f"`theme.style` is one of {', '.join(library.styles())}.")
+    elif any(theme.get(key) != value for key, value in style["theme"].items()):
+        found.append(f"the style `{style['name']}` has " + " and ".join(f"`theme.{key}` {value}" for key, value in style["theme"].items()) + ".")
+    elif not str(theme.get("why", "")).strip():
+        found.append("`theme.why` says in one line why this style fits this newsletter.")
+    if theme.get("backdrop") not in BACKDROPS:
+        found.append(f"`theme.backdrop` is missing: choose the one of {', '.join(BACKDROPS)} that fits the story.")
     if scenes and scenes[0].get("verb") not in OPENINGS:
         found.append(f"The first scene opens with one of {', '.join(OPENINGS)}.")
     if scenes and (scenes[-1].get("verb") not in ("one", "logo") or not scenes[-1].get("cta")):
@@ -165,11 +200,47 @@ def story_problems(cards_: Mapping[str, Any], story: Mapping[str, Any]) -> list[
             if len(shown) >= 5 and said and len(shown & said) / len(shown) > 0.85:
                 found.append(f"scene {number}: `{key}` repeats what is spoken. Say it shorter or say something else.")
         text = " ".join(str(scene.get(key, "")) for key in ("say", "kicker", "big", "title"))
-        listed = scene.get("layers") or scene.get("lines")
+        listed = scene.get("layers") or scene.get("lines") or (scene.get("items") if scene.get("verb") == "steps" else None)
         counted = COUNTED.search(text)
         if counted and isinstance(listed, list) and len(listed) != int(counted.group(1)):
             found.append(f"scene {number}: it says {counted.group(1)} and lists {len(listed)}.")
+    for number, scene in enumerate(scenes, 1):
+        verb = scene.get("verb")
+        if verb == "one" and not (scene.get("label") and scene.get("checks")):
+            found.append(f"scene {number}: `one` shows what was resolved: give `label` (the thing followed) and `checks` (1 to 3 places where it is checked).")
+        if verb == "line" and not scene.get("gates"):
+            found.append(f"scene {number}: `line` names its checkpoints: give `gates`, 1 to 3 names.")
+        if verb == "flood" and not (scene.get("tags") and scene.get("hub")):
+            found.append(f"scene {number}: `flood` says what piles up: give `tags`, 2 or 3 names, and `hub`, the name of what they pile into.")
+        if verb not in ("hero", "shards", "portal", "logo") and scene.get("count") is None and not str(scene.get("big", "")).strip():
+            found.append(f"scene {number}: write `big`; a frame with only a small label over its objects says little.")
     return found
+
+
+def annotate(sheet: Path, notes: list[str]) -> None:
+    """The findings of the review written under the frames, so that the person who approves sees them."""
+    from PIL import Image, ImageDraw, ImageFont
+
+    notes = [note.replace("\u2260", "!=").replace("\u2713", "v") for note in notes]
+    image = Image.open(sheet).convert("RGB")
+    font = ImageFont.load_default(size=28)
+    width = max(30, image.width // 15)
+    lines: list[str] = []
+    for note in notes or ["The reviewer found no defects."]:
+        words, line = note.split(), ""
+        for word in words:
+            if len(line) + len(word) + 1 > width:
+                lines.append(line)
+                line = "    " + word
+            else:
+                line = f"{line} {word}" if line else word
+        lines.append(line)
+    board = Image.new("RGB", (image.width, image.height + 24 + 38 * len(lines)), "white")
+    board.paste(image, (0, 0))
+    draw = ImageDraw.Draw(board)
+    for index, line in enumerate(lines):
+        draw.text((20, image.height + 12 + 38 * index), line, fill="black", font=font)
+    board.save(sheet)
 
 
 def preview(cards_: Mapping[str, Any], out: Path, workspace: Path) -> int:
@@ -206,7 +277,7 @@ def timed(cards: Mapping[str, Any], seconds: list[float]) -> tuple[dict[str, Any
     for index, (scene, length) in enumerate(zip(result["scenes"], seconds)):
         scene["at"] = 0 if index == 0 else round(clock - 0.15, 2)
         scene["voice"] = [round(clock, 2), round(length, 2)]
-        scene.setdefault("cols", 10)
+        scene.setdefault("cols", min(10, max(4, math.ceil(math.sqrt(scene.get("n") or 100)))))  # few units are drawn large
         clock += length + float(scene.get("pause", 0.35))
     return result, round(clock + 1.0, 2)
 
@@ -241,7 +312,7 @@ def sound(video: Mapping[str, Any], duration: float, output: Path) -> None:
         if verb == "fill":
             for i in range(min(40, scene["n"] - scene["have"])):
                 tick(at + 0.25 + i * 0.06, 620 + i * 22, 0.12)
-        if verb in ("stack", "bars", "chart", "blocks", "code"):
+        if verb in ("stack", "bars", "chart", "blocks", "code", "steps", "versus"):
             for i in range(len(scene.get("layers") or scene.get("items") or scene.get("lines") or [])):
                 tick(at + 0.8 + i * 0.3, 700 + i * 120, 0.14)
         if verb in ("one", "line", "logo", "hero", "shards", "card", "portal", "ring"):

@@ -18,8 +18,8 @@ export function createBackdrop({kind, scene3d, rim, accent, at}) {
     return t => { stars.rotation.y = t * .09; };
   }
   if (kind === 'orb') {
-    const orb = new THREE.Mesh(new THREE.SphereGeometry(520, 96, 64), new THREE.MeshPhysicalMaterial({color: 0x11142a, metalness: .6, roughness: .22, iridescence: 1, iridescenceIOR: 1.8, clearcoat: 1, transparent: true, opacity: .65}));
-    orb.position.set(...at(540, 1420, -900)); scene3d.add(orb);
+    const orb = new THREE.Mesh(new THREE.SphereGeometry(700, 96, 64), new THREE.MeshPhysicalMaterial({color: 0x11142a, metalness: .5, roughness: .62, iridescence: .7, iridescenceIOR: 1.8, transparent: true, opacity: .3, depthWrite: false}));
+    orb.position.set(...at(540, 2050, -900)); scene3d.add(orb);
     return t => { orb.rotation.y = t * .12; orb.scale.setScalar(1 + Math.sin(t * .5) * .02); };
   }
   const shader = kind === 'halftone'

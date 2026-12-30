@@ -8,5 +8,8 @@
   "scene-assembly": 1,
   "video-composition": 1,
   "master-render": 1,
-  "video-finishing": 2
+  "video-finishing": 2,
+  "polish": {
+    "card-design": 2
+  }
 }

@@ -5,32 +5,68 @@
    "category": "Apertura",
    "entries": [
     {
+     "name": "versus",
+     "kind": "action",
+     "from": "composition",
+     "shows": "One request and two different answers, side by side",
+     "needs": "items",
+     "limits": "items: 2 × {label ≤24, value ≤16}",
+     "avoid_when": "there is no contrast to show",
+     "composes": [
+      "backdrop"
+     ]
+    },
+    {
      "name": "hero",
      "kind": "action",
      "from": "glass-hero",
      "shows": "A glass lens sweeps over one huge word",
-     "needs": "word"
+     "needs": "word",
+     "limits": "word ≤12",
+     "avoid_when": "the hook is a contrast (use versus)",
+     "composes": [
+      "camera",
+      "backdrop"
+     ]
     },
     {
      "name": "logo",
      "kind": "action",
      "from": "extruded-logo",
      "shows": "Extruded metal letters",
-     "needs": "word"
+     "needs": "word",
+     "limits": "word ≤10",
+     "avoid_when": "no brand or title to name",
+     "composes": [
+      "camera",
+      "backdrop"
+     ]
     },
     {
      "name": "shards",
      "kind": "action",
      "from": "glass-shard-title",
      "shows": "Glass pieces fly in and form the title",
-     "needs": "word"
+     "needs": "word",
+     "limits": "word ≤12",
+     "avoid_when": "the hook is a contrast (use versus)",
+     "composes": [
+      "camera",
+      "backdrop"
+     ]
     },
     {
      "name": "portal",
      "kind": "action",
      "from": "wireframe-portal-title",
      "shows": "Line frames fly forward and the word comes out of them",
-     "needs": "word"
+     "needs": "word",
+     "limits": "word ≤12",
+     "avoid_when": "the hook is a contrast (use versus)",
+     "composes": [
+      "camera",
+      "backdrop"
+     ]
     }
    ]
   },
@@ -42,21 +78,39 @@
      "kind": "action",
      "from": "orbit-card",
      "shows": "One idea on a turning card",
-     "needs": "title, body"
+     "needs": "title, body",
+     "limits": "title ≤28, body ≤110",
+     "avoid_when": "the card would repeat the narration",
+     "composes": [
+      "camera",
+      "backdrop"
+     ]
     },
     {
      "name": "blocks",
      "kind": "action",
      "from": "cuboid-carousel",
      "shows": "Labelled blocks in a wave",
-     "needs": "layers"
+     "needs": "layers",
+     "limits": "layers: 2-6 × ≤22",
+     "avoid_when": "the parts have an order (use steps)",
+     "composes": [
+      "camera",
+      "backdrop"
+     ]
     },
     {
      "name": "ring",
      "kind": "action",
      "from": "carousel-text-circle-1",
      "shows": "Labels circling one hub",
-     "needs": "layers"
+     "needs": "layers",
+     "limits": "layers: 2-6 × ≤22",
+     "avoid_when": "the parts have an order",
+     "composes": [
+      "camera",
+      "backdrop"
+     ]
     }
    ]
   },
@@ -64,31 +118,67 @@
    "category": "Cómo funciona",
    "entries": [
     {
+     "name": "steps",
+     "kind": "action",
+     "from": "composition",
+     "shows": "Rows with a number, a name and who does each one, and a token that walks them",
+     "needs": "items",
+     "limits": "items: 2-6 × {label ≤26, by ≤8}; label ≤26 names the token; `fix` ≤30 marks the row `highlight` where a mistake is caught",
+     "avoid_when": "fewer than 2 real steps",
+     "composes": [
+      "backdrop"
+     ]
+    },
+    {
      "name": "stack",
      "kind": "action",
      "from": "exploded-stack",
      "shows": "Layers that separate, each with its name",
-     "needs": "layers"
+     "needs": "layers",
+     "limits": "layers: 3-4 × ≤22",
+     "avoid_when": "fewer than 3 layers",
+     "composes": [
+      "backdrop"
+     ]
     },
     {
      "name": "code",
      "kind": "action",
      "from": "code-3d-extrude",
      "shows": "A few lines on a solid panel",
-     "needs": "lines"
+     "needs": "lines",
+     "limits": "lines: 1-6 × ≤34",
+     "avoid_when": "the newsletter is not about code",
+     "composes": [
+      "camera",
+      "backdrop"
+     ]
     },
     {
      "name": "queue",
      "kind": "action",
      "from": "engine",
      "shows": "Work waiting before numbered stations",
-     "needs": "n, stations"
+     "needs": "n, stations",
+     "limits": "n ≤ units, stations 2-5",
+     "avoid_when": "the scene shows the solution",
+     "composes": [
+      "chips",
+      "backdrop"
+     ]
     },
     {
      "name": "line",
      "kind": "action",
      "from": "engine",
-     "shows": "A flow with checkpoints and no waiting"
+     "shows": "A flow with checkpoints and no waiting",
+     "limits": "`gates`: 1 to 3 names ≤16, one for each checkpoint",
+     "avoid_when": "the scene shows the problem",
+     "composes": [
+      "chips",
+      "backdrop"
+     ],
+     "needs": "gates"
     }
    ]
   },
@@ -100,42 +190,78 @@
      "kind": "action",
      "from": "bar-chart-race",
      "shows": "Horizontal bars that grow",
-     "needs": "items"
+     "needs": "items",
+     "limits": "items: 2-5 × {label ≤24, value, text}",
+     "avoid_when": "one figure only",
+     "composes": [
+      "backdrop"
+     ]
     },
     {
      "name": "chart",
      "kind": "action",
      "from": "data-chart",
      "shows": "Vertical bars with a trend line",
-     "needs": "items"
+     "needs": "items",
+     "limits": "items: 2-5 × {label ≤24, value, text}",
+     "avoid_when": "one figure only",
+     "composes": [
+      "backdrop"
+     ]
     },
     {
      "name": "share",
      "kind": "action",
      "from": "engine",
      "shows": "A proportion of 100 units",
-     "needs": "n, lit"
+     "needs": "n, lit",
+     "limits": "n, lit, was; with n ≤5, `mark` ≤8 names the lit ones (\"AI\")",
+     "avoid_when": "the figure is not a proportion",
+     "composes": [
+      "chips",
+      "camera",
+      "backdrop"
+     ]
     },
     {
      "name": "count",
      "kind": "action",
      "from": "engine",
      "shows": "How many there are",
-     "needs": "n"
+     "needs": "n",
+     "limits": "n, cols",
+     "avoid_when": "the quantity means nothing",
+     "composes": [
+      "chips",
+      "camera",
+      "backdrop"
+     ]
     },
     {
      "name": "gap",
      "kind": "action",
      "from": "engine",
      "shows": "What is missing",
-     "needs": "n, have"
+     "needs": "n, have",
+     "limits": "n, have < n",
+     "avoid_when": "nothing is missing",
+     "composes": [
+      "chips",
+      "backdrop"
+     ]
     },
     {
      "name": "fill",
      "kind": "action",
      "from": "engine",
      "shows": "What comes back",
-     "needs": "n, have"
+     "needs": "n, have",
+     "limits": "n, have < n",
+     "avoid_when": "nothing was missing before",
+     "composes": [
+      "chips",
+      "backdrop"
+     ]
     }
    ]
   },
@@ -147,13 +273,25 @@
      "kind": "action",
      "from": "engine",
      "shows": "The problem grows out of hand around the agent",
-     "needs": "n"
+     "needs": "n, tags, hub",
+     "limits": "n, tags 2-3 × ≤16, hub ≤16",
+     "avoid_when": "the names of what piles up are unknown",
+     "composes": [
+      "camera",
+      "backdrop"
+     ]
     },
     {
      "name": "one",
      "kind": "action",
      "from": "engine",
-     "shows": "The one thing to keep"
+     "shows": "The one thing to keep",
+     "limits": "label ≤26, checks 1-3 × ≤28",
+     "avoid_when": "there is nothing resolved to name",
+     "composes": [
+      "backdrop"
+     ],
+     "needs": "label, checks"
     }
    ]
   },
@@ -164,19 +302,28 @@
      "name": "rack",
      "kind": "camera",
      "from": "rack-focus",
-     "shows": "The focus arrives on the subject"
+     "shows": "The focus arrives on the subject",
+     "needs": "",
+     "best_for": "the scene where the answer appears",
+     "avoid_when": "the words must be read at once"
     },
     {
      "name": "dolly",
      "kind": "camera",
      "from": "camera-dolly-zoom",
-     "shows": "Dolly zoom"
+     "shows": "Dolly zoom",
+     "needs": "",
+     "best_for": "the one figure or word that matters most",
+     "avoid_when": "a scene with several labels"
     },
     {
      "name": "push",
      "kind": "camera",
      "from": "engine",
-     "shows": "A slow push in"
+     "shows": "A slow push in",
+     "needs": "",
+     "best_for": "the last scenes, to close in on the conclusion",
+     "avoid_when": "two scenes in a row"
     }
    ]
   },
@@ -187,25 +334,37 @@
      "name": "orb",
      "kind": "backdrop",
      "from": "cosmic-orb",
-     "shows": "An iridescent sphere"
+     "shows": "An iridescent sphere",
+     "needs": "",
+     "best_for": "people, service, one product",
+     "avoid_when": "the opening is a word on glass (hero)"
     },
     {
      "name": "galaxy",
      "kind": "backdrop",
      "from": "spiral-galaxy",
-     "shows": "A turning spiral of points"
+     "shows": "A turning spiral of points",
+     "needs": "",
+     "best_for": "scale, AI, many things at once",
+     "avoid_when": "a sober financial or legal story"
     },
     {
      "name": "halftone",
      "kind": "backdrop",
      "from": "halftone-field",
-     "shows": "A field of dots"
+     "shows": "A field of dots",
+     "needs": "",
+     "best_for": "data stories and editorial pieces",
+     "avoid_when": "the story is about motion or change (use liquid)"
     },
     {
      "name": "liquid",
      "kind": "backdrop",
      "from": "vfx-liquid-background",
-     "shows": "A slow liquid surface"
+     "shows": "A slow liquid surface",
+     "needs": "",
+     "best_for": "change, flow, a process that improves",
+     "avoid_when": "figures that must be compared"
     }
    ]
   }
@@ -236,9 +395,10 @@
     "note": "Illustration",
     "units": 120,
     "theme": {
-     "ground": "black",
+     "ground": "navy",
      "shape": "box",
-     "backdrop": "halftone"
+     "backdrop": "galaxy",
+     "style": "signal"
     },
     "scenes": [
      {
@@ -260,7 +420,13 @@
       "say": "Adding an agent makes it worse.",
       "n": 120,
       "big": "Add an\nagent.",
-      "tone": "bad"
+      "tone": "bad",
+      "tags": [
+       "Emails",
+       "Raw data",
+       "Old errors"
+      ],
+      "hub": "One AI"
      },
      {
       "verb": "fill",
@@ -276,10 +442,17 @@
       "say": "Understand first, then automate.",
       "big": "Understand\nfirst.",
       "tone": "good",
-      "cta": "Read the full newsletter"
+      "cta": "Read the full newsletter",
+      "label": "The quote",
+      "checks": [
+       "A format check",
+       "A rule",
+       "A person"
+      ]
      }
     ]
-   }
+   },
+   "style": "signal"
   },
   {
    "name": "how-it-works",
@@ -290,7 +463,8 @@
     "theme": {
      "ground": "navy",
      "shape": "box",
-     "backdrop": "galaxy"
+     "backdrop": "liquid",
+     "style": "flow"
     },
     "scenes": [
      {
@@ -323,7 +497,12 @@
       "say": "With checks it keeps moving.",
       "big": "It flows.",
       "tone": "good",
-      "camera": "push"
+      "camera": "push",
+      "gates": [
+       "Checked",
+       "Priced",
+       "Approved"
+      ]
      },
      {
       "verb": "logo",
@@ -333,7 +512,8 @@
       "cta": "Read the full newsletter"
      }
     ]
-   }
+   },
+   "style": "flow"
   },
   {
    "name": "data-story",
@@ -342,9 +522,10 @@
     "note": "Illustration",
     "units": 100,
     "theme": {
-     "ground": "navy",
+     "ground": "black",
      "shape": "sphere",
-     "backdrop": "liquid"
+     "backdrop": "halftone",
+     "style": "editorial"
     },
     "scenes": [
      {
@@ -390,10 +571,74 @@
       "say": "Expand only if it holds.",
       "big": "One\noutcome.",
       "tone": "good",
-      "cta": "Read the full newsletter"
+      "cta": "Read the full newsletter",
+      "label": "The quote",
+      "checks": [
+       "A format check",
+       "A rule",
+       "A person"
+      ]
      }
     ]
-   }
+   },
+   "style": "editorial"
+  }
+ ],
+ "styles": [
+  {
+   "name": "signal",
+   "shows": "Navy, galaxy behind, focus and depth moves",
+   "theme": {
+    "ground": "navy",
+    "backdrop": "galaxy"
+   },
+   "cameras": [
+    "rack",
+    "dolly"
+   ],
+   "best_for": "AI, scale, a warning about where things are going",
+   "avoid_when": "a sober financial or legal story"
+  },
+  {
+   "name": "editorial",
+   "shows": "Black, a field of dots, slow push",
+   "theme": {
+    "ground": "black",
+    "backdrop": "halftone"
+   },
+   "cameras": [
+    "push"
+   ],
+   "best_for": "figures, studies, analysis",
+   "avoid_when": "a product or a person is the subject"
+  },
+  {
+   "name": "flow",
+   "shows": "Navy, a slow liquid surface, push",
+   "theme": {
+    "ground": "navy",
+    "backdrop": "liquid"
+   },
+   "cameras": [
+    "push",
+    "rack"
+   ],
+   "best_for": "a process, a change, operations that improve",
+   "avoid_when": "figures must be compared"
+  },
+  {
+   "name": "keynote",
+   "shows": "Black, one iridescent sphere, focus moves",
+   "theme": {
+    "ground": "black",
+    "backdrop": "orb"
+   },
+   "cameras": [
+    "rack",
+    "push"
+   ],
+   "best_for": "one product, people, one big idea",
+   "avoid_when": "the opening is a word on glass (hero)"
   }
  ]
 }
