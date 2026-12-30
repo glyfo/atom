@@ -80,7 +80,7 @@ window.seek=t=>{
   let n=0;while(n<scenes.length-1&&t>=scenes[n+1].at)n++;const c=scenes[n],since=t-c.at;
   texts.forEach((d,k)=>{const q=scenes[k],end=k+1<scenes.length?scenes[k+1].at:1e9,i=k===n?out(cl((t-q.at+(k?0:.4))/.4)):0,o=cl((t-end+.22)/.22);d.style.opacity=i*(1-o);d.style.transform=`translateY(${(1-i)*55}px) scale(${L(1.07,1,i)})`;});
   if(c.count!=null)texts[n].querySelector('h1').textContent=Math.round(c.count*out(cl((since+(n?0:2))/1.4)))+(c.suffix||'');
-  U.forEach((m,i)=>{const b=state(n,i,t),a=n?state(n-1,i,c.at):hide,p=io(cl((since-J[i][3]*.25)/.65));
+  U.forEach((m,i)=>{const b=state(n,i,t),a=n?state(n-1,i,c.at):hide,p=n?io(cl((since-J[i][3]*.25)/.65)):1;
     const av=a.o>.05,bv=b.o>.05,from=av?a:b,to=bv?b:a; // a unit that appears or leaves does it in its place
     m.position.set(L(from.p[0],to.p[0],p),L(from.p[1],to.p[1],p),L(from.p[2],to.p[2],p));m.rotation.set(L(from.r[0],to.r[0],p),L(from.r[1],to.r[1],p),L(from.r[2],to.r[2],p));
     const sc=L(from.s,to.s,p),op=L(a.o,b.o,p);m.scale.setScalar(Math.max(sc,.001));m.material.opacity=op;m.visible=op>.02&&sc>1.5;m.material.depthWrite=op>.6;
