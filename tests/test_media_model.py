@@ -28,7 +28,7 @@ class MediaModelTests(unittest.TestCase):
         cls.stages = {stage_id: stage for snapshot in cls.lines.values() for stage_id, stage in snapshot.stages.items()}
 
     def test_every_line_loads_with_the_rules_of_core(self) -> None:
-        self.assertEqual(sorted(self.lines), ["asset-production", "card-design", "card-render", "content-adaptation", "editorial-development", "master-render", "narration-intake", "narration-synthesis", "newsletter-intake", "profile-resolution", "scene-assembly", "soundtrack-ambient", "soundtrack-music", "soundtrack-silence", "video-composition", "video-delivery", "video-finishing"])
+        self.assertEqual(sorted(self.lines), ["asset-production", "card-design", "card-render", "card-story", "content-adaptation", "editorial-development", "master-render", "narration-intake", "narration-synthesis", "newsletter-intake", "profile-resolution", "scene-assembly", "soundtrack-ambient", "soundtrack-music", "soundtrack-silence", "video-composition", "video-delivery", "video-finishing"])
 
     def test_no_line_is_long_and_the_stages_are_not_listed_twice(self) -> None:
         for name, snapshot in self.lines.items():

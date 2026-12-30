@@ -1,0 +1,10 @@
+id: cards-board
+version: 1.0.0
+name: Cards board
+description: The cards, their frames and the findings of the review, as a person is asked to approve them.
+format: directory
+contract:
+  required_fields:
+    - cards.json
+    - sheet.png
+    - critique.json

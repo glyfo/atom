@@ -1,0 +1,9 @@
+id: cards-preview
+version: 1.0.0
+name: Cards preview
+description: The checked cards with one frame of each scene.
+format: directory
+contract:
+  required_fields:
+    - cards.json
+    - sheet.png

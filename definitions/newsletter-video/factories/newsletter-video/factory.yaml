@@ -33,6 +33,7 @@ outputs:
   - approved-video
   - finishing-report
   - finishing-plan
+  - story
   - approved-scene-cards
   - approved-cards-video
   - cards-report
@@ -52,5 +53,6 @@ lines:
   - master-render
   - video-finishing
   - video-delivery
+  - card-story
   - card-design
   - card-render

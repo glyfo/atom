@@ -1,10 +1,10 @@
 id: cards.approve
 version: 1.0.0
 name: Approve the scene cards
-objective: Record a person's decision on the cards before anything is spoken or drawn.
+objective: Record a person's decision on the board before anything is spoken or drawn.
 
 input_artifacts:
-  - scene-cards
+  - cards-board
 
 output_artifacts:
   - approved-scene-cards

@@ -1,10 +1,10 @@
 id: approved-scene-cards
 version: 1.0.0
-name: Approved scene cards
-description: The cards that a person approved.
-format: json
+name: Approved cards board
+description: The board of cards that a person approved.
+format: directory
 contract:
   required_fields:
-    - units
-    - theme
-    - scenes
+    - cards.json
+    - sheet.png
+    - critique.json

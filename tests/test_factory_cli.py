@@ -59,7 +59,7 @@ class FactoryCliTests(unittest.TestCase):
         self.assertEqual({"brand", "newsletter-video", "short-video"}, set(sets))
         self.assertEqual(["identity-to-profile"], [line["id"] for line in sets["brand"]["factories"][0]["lines"]])
         newsletter = sets["newsletter-video"]["factories"][0]
-        self.assertEqual(17, len(newsletter["lines"]))  # the video, its finishing and the alternatives of its slots
+        self.assertEqual(18, len(newsletter["lines"]))  # the video, its finishing and the alternatives of its slots
         self.assertEqual(["cards-video", "newsletter-video"], newsletter["recipes"])
         self.assertEqual(["short-video"], sets["short-video"]["factories"][0]["recipes"])
 

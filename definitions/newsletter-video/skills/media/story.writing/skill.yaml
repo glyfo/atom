@@ -1,0 +1,7 @@
+id: story.writing
+version: 1.0.0
+name: Story writing
+description: Write the story of a video before any picture is chosen.
+implementation:
+  type: instructional
+  entrypoint: SKILL.md

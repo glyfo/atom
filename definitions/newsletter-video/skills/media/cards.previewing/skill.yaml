@@ -1,0 +1,7 @@
+id: cards.previewing
+version: 1.0.0
+name: Card previewing
+description: Draw one frame of every scene of the cards.
+implementation:
+  type: executable
+  entrypoint: run.py

@@ -16,7 +16,7 @@ from atom_skill import verdict
 
 
 def handle(request: Mapping[str, object], workspace: Path) -> dict[str, object]:
-    approved = json.loads(input_path(request, "approved-scene-cards").read_text(encoding="utf-8"))
+    approved = json.loads((input_path(request, "approved-scene-cards") / "cards.json").read_text(encoding="utf-8"))
 
     def speak(text: str, path: Path) -> None:
         remote_voice_synthesis(text, "en", 155, max(1.2, len(text.split()) / 2.4), path)

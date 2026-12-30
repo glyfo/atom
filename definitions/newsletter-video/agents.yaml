@@ -1,7 +1,10 @@
-# Which model runs each agent Stage. A runtime binding: no definition mentions it.
+# Which model runs each agent Stage, and under what limits. A runtime binding: no definition mentions it.
+# context: what an agent that does a Stage again is told (carried: the reason and its draft; reason: the reason; fresh: nothing).
 default: {cli: claude}
 stages:
-  source.extract: {cli: claude, model: claude-haiku-5-5}
+  source.extract: {cli: claude, model: claude-sonnet-5-6, effort: low, budget_usd: 0.5, timeout_seconds: 600}
   treatment.design: {cli: claude, model: claude-opus-5-6}
-  cards.design: {cli: claude, model: claude-opus-5-6}
+  story.design: {cli: claude, model: claude-sonnet-5-6, effort: high, budget_usd: 1, timeout_seconds: 900}
+  cards.design: {cli: claude, model: claude-opus-5-6, effort: medium, budget_usd: 2, timeout_seconds: 900, context: carried}
+  cards.critique: {cli: claude, model: claude-sonnet-5-6, effort: medium, budget_usd: 1, timeout_seconds: 600, context: fresh}
   finishing.plan: {cli: claude, model: claude-haiku-5-5}

@@ -214,6 +214,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         item.add_argument("--factory", help="The Factory that the command acts on; checked against the production")
     for item in (decide, correct):
         item.add_argument("--line", help="The Line that the command acts on; checked before anything is done")
+    trace = factory_sub.add_parser("trace", help="The chain of a production, attempt by attempt: who did it, under what limits, what it cost and why it failed"); trace.add_argument("production_id"); trace.add_argument("--productions-dir", type=Path); trace.add_argument("--json", action="store_true")
     usage = factory_sub.add_parser("usage", help="How much of the Atom Server a production used and what it asked of Claude, stage by stage"); usage.add_argument("production_id"); usage.add_argument("--productions-dir", type=Path); usage.add_argument("--json", action="store_true")
     rate = factory_sub.add_parser("rate", help="Say what you think of a finished video: five scores from 1 to 5 (hook, clarity, pacing, imagery, brand)")
     rate.add_argument("production_id")
@@ -518,6 +519,16 @@ def main(argv: Optional[list[str]] = None) -> int:
                     "formats": catalog(FORMAT_DIR),
                     "quality": catalog(QUALITY_DIR),
                 }
+            elif args.factory_command == "trace":
+                from factory_adapters import chain
+                folder = (args.productions_dir or factory_runs_root() / "productions") / args.production_id
+                if not (folder / "production.json").is_file():
+                    raise AtomClientError(f"There is no production '{args.production_id}'")
+                rows = chain.chain(folder)
+                if not args.json:
+                    print(chain.as_text(rows))
+                    return 0
+                output = {"production": args.production_id, "attempts": rows}
             elif args.factory_command == "usage":
                 from factory_adapters import usage as production_usage
                 folder = (args.productions_dir or factory_runs_root() / "productions") / args.production_id

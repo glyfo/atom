@@ -1,0 +1,22 @@
+id: cards.critique
+version: 1.0.0
+name: Review the frames
+objective: Look at the frames without knowing how they were made, and name what a viewer would notice as wrong.
+
+input_artifacts:
+  - cards-preview
+  - story
+
+output_artifacts:
+  - cards-critique
+
+execution:
+  mode: adaptive
+  executor: agent
+
+skills:
+  - frame.review
+
+acceptance:
+  frames-are-readable: No text is cut, covered or repeated, and no frame is empty.
+  the-story-is-shown: The frames in order show the story.

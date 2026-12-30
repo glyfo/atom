@@ -31,15 +31,24 @@ class LeanClaudeCodeCli(ClaudeCodeCli):
     with every turn (about 23 k tokens each, re-read at each of the 5 to 10 turns of an agent). The agent of a Stage reads and writes files: it is given those tools and nothing else.
     `ATOM_AGENT_LEAN=off` goes back to the plain command."""
 
+    def __init__(self, *arguments: object, effort: str | None = None, budget_usd: float | None = None, **keywords: object) -> None:
+        super().__init__(*arguments, **keywords)  # type: ignore[arg-type]
+        self.effort, self.budget_usd = effort, budget_usd
+
     def command(self, workspace: Path, schema: Path, last_message: Path) -> list[str]:
         argv = super().command(workspace, schema, last_message)
+        argv += ["--effort", self.effort] if self.effort else []
+        argv += ["--max-budget-usd", f"{self.budget_usd:g}"] if self.budget_usd else []
         if os.environ.get("ATOM_AGENT_LEAN", "on").lower() == "off":
             return argv
         return [*argv, "--strict-mcp-config", "--disable-slash-commands", "--setting-sources", "", "--tools", ",".join(self.allowed_tools)]
 
 
 CLIS: Mapping[str, Callable[..., AgentCli]] = {"claude": LeanClaudeCodeCli, "codex": CodexCli}
-ROUTE_KEYS = ("cli", "model")
+ROUTE_KEYS = ("cli", "model", "effort", "budget_usd", "timeout_seconds", "context")
+EFFORTS = ("low", "medium", "high", "xhigh", "max")
+# what an agent that does a Stage again is told about the attempt before: its draft and the reason, the reason only, or nothing
+CONTEXTS = ("carried", "reason", "fresh")
 TOP_KEYS = ("default", "stages")
 FILE_NAME = "agents.yaml"
 ENVIRONMENT_VARIABLE = "ATOM_AGENTS"
@@ -53,9 +62,18 @@ class AgentsConfigError(ValueError):
 class Route:
     cli: str = "claude"
     model: str | None = None
+    effort: str | None = None
+    budget_usd: float | None = None
+    timeout_seconds: int | None = None
+    context: str | None = None
 
-    def to_json(self) -> dict[str, str]:
-        return {"cli": self.cli, **({"model": self.model} if self.model else {})}
+    def to_json(self) -> dict[str, object]:
+        """Only what was said, so that a production recorded before these keys existed reads the same."""
+        found: dict[str, object] = {"cli": self.cli}
+        for key in ROUTE_KEYS[1:]:
+            if getattr(self, key) is not None:
+                found[key] = getattr(self, key)
+        return found
 
 
 @dataclass(frozen=True)
@@ -119,7 +137,22 @@ def _route(value: object, where: str) -> Route:
     model = value.get("model")
     if model is not None and (not isinstance(model, str) or not model.strip()):
         raise AgentsConfigError(f"{where}: model must be a non-empty name")
-    return Route(str(cli), model.strip() if isinstance(model, str) else None)
+    effort, context = value.get("effort"), value.get("context")
+    if effort is not None and effort not in EFFORTS:
+        raise AgentsConfigError(f"{where}: effort is one of {', '.join(EFFORTS)}")
+    if context is not None and context not in CONTEXTS:
+        raise AgentsConfigError(f"{where}: context is one of {', '.join(CONTEXTS)}")
+    numbers: dict[str, float] = {}
+    for key in ("budget_usd", "timeout_seconds"):
+        if value.get(key) is not None:
+            try:
+                numbers[key] = float(value[key])  # type: ignore[arg-type]
+            except (TypeError, ValueError):
+                numbers[key] = -1
+            if numbers[key] <= 0:
+                raise AgentsConfigError(f"{where}: {key} is a number above 0")
+    return Route(str(cli), model.strip() if isinstance(model, str) else None, str(effort) if effort else None, numbers.get("budget_usd"),
+                 int(numbers["timeout_seconds"]) if "timeout_seconds" in numbers else None, str(context) if context else None)
 
 
 def parse_config(document: object, source: str) -> AgentsConfig:
@@ -177,13 +210,24 @@ def validate_against(config: AgentsConfig, snapshots: Mapping[str, Snapshot]) ->
 
 # -- building ---------------------------------------------------------------------------------------------------------------------------
 
+def _notes_under(context: str | None, notes_for: Callable[..., str] | None) -> Callable[..., str] | None:
+    """The notes of a revision as the context policy of the Stage lets the agent see them."""
+    if notes_for is None or context == "fresh":
+        return None
+    if context != "reason":
+        return notes_for
+    return lambda request: notes_for(request).split("\nPrevious ", 1)[0]
+
+
 def build_executor(
     config: AgentsConfig, artifacts: ArtifactStore, *, environment: Mapping[str, str], timeout_seconds: int = 1800,
     on_execute: Callable[[SkillRequest, str, str | None], None] | None = None, on_transcript: Callable[..., None] | None = None,
     notes_for: Callable[..., str] | None = None,
 ) -> RoutedAgentExecutor:
     def headless(route: Route) -> HeadlessAgentExecutor:
-        return RecordingAgentExecutor(CLIS[route.cli](model=route.model), artifacts, timeout_seconds=timeout_seconds, environment=environment, on_transcript=on_transcript, notes_for=notes_for)
+        limits: dict[str, object] = {key: value for key, value in (("effort", route.effort), ("budget_usd", route.budget_usd)) if value is not None and route.cli == "claude"}
+        return RecordingAgentExecutor(CLIS[route.cli](model=route.model, **limits), artifacts, timeout_seconds=route.timeout_seconds or timeout_seconds, environment=environment,
+                                      on_transcript=on_transcript, notes_for=_notes_under(route.context, notes_for), policy=route.to_json())
 
     return RoutedAgentExecutor(headless(config.default), {stage: headless(route) for stage, route in config.stages.items()}, on_execute)
 

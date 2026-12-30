@@ -1,0 +1,7 @@
+id: frame.review
+version: 1.0.0
+name: Frame review
+description: Look at the frames of the cards and name what a viewer would notice as wrong.
+implementation:
+  type: instructional
+  entrypoint: SKILL.md
