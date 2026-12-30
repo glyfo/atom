@@ -77,6 +77,8 @@ def problems(cards: object, source: str) -> list[str]:
         found.append(f"`theme.ground` is one of {', '.join(GROUNDS)} and `theme.shape` one of {', '.join(SHAPES)}.")
     if theme.get("backdrop") not in (None, *BACKDROPS):  # type: ignore[union-attr]
         found.append(f"`theme.backdrop` is one of {', '.join(BACKDROPS)}, or none.")
+    if len(str(cards.get("note", ""))) > 80:
+        found.append("`note` is one short line: at most 80 characters.")
     units = cards.get("units")
     if not isinstance(units, int) or not 1 <= units <= MOST_UNITS:
         return [*found, f"`units` is a whole number from 1 to {MOST_UNITS}."]
