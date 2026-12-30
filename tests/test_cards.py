@@ -6,7 +6,7 @@ SOURCE = "80% of respondents report better individual productivity, but only 37%
 
 
 def draft(**change: object) -> dict:
-    scene = {"verb": "one", "big": "One thing.", "say": "Start with one outcome."}
+    scene = {"verb": "queue", "n": 50, "stations": 5, "big": "One thing.", "say": "Start with one outcome."}
     value = {"note": "Source: a survey", "units": 100, "theme": {"ground": "navy", "shape": "sphere"},
              "scenes": [{"verb": "share", "n": 100, "lit": 80, "count": 80, "suffix": "%", "say": "80 percent got faster."}, dict(scene), dict(scene), dict(scene)]}
     value.update(change)
@@ -29,6 +29,11 @@ class CardRulesTests(unittest.TestCase):
         wrong = draft(note="Illustration")
         wrong["scenes"][1]["say"] = "Then 99 percent of them fail."
         self.assertIn("99", " ".join(cards.problems(wrong, SOURCE)))
+
+    def test_the_same_picture_twice_in_a_row_is_refused(self) -> None:
+        wrong = draft()
+        wrong["scenes"][2] = wrong["scenes"][3] = {"verb": "line", "big": "Flow.", "say": "The work flows on."}
+        self.assertIn("both use `line`", " ".join(cards.problems(wrong, SOURCE)))
 
     def test_a_video_that_says_too_much_is_refused(self) -> None:
         long = draft()

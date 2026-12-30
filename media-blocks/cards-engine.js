@@ -58,6 +58,9 @@ const texts=scenes.map(c=>{const d=document.createElement('div');d.className='t'
   d.innerHTML=(c.kicker?`<small style="color:${col}">${c.kicker}</small>`:'')+`<h1 style="font-size:${c.count!=null?360:(c.size_px??160)}px;color:${c.tone?col:'#f5f5f7'}">${c.count!=null?0:c.big}</h1>`+(c.sub?`<p>${c.sub}</p>`:'');stage.appendChild(d);return d;});
 const ill=document.createElement('div');ill.className='ill';ill.textContent=S.note;stage.appendChild(ill);
 const tmp=new THREE.Color();
+const TEXT_BOTTOM=610; // the stage begins below this line
+const fit=()=>texts.forEach(d=>{const h=d.querySelector('h1');for(let px=parseFloat(h.style.fontSize);px>70&&d.offsetTop+d.offsetHeight>TEXT_BOTTOM;px-=6)h.style.fontSize=(px-6)+'px';});
+fit();document.fonts.ready.then(fit);
 const state=(n,i,t)=>n<0?hide:VERBS[scenes[n].verb](scenes[n],i,Math.max(0,t-scenes[n].at)+(n?0:2));
 // the agent stays in its own place above the pile: it pulses and never covers a unit
 const orb=new THREE.Mesh(new THREE.SphereGeometry(1,48,48),new THREE.MeshStandardMaterial({color:C.accent,emissive:C.accent,emissiveIntensity:2.2}));
@@ -87,5 +90,7 @@ window.seek=t=>{
 // pairs of solid units that sit on each other, in pixels: the check of precision
 window.overlaps=()=>{const v=U.filter(m=>m.visible&&m.material.opacity>.5);let found=0;
   for(let i=0;i<v.length;i++)for(let j=i+1;j<v.length;j++){const a=v[i],b=v[j],dx=Math.abs(a.position.x-b.position.x),dy=Math.abs(a.position.y-b.position.y),w=(a.scale.x+b.scale.x)/2;
-    if(BOX?(dx<w*.98&&dy<w*.76*.98):Math.hypot(dx,dy)<w*.98)found++;}return found;};
+    if(BOX?(dx<w*.98&&dy<w*.76*.98):Math.hypot(dx,dy)<w*.98)found++;}  // a headline that reaches the stage counts too
+  for(const d of texts)if(+d.style.opacity>.5&&d.offsetTop+d.offsetHeight>TEXT_BOTTOM+20)found++;
+  return found;};
 window.seek(window.__timelines['atom-cards'].time());window.__cardsReady=true;
