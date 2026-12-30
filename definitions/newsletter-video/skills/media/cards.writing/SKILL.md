@@ -45,7 +45,7 @@ These are all the blocks there are. Compose a video from them: an action in ever
 | `steps` | Cómo funciona | Rows with a number, a name and who does each one, and a token that walks them | items: 2-6 × {label ≤26, by ≤8}; label ≤26 names the token; `fix` ≤30 marks the row `highlight` where a mistake is caught | - | fewer than 2 real steps |
 | `stack` | Cómo funciona | Layers that separate, each with its name | layers: 3-4 × ≤22 | - | fewer than 3 layers |
 | `code` | Cómo funciona | A few lines on a solid panel | lines: 1-6 × ≤34 | camera | the newsletter is not about code |
-| `queue` | Cómo funciona | Work waiting before numbered stations | n ≤ units, stations 2-5 | chips | the scene shows the solution |
+| `queue` | Cómo funciona | Work waiting before numbered stations | n ≤ units, stations 2-5; `gates` names the stations, one each, ≤12 ("Sales") | chips | the scene shows the solution |
 | `line` | Cómo funciona | A flow with checkpoints and no waiting | `gates`: 1 to 3 names ≤16, one for each checkpoint | chips | the scene shows the problem |
 | `bars` | Datos | Horizontal bars that grow | items: 2-5 × {label ≤24, value, text} | - | one figure only |
 | `chart` | Datos | Vertical bars with a trend line | items: 2-5 × {label ≤24, value, text} | - | one figure only |

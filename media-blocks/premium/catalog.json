@@ -160,7 +160,7 @@
      "from": "engine",
      "shows": "Work waiting before numbered stations",
      "needs": "n, stations",
-     "limits": "n ≤ units, stations 2-5",
+     "limits": "n ≤ units, stations 2-5; `gates` names the stations, one each, ≤12 (\"Sales\")",
      "avoid_when": "the scene shows the solution",
      "composes": [
       "chips",

@@ -24,8 +24,9 @@ def handle(request: Mapping[str, object], workspace: Path) -> dict[str, object]:
     grade = max(0, scored["score"] - 5 * len(defects))
     notes = [f"Grade {grade}/100 = premium use {scored['score']} - 5 x {len(defects)} findings", library.report(drawn), *[f"Missing: {item}" for item in scored["missing"]], *[f"Not in the library: {item}" for item in drawn.get("wanted") or []]]
     cards.annotate(out / "sheet.png", [*notes, *[f"Scene {item.get('scene')}: {item.get('problem')}" for item in defects if isinstance(item, dict)]])
-    if defects:  # the factory makes the design again with these before a person is asked
+    if len(defects) > 1 or grade < 90:  # the factory makes the design again with these before a person is asked
         reason = " ".join(f"Scene {item.get('scene')}: {item.get('problem')} Fix: {item.get('fix', '')}" for item in defects if isinstance(item, dict))
+        reason += f" Keep every block that has no finding, and keep the premium use at {scored['score']} or more: never answer a finding with a plainer block."
         (out / "polish.json").write_text(json.dumps({"grade": grade, "reason": reason}), encoding="utf-8")
     complete = all((out / name).is_file() for name in ("cards.json", "sheet.png", "critique.json"))
     return {"outputs": {"cards-board": "cards-board"}, "verdicts": {"board-is-complete": verdict(complete, "cards, frames and findings")}}

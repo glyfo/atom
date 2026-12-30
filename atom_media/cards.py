@@ -71,7 +71,7 @@ def _set_problems(scene: Mapping[str, Any]) -> list[str]:
         items = scene.get("items")
         if not isinstance(items, list) or not 2 <= len(items) <= 6 or not all(isinstance(item, dict) and 0 < len(str(item.get("label", ""))) <= 26 and len(str(item.get("by", ""))) <= 8 for item in items):
             found.append("`items` of `steps` is 2 to 6 objects with a `label` (26 characters) and `by` (8 characters).")
-    for key, most, limit in (("tags", 3, 16), ("chips", 3, 16), ("checks", 3, 28), ("gates", 3, 16)):
+    for key, most, limit in (("tags", 3, 16), ("chips", 3, 16), ("checks", 3, 28), ("gates", 5, 16)):
         value = scene.get(key)
         if value is not None and (not isinstance(value, list) or not 1 <= len(value) <= most or not all(isinstance(item, str) and 0 < len(item) <= limit for item in value)):
             found.append(f"`{key}` is 1 to {most} texts of at most {limit} characters.")
