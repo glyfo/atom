@@ -24,7 +24,7 @@ export function createBackdrop({kind, scene3d, rim, accent, at}) {
   }
   const shader = kind === 'halftone'
     ? `float v=sin(uv.x*5.0+time*.5)+sin(uv.y*7.0-time*.4)+sin((uv.x+uv.y)*4.0+time*.3); vec2 cell=fract(gl_FragCoord.xy/22.0)-.5; float dot_=smoothstep(.02,-.02,length(cell)-.11*(v/3.0+.65)); gl_FragColor=vec4(tint,dot_*.3*edge);`
-    : `vec2 p=uv*3.0; for(int i=1;i<5;i++){p+=vec2(.6/float(i)*sin(float(i)*p.y+time*.35),.6/float(i)*cos(float(i)*p.x+time*.3));} float v=.5+.5*sin(p.x+p.y); gl_FragColor=vec4(tint,pow(v,3.0)*.34*edge);`;
+    : `vec2 p=uv*3.0; for(int i=1;i<5;i++){p+=vec2(.6/float(i)*sin(float(i)*p.y+time*.35),.6/float(i)*cos(float(i)*p.x+time*.3));} float v=.5+.5*sin(p.x+p.y); gl_FragColor=vec4(tint,pow(v,3.0)*.22*edge);`;
   const material = new THREE.ShaderMaterial({transparent: true, depthWrite: false, uniforms: {time: {value: 0}, tint: {value: new THREE.Color(rim)}},
     vertexShader: 'varying vec2 uv_;void main(){uv_=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}',
     fragmentShader: `uniform float time;uniform vec3 tint;varying vec2 uv_;void main(){vec2 uv=uv_;float edge=smoothstep(0.0,.3,uv.y)*smoothstep(1.0,.65,uv.y);${shader}}`});

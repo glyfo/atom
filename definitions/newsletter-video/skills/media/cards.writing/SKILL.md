@@ -92,6 +92,8 @@ Three shapes of story. Take the one that fits, then write every word from the ne
 
 ## Rules
 
+- `camera` has no effect on `queue`, `line`, `stack`, `bars`, `chart`, `gap` and `fill`: their labels stay on the screen.
+- `note` is one short line, at most 80 characters: the source, or `Illustration`.
 - At most 75 spoken words in all (about 35 seconds). `queue` shows work that waits: never use it for the solution.
 - 4 to 8 scenes. The first one states the problem so that it is understood with the sound off; the last is `one` or `logo`, with `cta`.
 - `say` has 3 to 18 words, with figures in digits. `big` has at most 40 characters and two lines (`\n`). `kicker` at most 40, `sub` and `cta` at most 60.

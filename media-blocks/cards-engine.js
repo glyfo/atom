@@ -72,12 +72,12 @@ const marks=(c,t)=>{
   if(c.verb==='gap'||c.verb==='fill'){const out=[];for(let i=c.have;i<c.n;i++){if(c.verb==='fill'&&t>.25+(i-c.have)*.06+.6)continue;const g=grid(i,c.n,c.cols);out.push(...frame(g.p[0]+540,960-g.p[1],g.s,g.s*.76,'bad',.95,3));}return out;}
   return [];};
 const labels=Array.from({length:8},()=>{const d=document.createElement('div');d.style.cssText='position:absolute;width:160px;text-align:center;font-weight:700;font-size:44px;opacity:0';stage.appendChild(d);return d;});
-const tags=c=>c.verb==='queue'?Array.from({length:c.stations},(_,k)=>({x:540+(k-(c.stations-1)/2)*(W/c.stations),y:QUEUE.base+104,text:String(k+1),color:C.base})):
+const tags=c=>c.verb==='queue'?Array.from({length:c.stations},(_,k)=>({x:540+(k-(c.stations-1)/2)*(W/c.stations),y:QUEUE.base+104,text:String(k+1),color:C.base,line:1})):
   c.verb==='line'?[900,1210,1520].map(y=>({x:540+270,y:y-30,text:'✓',color:C.good})):[];
 const cl=(x,a=0,b=1)=>Math.min(b,Math.max(a,x)),out=x=>1-Math.pow(1-x,4),io=x=>x<.5?8*x*x*x*x:1-Math.pow(-2*x+2,4)/2,L=(a,b,x)=>a+(b-a)*x;
 const texts=scenes.map(c=>{const d=document.createElement('div');d.className='t';const col=C[c.tone||'base'];
   d.innerHTML=(c.kicker?`<small style="color:${col}">${c.kicker}</small>`:'')+`<h1 style="font-size:${c.count!=null?360:(c.size_px??160)}px;color:${c.tone?col:'#f5f5f7'}">${c.count!=null?0:(c.big??'')}</h1>`+(c.sub?`<p>${c.sub}</p>`:'');stage.appendChild(d);return d;});
-const ill=document.createElement('div');ill.className='ill';ill.textContent=S.note;stage.appendChild(ill);
+const ill=document.createElement('div');ill.className='ill';ill.textContent=S.note;stage.appendChild(ill);ill.style.whiteSpace='nowrap';for(let px=30;px>18&&(ill.style.fontSize=px+'px',ill.scrollWidth>ill.clientWidth+1);px--);
 const tmp=new THREE.Color();
 const sets=createSets({scene3d:s,stage,colors:C,at});sets.prepare(scenes);
 const backdrop=createBackdrop({kind:th.backdrop,scene3d:s,rim:th.rim,accent:C.accent,at});
@@ -107,7 +107,7 @@ const pages=scenes.flatMap(q=>{const parts=split(q.say),total=parts.reduce((n,p)
   return parts.map(p=>{const page={a:from+len*i/total,b:from+len*(i+p.length)/total,text:p.join(' ')};i+=p.length;return page;});});
 let cloud=false;
 window.seek=t=>{
-  const page=pages.find(p=>t>=p.a-.05&&t<p.b+.15);cap.textContent=page?page.text:'';
+  const page=pages.find(p=>t>=p.a-.05&&t<p.b+.15);cap.textContent=page?page.text:'';for(let px=46,go=(cap.style.fontSize='46px',true);go&&px>32&&cap.offsetHeight>px*1.6;px-=2)cap.style.fontSize=(px-2)+'px';
   cta.style.opacity=last.cta?out(cl((t-last.at-1.2)/.5)):0;
   let n=0;while(n<scenes.length-1&&t>=scenes[n+1].at)n++;const c=scenes[n],since=t-c.at;
   texts.forEach((d,k)=>{const q=scenes[k],end=k+1<scenes.length?scenes[k+1].at:1e9,i=k===n?out(cl((t-q.at+(k?0:.4))/.4)):0,o=cl((t-end+.22)/.22);d.style.opacity=i*(1-o);d.style.transform=`translateY(${(1-i)*55}px) scale(${L(1.07,1,i)})`;});
@@ -118,7 +118,7 @@ window.seek=t=>{
     const sc=L(from.s,to.s,p),op=L(a.o,b.o,p);m.scale.setScalar(Math.max(sc,.001));m.material.opacity=op;m.visible=op>.02&&sc>1.5;m.material.depthWrite=op>.6;
     m.material.color.set(C[from.c]).lerp(tmp.set(C[to.c]),p);m.material.emissive.copy(m.material.color);m.material.emissiveIntensity=L(a.e,b.e,p);});
   const g=marks(c,since),on=out(cl(since/.5));const clear=c.verb==='gap'&&n&&scenes[n-1].verb==='flood'?out(cl((since-.75)/.4)):on;bars.forEach((m,k)=>{const q=g[k];m.visible=!!q;if(q){m.position.set(q.x-540,960-q.y,0);m.scale.set(q.w,q.h,1);m.material.color.set(C[q.c]);m.material.opacity=q.o*clear;}});
-  const tg=tags(c);labels.forEach((d,k)=>{const q=tg[k];d.style.opacity=q?on:0;if(q){d.textContent=q.text;d.style.color=q.color;d.style.left=(q.x-80)+'px';d.style.top=q.y+'px';}});
+  const tg=tags(c);labels.forEach((d,k)=>{const q=tg[k];d.style.opacity=q?on:0;if(q){d.textContent=q.text;d.style.color=q.color;d.style.left=(q.x-80)+'px';d.style.top=(q.line?QUEUE.base+108:q.y)+'px';d.style.lineHeight=q.line?'44px':'';}});
   cloud=c.verb==='flood';
   orb.visible=c.verb==='flood';
   const lens=c.verb==='flood'?out(cl(since/.9)):0;bokeh.uniforms.aperture.value=.000035*lens;bokeh.enabled=lens>0;
@@ -126,9 +126,11 @@ window.seek=t=>{
     rings[0].rotation.set(1.25,since*1.4,0);rings[1].rotation.set(1.8,-since*.9,.4);glow.intensity=14000*q;}else glow.intensity=0;
   sets.seek(n,since);backdrop(t);
   // one camera move a scene at most: a push in, a dolly zoom, or the focus that arrives
-  let fov=FOV,far=DIST;const length=(n+1<scenes.length?scenes[n+1].at:since+c.at+3)-c.at;
-  if(c.camera==='push')far=DIST*L(1.06,.95,io(cl(since/length)));
-  if(c.camera==='dolly'){fov=L(34,13,io(cl(since/length)));far=960/Math.tan(fov*Math.PI/360);}
+  let fov=FOV,far=DIST;
+  // the words of these verbs are laid on the screen over the 3D objects: the camera stays, or they would come apart
+  const move=['queue','line','stack','bars','chart','gap','fill'].includes(c.verb)?null:c.camera;const length=(n+1<scenes.length?scenes[n+1].at:since+c.at+3)-c.at;
+  if(move==='push')far=DIST*L(1.06,.95,io(cl(since/length)));
+  if(move==='dolly'){fov=L(34,13,io(cl(since/length)));far=960/Math.tan(fov*Math.PI/360);}
   cam.fov=fov;cam.position.z=far;cam.updateProjectionMatrix();
   if(c.camera==='rack'){bokeh.enabled=since<1.4;bokeh.uniforms.focus.value=L(DIST-900,DIST,io(cl(since/1.3)));bokeh.uniforms.aperture.value=.00005;}else bokeh.uniforms.focus.value=DIST;
   composer.render();};
