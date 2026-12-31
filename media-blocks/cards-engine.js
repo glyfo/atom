@@ -89,7 +89,7 @@ const heart=new THREE.Mesh(new THREE.SphereGeometry(.8,48,32),new THREE.MeshBasi
 const composer=new EffectComposer(r);composer.setSize(1080,1920);composer.addPass(new RenderPass(s,cam));
 composer.addPass(new OutputPass());
 const veil=document.createElement('div');veil.style.cssText='position:absolute;inset:0;background:#000;z-index:5;opacity:0';stage.appendChild(veil);
-const own=k=>k>=0&&k<scenes.length&&(SET_VERBS.includes(scenes[k].verb)||(scenes[k].verb==='one'&&!!scenes[k].label));const cut=k=>k>0&&k<scenes.length&&(own(k)||own(k-1));
+const own=k=>k>=0&&k<scenes.length&&(SET_VERBS.includes(scenes[k].verb)||(scenes[k].verb==='one'&&!!scenes[k].label)||scenes[k].verb==='flood'); /* a pile with names is a picture of its own */const cut=k=>k>0&&k<scenes.length&&(own(k)||own(k-1));
 const cap=document.createElement('div');cap.style.cssText='position:absolute;left:80px;right:80px;top:1718px;text-align:center;font-size:40px;font-weight:500;line-height:1.3;color:#d2d2d7;z-index:6';stage.appendChild(cap);
 const cta=document.createElement('div');cta.style.cssText=`position:absolute;left:0;right:0;top:1500px;text-align:center;opacity:0;z-index:6`;const last=scenes[scenes.length-1];
 cta.innerHTML=`<span style="display:inline-block;padding:26px 48px;border-radius:99px;background:${C.accent};color:#fff;font-size:38px;font-weight:600">${last.cta??''}</span>`;stage.appendChild(cta);
