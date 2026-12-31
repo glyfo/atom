@@ -1,8 +1,8 @@
 class Atom < Formula
   desc "Mac client for a remote Atom inference node"
   homepage "https://github.com/glyfo/atom"
-  url "https://github.com/glyfo/atom/archive/refs/tags/cli-v0.5.129.tar.gz"
-  sha256 "50f3a5049eca27aec740565c1f91932b386669ceddb988fe7424f26f3a685357"
+  url "https://github.com/glyfo/atom/archive/refs/tags/cli-v0.5.130.tar.gz"
+  sha256 "ef0b7db329f6c45da08183de9ee8524cec6f85b6c29d2d630a9b42c33d319209"
   license all_of: ["Apache-2.0", "MIT"]
 
   resource "node" do
@@ -43,7 +43,7 @@ class Atom < Formula
 
   test do
     assert_match "connect", shell_output("#{bin}/atom --help")
-    assert_match "atom-cli 0.5.129", shell_output("#{bin}/atom --version")
+    assert_match "atom-cli 0.5.130", shell_output("#{bin}/atom --version")
     assert_match "tts:", shell_output("#{bin}/atom voice status")
   end
 end
