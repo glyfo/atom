@@ -210,6 +210,8 @@ def story_problems(cards_: Mapping[str, Any], story: Mapping[str, Any]) -> list[
             found.append(f"scene {number}: `one` shows what was resolved: give `label` (the thing followed) and `checks` (1 to 3 places where it is checked).")
         if verb == "line" and not scene.get("gates"):
             found.append(f"scene {number}: `line` names its checkpoints: give `gates`, 1 to 3 names.")
+        if verb == "ring" and not scene.get("hub"):
+            found.append(f"scene {number}: `ring` says what the names go round: give `hub`.")
         if verb == "flood" and not (scene.get("tags") and scene.get("hub")):
             found.append(f"scene {number}: `flood` says what piles up: give `tags`, 2 or 3 names, and `hub`, the name of what they pile into.")
         if verb not in ("hero", "shards", "portal", "logo") and scene.get("count") is None and not str(scene.get("big", "")).strip():

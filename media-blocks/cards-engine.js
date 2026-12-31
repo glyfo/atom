@@ -64,22 +64,22 @@ const VERBS={
   queue:(c,i,t)=>{if(i>=c.n)return hide;const st=i%c.stations,k=Math.floor(i/c.stations),per=c.n/c.stations,wide=per>24?3:per>12?2:1,col=W/c.stations,cell=Math.min(110,col*.8/wide,720/Math.ceil(per/wide));
     const x=540+(st-(c.stations-1)/2)*col+(k%wide-(wide-1)/2)*cell,y=QUEUE.base-Math.floor(k/wide)*cell;return t>.1+k*.05+st*.04?unit(at(x,y),cell*.72,'bad',{e:.25}):unit(at(x,500),cell*.72,'bad',{o:0});},
   // the redesigned flow: one straight file through three gates, evenly spaced, never waiting
-  line:(c,i,t)=>{const n=10,step=92;if(i>=n)return hide;const y=((i*step+t*200)%(n*step))+660,edge=Math.min(1,Math.max(0,Math.min(y-660,660+n*step-step-y)/step));return unit(at(540,y),68,'good',{e:.3,o:edge});},
+  line:(c,i,t)=>{const n=10,step=92;if(i>=n)return hide;const y=((i*step+t*200)%(n*step))+660,edge=Math.min(1,Math.max(0,Math.min(y-660,660+n*step-step-y)/step));return unit(at(c.gates?230:540,y),c.gates?92:68,'good',{e:.3,o:edge});},
   one:(c,i,t)=>c.label?hide:i===0?unit(at(540,MID-60),c.size??300,'good',{e:.3,r:BOX?[.3,t*.45+.5,0]:[0,0,0]}):unit(at(540,MID-60),1,'good',{o:0}),
 };
 // marks: stations under the queues, checkpoints on the straight flow, empty outlines where units are missing
 const bars=Array.from({length:600},()=>{const m=new THREE.Mesh(new THREE.BoxGeometry(1,1,1),new THREE.MeshBasicMaterial({transparent:true,opacity:0}));m.visible=false;s.add(m);return m;});
 const frame=(x,y,w,h,c,o,th=4)=>[{x,y:y-h/2,w,h:th,c,o},{x,y:y+h/2,w,h:th,c,o},{x:x-w/2,y,w:th,h,c,o},{x:x+w/2,y,w:th,h,c,o}];
-const gates=c=>[880,1150,1420].slice(0,c.gates?.length??3);
+const gates=c=>{const n=c.gates?.length??3;return n<3?[900,1300].slice(0,Math.max(1,n)):[840,1140,1440].slice(0,n);};
 const marks=(c,t)=>{
   if(c.verb==='queue')return Array.from({length:c.stations},(_,k)=>{const col=W/c.stations,x=540+(k-(c.stations-1)/2)*col;return frame(x,QUEUE.base+130,col*.78,96,'base',.6);}).flat();
-  if(c.verb==='line')return gates(c).flatMap(y=>[{x:540-135,y,w:150,h:8,c:'base',o:.6},{x:540+135,y,w:150,h:8,c:'base',o:.6}]);
+  if(c.verb==='line')return gates(c).flatMap(y=>c.gates?[{x:135,y,w:90,h:10,c:'base',o:.6},{x:345,y,w:110,h:10,c:'base',o:.6}]:[{x:540-135,y,w:150,h:8,c:'base',o:.6},{x:540+135,y,w:150,h:8,c:'base',o:.6}]);
   if(c.verb==='gap'||c.verb==='fill'){const out=[];for(let i=c.have;i<c.n;i++){if(c.verb==='fill'&&t>.25+(i-c.have)*.06+.6)continue;const g=grid(i,c.n,c.cols);out.push(...frame(g.p[0]+540,960-g.p[1],g.s,g.s*.76,'bad',.95,3));}return out;}
   return [];};
 const labels=Array.from({length:8},()=>{const d=document.createElement('div');d.style.cssText='position:absolute;width:160px;text-align:center;font-weight:700;font-size:44px;opacity:0';stage.appendChild(d);return d;});
 const tags=c=>c.verb==='flood'&&c.tags?[...c.tags.map((text,k)=>({x:540+(k-(c.tags.length-1)/2)*330,y:712,text,color:C.base,pill:1})),...(c.hub?[{x:540,y:1560,text:c.hub,color:C.accent,pill:1}]:[])]:
   c.verb==='queue'?Array.from({length:c.stations},(_,k)=>({x:540+(k-(c.stations-1)/2)*(W/c.stations),y:QUEUE.base+104,text:c.gates?.[k]??String(k+1),color:C.base,line:1,wide:c.gates?W/c.stations*.74:0})):
-  c.verb==='line'?gates(c).map((y,k)=>({x:540+(c.gates?350:270),y:y-30,text:c.gates?`✓ ${c.gates[k]}`:'✓',color:C.good,pill:c.gates?1:0})):
+  c.verb==='line'?gates(c).map((y,k)=>c.gates?{x:710,y:y-48,text:`✓ ${c.gates[k]}`,color:C.good,pill:1,wide:600,big:1}:{x:810,y:y-30,text:'✓',color:C.good}):
   c.verb==='share'&&c.mark&&c.n<=5?Array.from({length:c.lit},(_,k)=>{const g=grid(k,c.n,shareCols(c));return{x:g.p[0]+540,y:960-g.p[1]+g.s*.55,text:c.mark,color:C.good};}):[];
 const cl=(x,a=0,b=1)=>Math.min(b,Math.max(a,x)),out=x=>1-Math.pow(1-x,4),io=x=>x<.5?8*x*x*x*x:1-Math.pow(-2*x+2,4)/2,L=(a,b,x)=>a+(b-a)*x;
 const texts=scenes.map(c=>{const d=document.createElement('div');d.className='t';const col=C[c.tone||'base'];
@@ -128,7 +128,7 @@ window.seek=t=>{
     const sc=L(from.s,to.s,p),op=L(a.o,b.o,p);m.scale.setScalar(Math.max(sc,.001));m.material.opacity=op;m.visible=op>.02&&sc>1.5;m.material.depthWrite=op>.6;
     m.material.color.set(C[from.c]).lerp(tmp.set(C[to.c]),p);m.material.emissive.copy(m.material.color);m.material.emissiveIntensity=L(a.e,b.e,p);});
   const g=marks(c,since),on=out(cl(since/.5));const clear=c.verb==='gap'&&n&&scenes[n-1].verb==='flood'?out(cl((since-.75)/.4)):on;bars.forEach((m,k)=>{const q=g[k];m.visible=!!q;if(q){m.position.set(q.x-540,960-q.y,0);m.scale.set(q.w,q.h,1);m.material.color.set(C[q.c]);m.material.opacity=q.o*clear;}});
-  const tg=tags(c);labels.forEach((d,k)=>{const q=tg[k];d.style.opacity=q?on:0;if(q){d.textContent=q.text;d.style.color=q.color;d.style.left=(q.x-80)+'px';d.style.top=(q.line?QUEUE.base+108:q.y)+'px';d.style.cssText+=q.pill?';width:290px;margin-left:-65px;font-size:36px;padding:12px 0;border-radius:40px;background:rgba(10,12,22,.8)':';width:160px;margin-left:0;font-size:44px;padding:0;background:none';d.style.lineHeight=q.line?'44px':'';if(q.wide){d.style.fontSize='27px';d.style.width=q.wide+'px';d.style.marginLeft=(160-q.wide)/2+'px';}d.style.whiteSpace=q.wide?'nowrap':'normal';
+  const tg=tags(c);labels.forEach((d,k)=>{const q=tg[k];d.style.opacity=q?(c.verb==='share'?out(cl((since-.8)/.4)):on):0;if(q){d.textContent=q.text;d.style.color=q.color;d.style.left=(q.x-80)+'px';d.style.top=(q.line?QUEUE.base+108:q.y)+'px';d.style.cssText+=q.pill?';width:290px;margin-left:-65px;font-size:36px;padding:12px 0;border-radius:40px;background:rgba(10,12,22,.8)':';width:160px;margin-left:0;font-size:44px;padding:0;background:none';d.style.lineHeight=q.line?'44px':'';if(q.wide){d.style.fontSize=q.big?'52px':'27px';d.style.width=q.wide+'px';d.style.marginLeft=(160-q.wide)/2+'px';if(q.big){d.style.padding='20px 0';d.style.borderRadius='56px';d.style.border=`3px solid ${C.good}`;}else d.style.border='';}else d.style.border='';d.style.whiteSpace=q.wide?'nowrap':'normal';
     for(let px=parseFloat(d.style.fontSize);px>18&&d.scrollWidth>d.clientWidth+1;px-=2)d.style.fontSize=(px-2)+'px';}});
   cloud=c.verb==='flood';
   orb.visible=c.verb==='flood';

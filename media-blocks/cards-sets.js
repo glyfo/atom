@@ -77,12 +77,14 @@ export function createSets({scene3d, stage, colors, at}) {
         const bar = new THREE.Mesh(new RoundedBoxGeometry(1, thick, 80, 4, 14), solid(colour, lit ? .25 : 0)); bar.castShadow = true; group.add(bar);
         const label = node(`left:80px;width:920px;font:700 54px ${FACE};color:#a1a1a6`); label.textContent = item.label;
         const value = node(`white-space:nowrap;font:800 ${Math.min(96, thick * .78)}px ${FACE};color:${colour}`);
+        value.textContent = String(item.text ?? item.value);
         return {bar, label, value, item, k};
       });
-      return (t, a) => { for (const {bar, label, value, item, k} of rows) { const y = y0 + k * step, p = out(cl((t - .25 - k * .18) / 1.1)), width = Math.max(14, 640 * item.value / top * p);
+      let fitted = 0; const room = () => fitted || (fitted = Math.min(640, 892 - Math.max(...rows.map(r => r.value.offsetWidth))));
+      return (t, a) => { room(); for (const {bar, label, value, item, k} of rows) { const y = y0 + k * step, p = out(cl((t - .25 - k * .18) / 1.1)), width = Math.max(14, room() * item.value / top * p);
           bar.scale.x = width; bar.position.set(...at(80 + width / 2, y + thick / 2, 0));
           label.style.opacity = value.style.opacity = a * out(cl((t - .2 - k * .18) / .3)); label.style.top = (y - 76) + 'px';
-          value.style.left = (80 + width + 28) + 'px'; value.style.top = (y + thick / 2 - value.offsetHeight / 2) + 'px'; value.textContent = p > .98 ? String(item.text ?? item.value) : ''; } };
+          value.style.left = (80 + width + 28) + 'px'; value.textContent = String(item.text ?? item.value); value.style.top = (y + thick / 2 - value.offsetHeight / 2) + 'px'; value.style.visibility = p > .98 ? 'visible' : 'hidden'; } };
     },
     card(card, group) {
       const probe = document.createElement('canvas').getContext('2d');
@@ -164,13 +166,14 @@ export function createSets({scene3d, stage, colors, at}) {
     },
     ring(card, group) {
       const words = card.layers, centre = 1140, hub = new THREE.Mesh(new THREE.TorusGeometry(320, 7, 12, 160), solid(colors.accent, 1.1)); group.add(hub);
-      const heart = new THREE.Mesh(new THREE.IcosahedronGeometry(90, 1), solid(colors.accent, 1.6)); group.add(heart);
+      const heart = new THREE.Mesh(new THREE.IcosahedronGeometry(card.hub ? 66 : 90, 1), solid(colors.accent, 1.6)); group.add(heart);
+      const name = node(`left:390px;width:300px;text-align:center;font:800 44px/1.1 ${FACE};color:${colors.accent}`); name.textContent = card.hub || '';
       const chips = words.map((text, k) => {
         const lit = k === (card.highlight ?? -1), face = painted(400, 150, g => { g.fillStyle = lit ? colors[card.tone || 'good'] : '#232839'; g.beginPath(); g.roundRect(3, 3, 394, 144, 72); g.fill();
           g.strokeStyle = '#8fa3ff'; g.lineWidth = 5; g.stroke(); g.fillStyle = lit ? '#0b0b0f' : '#ffffff'; g.font = `800 62px ${FACE}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, 200, 78); });
         const chip = new THREE.Mesh(new THREE.PlaneGeometry(400, 150), new THREE.MeshBasicMaterial({map: face, transparent: true, toneMapped: false})); group.add(chip); return chip;
       });
-      return t => { hub.position.set(...at(540, centre, -40)); heart.position.set(...at(540, centre, 0)); heart.rotation.set(t * .7, t, 0);
+      return (t, a) => { hub.position.set(...at(540, centre, -40)); heart.position.set(...at(540, centre - (card.hub ? 40 : 0), 0)); heart.rotation.set(t * .7, t, 0); name.style.top = (centre + 40) + 'px'; name.style.opacity = a;
         chips.forEach((chip, k) => { const a = k / words.length * Math.PI * 2 + Math.sin(t * .6) * .12, p = out(cl((t - k * .15) / .7));
           chip.position.set(...at(540 + Math.sin(a) * 310 * p, centre - Math.cos(a) * 340 * p, 40)); chip.material.opacity = p; }); };
     },
@@ -204,11 +207,11 @@ export function createSets({scene3d, stage, colors, at}) {
     one(card, group) {
       const tone = colors[card.tone || 'good'], checks = card.checks || [];
       const panel = new THREE.Group(), body = new THREE.Mesh(new RoundedBoxGeometry(860, 250, 50, 6, 34), solid('#171b2b', .0)); body.castShadow = true; panel.add(body); group.add(panel);
-      const name = node(`left:150px;width:600px;font:800 56px/1.1 ${FACE};color:#f5f5f7`); name.textContent = card.label;
+      const name = node(`left:150px;width:600px;text-wrap:balance;font:800 56px/1.1 ${FACE};color:#f5f5f7`); name.textContent = card.label;
       const seal = new THREE.Mesh(new THREE.CylinderGeometry(78, 78, 30, 64), solid(tone, .35)); seal.rotation.x = Math.PI / 2; group.add(seal);
-      const mark = node(`font:800 84px ${FACE};color:#0b0b0f;width:160px;text-align:center`); mark.textContent = '\u2713';
+      const mark = node(`font:800 84px ${FACE};color:#0b0b0f;width:160px;text-align:center`); mark.textContent = card.open ? '?' : '\u2713';
       const rows = checks.map((text, k) => { const bar = new THREE.Mesh(new RoundedBoxGeometry(860, 130, 30, 5, 24), solid('#12162a')); bar.castShadow = true; group.add(bar);
-        const e = node(`left:200px;width:700px;font:700 46px ${FACE};color:#f5f5f7`); e.textContent = text; const tick = node(`left:132px;font:800 52px ${FACE};color:${tone}`); tick.textContent = '\u2713'; return {bar, e, tick, k}; });
+        const e = node(`left:200px;width:700px;font:700 46px ${FACE};color:#f5f5f7`); e.textContent = text; const tick = node(`left:132px;font:800 52px ${FACE};color:${tone}`); tick.textContent = card.open ? '\u2192' : '\u2713'; return {bar, e, tick, k}; });
       return (t, a) => { const p = out(cl(t / .8)); panel.position.set(...at(540, 860 - (1 - p) * 120, 0)); name.style.opacity = a * p; name.style.top = (860 - name.offsetHeight / 2) + 'px';
         const stamp = out(cl((t - .8) / .35)); seal.position.set(...at(892, 860 - 120, 80)); seal.scale.setScalar(Math.max(.001, stamp * (1 + Math.sin(Math.PI * cl((t - .8) / .5)) * .35)));
         mark.style.opacity = a * stamp; mark.style.left = '812px'; mark.style.top = (740 - 54) + 'px';
