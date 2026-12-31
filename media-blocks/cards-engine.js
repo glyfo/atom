@@ -101,13 +101,18 @@ cta.dataset.k='cta';cta.innerHTML=`<span style="display:inline-block;padding:26p
 const WEAK=new Set('a an the of to in on for with and or but can is are its per each before after than so as at by from that this your you it'.split(' '));
 const split=say=>say.split(/(?<=[,.;:?!])\s+/).flatMap(clause=>{let w=clause.split(' ');const out=[];
   while(w.length>6){let n=Math.ceil(w.length/Math.ceil(w.length/5));while(n>3&&WEAK.has(w[n-1].toLowerCase()))n--;out.push(w.slice(0,n));w=w.slice(n);}out.push(w);return out;});
-const pages=scenes.flatMap(q=>{const parts=split(q.say),total=parts.reduce((n,p)=>n+p.length,0),[from,len]=q.voice;let i=0;
-  return parts.map(p=>{const page={a:from+len*i/total,b:from+len*(i+p.length)/total,text:p.join(' ')};i+=p.length;return page;});});
+// where in time a share of a line is said: over its stretches of voice when the render measured them, else evenly
+const when=(q,share)=>{const spans=q.speech?.length?q.speech:[[q.voice[0],q.voice[0]+q.voice[1]]];const all=spans.reduce((n,[a,b])=>n+b-a,0);let left=share*all;
+  for(const [a,b] of spans){if(left<=b-a)return a+left;left-=b-a;}return spans[spans.length-1][1];};
+const pages=scenes.flatMap(q=>{const parts=split(q.say),total=parts.reduce((n,p)=>n+p.join(' ').length+1,0);let i=0;
+  return parts.map(p=>{const size=p.join(' ').length+1,page={a:when(q,i/total+1e-4),b:when(q,(i+size)/total),text:p.join(' '),scene:q,from:i/total,share:size/total};i+=size;return page;});});
 let cloud=false;
 window.seek=t=>{
   const page=pages.find(p=>t>=p.a-.05&&t<p.b+.15);
   if(page!==shown){shown=page;cap.innerHTML=page?page.text.split(' ').map(w=>`<span>${w}</span>`).join(' '):'';cap.style.fontSize='64px';for(let px=64;px>48&&cap.offsetHeight>px*2.6;px-=2)cap.style.fontSize=(px-2)+'px';}
-  if(page){const list=page.text.split(' '),size=list.reduce((m,w)=>m+w.length+1,0),spoken=(t-page.a)/Math.max(.2,page.b-page.a)*size;let seen=0;
+  if(page){const list=page.text.split(' '),size=list.reduce((m,w)=>m+w.length+1,0);let seen=0;
+    // the share of this page already said at this instant, measured in time of voice
+    let lo=0,hi=1;for(let k=0;k<12;k++){const mid=(lo+hi)/2;if(when(page.scene,page.from+mid*page.share)<t)lo=mid;else hi=mid;}const spoken=lo*size;
     [...cap.children].forEach((el,i)=>{const from=seen;seen+=list[i].length+1;el.style.color=spoken>=seen?'#f5f5f7':spoken>=from?C.accent:'#6e6e73';});}
   cta.style.opacity=last.cta?out(cl((t-last.at-1.2)/.5)):0;
   let n=0;while(n<scenes.length-1&&t>=scenes[n+1].at)n++;const c=scenes[n],since=t-c.at;
