@@ -5,6 +5,16 @@
    "category": "Apertura",
    "entries": [
     {
+     "name": "statement",
+     "kind": "action",
+     "from": "keynote",
+     "shows": "Only the headline, large, alone in the black",
+     "needs": "big",
+     "limits": "big ≤40",
+     "avoid_when": "a figure or a contrast would say it better",
+     "composes": []
+    },
+    {
      "name": "versus",
      "kind": "action",
      "from": "composition",
@@ -12,60 +22,18 @@
      "needs": "items",
      "limits": "items: 2 × {label ≤24, value ≤16}",
      "avoid_when": "there is no contrast to show",
-     "composes": [
-      "backdrop"
-     ]
-    },
-    {
-     "name": "hero",
-     "kind": "action",
-     "from": "glass-hero",
-     "shows": "A glass lens sweeps over one huge word",
-     "needs": "word",
-     "limits": "word ≤12",
-     "avoid_when": "the hook is a contrast (use versus)",
-     "composes": [
-      "camera",
-      "backdrop"
-     ]
+     "composes": []
     },
     {
      "name": "logo",
      "kind": "action",
      "from": "extruded-logo",
-     "shows": "Extruded metal letters",
+     "shows": "One name in large clean type",
      "needs": "word",
      "limits": "word ≤10",
      "avoid_when": "no brand or title to name",
      "composes": [
-      "camera",
-      "backdrop"
-     ]
-    },
-    {
-     "name": "shards",
-     "kind": "action",
-     "from": "glass-shard-title",
-     "shows": "Glass pieces fly in and form the title",
-     "needs": "word",
-     "limits": "word ≤12",
-     "avoid_when": "the hook is a contrast (use versus)",
-     "composes": [
-      "camera",
-      "backdrop"
-     ]
-    },
-    {
-     "name": "portal",
-     "kind": "action",
-     "from": "wireframe-portal-title",
-     "shows": "Line frames fly forward and the word comes out of them",
-     "needs": "word",
-     "limits": "word ≤12",
-     "avoid_when": "the hook is a contrast (use versus)",
-     "composes": [
-      "camera",
-      "backdrop"
+      "camera"
      ]
     }
    ]
@@ -82,8 +50,7 @@
      "limits": "title ≤28, body ≤110",
      "avoid_when": "the card would repeat the narration",
      "composes": [
-      "camera",
-      "backdrop"
+      "camera"
      ]
     },
     {
@@ -95,8 +62,7 @@
      "limits": "layers: 2-6 × ≤22",
      "avoid_when": "the parts have an order (use steps)",
      "composes": [
-      "camera",
-      "backdrop"
+      "camera"
      ]
     },
     {
@@ -108,8 +74,7 @@
      "limits": "layers: 2-6 × ≤22; `hub` ≤16 names the centre",
      "avoid_when": "the parts have an order",
      "composes": [
-      "camera",
-      "backdrop"
+      "camera"
      ]
     }
    ]
@@ -125,9 +90,7 @@
      "needs": "items",
      "limits": "items: 2-6 × {label ≤26, by ≤8}; label ≤26 names the token; `fix` ≤30 marks the row `highlight` where a mistake is caught",
      "avoid_when": "fewer than 2 real steps",
-     "composes": [
-      "backdrop"
-     ]
+     "composes": []
     },
     {
      "name": "stack",
@@ -137,9 +100,7 @@
      "needs": "layers",
      "limits": "layers: 3-4 × ≤22",
      "avoid_when": "fewer than 3 layers",
-     "composes": [
-      "backdrop"
-     ]
+     "composes": []
     },
     {
      "name": "code",
@@ -150,8 +111,7 @@
      "limits": "lines: 1-6 × ≤34",
      "avoid_when": "the newsletter is not about code",
      "composes": [
-      "camera",
-      "backdrop"
+      "camera"
      ]
     },
     {
@@ -163,8 +123,7 @@
      "limits": "n ≤ units, stations 2-5; `gates` names the stations, one each, ≤12 (\"Sales\")",
      "avoid_when": "the scene shows the solution",
      "composes": [
-      "chips",
-      "backdrop"
+      "chips"
      ]
     },
     {
@@ -175,8 +134,7 @@
      "limits": "`gates`: 1 to 3 names ≤16, one for each checkpoint",
      "avoid_when": "the scene shows the problem",
      "composes": [
-      "chips",
-      "backdrop"
+      "chips"
      ],
      "needs": "gates"
     },
@@ -188,9 +146,7 @@
      "needs": "items",
      "limits": "items: 2 × {label ≤16, steps: 2 to 4 names ≤18}; `label` names what walks",
      "avoid_when": "there is only one way of doing it (use steps)",
-     "composes": [
-      "backdrop"
-     ]
+     "composes": []
     },
     {
      "name": "status",
@@ -200,9 +156,7 @@
      "needs": "items",
      "limits": "items: the claim and the record, {label ≤26, value ≤16}",
      "avoid_when": "the two agree, or it is the opening (use versus)",
-     "composes": [
-      "backdrop"
-     ]
+     "composes": []
     }
    ]
   },
@@ -217,9 +171,7 @@
      "needs": "items",
      "limits": "items: 2-5 × {label ≤24, value, text}",
      "avoid_when": "one figure only",
-     "composes": [
-      "backdrop"
-     ]
+     "composes": []
     },
     {
      "name": "chart",
@@ -229,9 +181,7 @@
      "needs": "items",
      "limits": "items: 2-5 × {label ≤24, value, text}",
      "avoid_when": "one figure only",
-     "composes": [
-      "backdrop"
-     ]
+     "composes": []
     },
     {
      "name": "share",
@@ -243,8 +193,7 @@
      "avoid_when": "the figure is not a proportion, or the items are named stages (use steps)",
      "composes": [
       "chips",
-      "camera",
-      "backdrop"
+      "camera"
      ]
     },
     {
@@ -257,8 +206,7 @@
      "avoid_when": "the quantity means nothing",
      "composes": [
       "chips",
-      "camera",
-      "backdrop"
+      "camera"
      ]
     },
     {
@@ -270,8 +218,7 @@
      "limits": "n, have < n",
      "avoid_when": "nothing is missing",
      "composes": [
-      "chips",
-      "backdrop"
+      "chips"
      ]
     },
     {
@@ -283,8 +230,7 @@
      "limits": "n, have < n",
      "avoid_when": "nothing was missing before",
      "composes": [
-      "chips",
-      "backdrop"
+      "chips"
      ]
     }
    ]
@@ -301,8 +247,7 @@
      "limits": "n, tags 2-3 × ≤16, hub ≤16",
      "avoid_when": "the names of what piles up are unknown",
      "composes": [
-      "camera",
-      "backdrop"
+      "camera"
      ]
     },
     {
@@ -312,9 +257,7 @@
      "shows": "The one thing to keep",
      "limits": "label ≤26, checks 1-3 × ≤28; `open`: true when it is still to be tested, so that nothing is ticked",
      "avoid_when": "there is nothing resolved to name",
-     "composes": [
-      "backdrop"
-     ],
+     "composes": [],
      "needs": "label, checks"
     }
    ]
@@ -323,24 +266,6 @@
    "category": "Cámara",
    "entries": [
     {
-     "name": "rack",
-     "kind": "camera",
-     "from": "rack-focus",
-     "shows": "The focus arrives on the subject",
-     "needs": "",
-     "best_for": "the scene where the answer appears",
-     "avoid_when": "the words must be read at once"
-    },
-    {
-     "name": "dolly",
-     "kind": "camera",
-     "from": "camera-dolly-zoom",
-     "shows": "Dolly zoom",
-     "needs": "",
-     "best_for": "the one figure or word that matters most",
-     "avoid_when": "a scene with several labels"
-    },
-    {
      "name": "push",
      "kind": "camera",
      "from": "engine",
@@ -348,47 +273,6 @@
      "needs": "",
      "best_for": "the last scenes, to close in on the conclusion",
      "avoid_when": "two scenes in a row"
-    }
-   ]
-  },
-  {
-   "category": "Fondo",
-   "entries": [
-    {
-     "name": "orb",
-     "kind": "backdrop",
-     "from": "cosmic-orb",
-     "shows": "An iridescent sphere",
-     "needs": "",
-     "best_for": "people, service, one product",
-     "avoid_when": "the opening is a word on glass (hero)"
-    },
-    {
-     "name": "galaxy",
-     "kind": "backdrop",
-     "from": "spiral-galaxy",
-     "shows": "A turning spiral of points",
-     "needs": "",
-     "best_for": "scale, AI, many things at once",
-     "avoid_when": "a sober financial or legal story"
-    },
-    {
-     "name": "halftone",
-     "kind": "backdrop",
-     "from": "halftone-field",
-     "shows": "A field of dots",
-     "needs": "",
-     "best_for": "data stories and editorial pieces",
-     "avoid_when": "the story is about motion or change (use liquid)"
-    },
-    {
-     "name": "liquid",
-     "kind": "backdrop",
-     "from": "vfx-liquid-background",
-     "shows": "A slow liquid surface",
-     "needs": "",
-     "best_for": "change, flow, a process that improves",
-     "avoid_when": "figures that must be compared"
     }
    ]
   }
@@ -419,17 +303,17 @@
     "note": "Illustration",
     "units": 120,
     "theme": {
-     "ground": "navy",
-     "shape": "box",
-     "backdrop": "galaxy",
-     "style": "signal"
+     "style": "keynote",
+     "why": "one quiet look",
+     "ground": "black",
+     "shape": "sphere"
     },
     "scenes": [
      {
-      "verb": "hero",
+      "verb": "statement",
       "say": "The numbers do not match.",
-      "word": "WRONG",
-      "kicker": "Your stock"
+      "kicker": "Your stock",
+      "big": "One question."
      },
      {
       "verb": "gap",
@@ -458,8 +342,7 @@
       "n": 120,
       "have": 87,
       "big": "Ask first.",
-      "tone": "good",
-      "camera": "push"
+      "tone": "good"
      },
      {
       "verb": "one",
@@ -476,7 +359,7 @@
      }
     ]
    },
-   "style": "signal"
+   "style": "keynote"
   },
   {
    "name": "how-it-works",
@@ -485,17 +368,17 @@
     "note": "Illustration",
     "units": 100,
     "theme": {
-     "ground": "navy",
-     "shape": "box",
-     "backdrop": "liquid",
-     "style": "flow"
+     "style": "keynote",
+     "why": "one quiet look",
+     "ground": "black",
+     "shape": "sphere"
     },
     "scenes": [
      {
-      "verb": "portal",
+      "verb": "statement",
       "say": "The model starts from nothing.",
-      "word": "MEMORY",
-      "kicker": "It has none"
+      "kicker": "It has none",
+      "big": "One question."
      },
      {
       "verb": "stack",
@@ -521,7 +404,6 @@
       "say": "With checks it keeps moving.",
       "big": "It flows.",
       "tone": "good",
-      "camera": "push",
       "gates": [
        "Checked",
        "Priced",
@@ -537,7 +419,7 @@
      }
     ]
    },
-   "style": "flow"
+   "style": "keynote"
   },
   {
    "name": "data-story",
@@ -546,16 +428,16 @@
     "note": "Illustration",
     "units": 100,
     "theme": {
+     "style": "keynote",
+     "why": "one quiet look",
      "ground": "black",
-     "shape": "sphere",
-     "backdrop": "halftone",
-     "style": "editorial"
+     "shape": "sphere"
     },
     "scenes": [
      {
-      "verb": "shards",
+      "verb": "statement",
       "say": "Look at what the numbers say.",
-      "word": "NUMBERS"
+      "big": "One question."
      },
      {
       "verb": "share",
@@ -581,8 +463,7 @@
       ],
       "highlight": 1,
       "tone": "bad",
-      "big": "Few see\nprofit.",
-      "camera": "rack"
+      "big": "Few see\nprofit."
      },
      {
       "verb": "card",
@@ -605,64 +486,22 @@
      }
     ]
    },
-   "style": "editorial"
+   "style": "keynote"
   }
  ],
  "styles": [
   {
-   "name": "signal",
-   "shows": "Navy, galaxy behind, focus and depth moves",
-   "theme": {
-    "ground": "navy",
-    "backdrop": "galaxy"
-   },
-   "cameras": [
-    "rack",
-    "dolly"
-   ],
-   "best_for": "AI, scale, a warning about where things are going",
-   "avoid_when": "a sober financial or legal story"
-  },
-  {
-   "name": "editorial",
-   "shows": "Black, a field of dots, slow push",
-   "theme": {
-    "ground": "black",
-    "backdrop": "halftone"
-   },
-   "cameras": [
-    "push"
-   ],
-   "best_for": "figures, studies, analysis",
-   "avoid_when": "a product or a person is the subject"
-  },
-  {
-   "name": "flow",
-   "shows": "Navy, a slow liquid surface, push",
-   "theme": {
-    "ground": "navy",
-    "backdrop": "liquid"
-   },
-   "cameras": [
-    "push",
-    "rack"
-   ],
-   "best_for": "a process, a change, operations that improve",
-   "avoid_when": "figures must be compared"
-  },
-  {
    "name": "keynote",
-   "shows": "Black, one iridescent sphere, focus moves",
+   "shows": "Black, white and grey with one blue, flat shapes, much space",
    "theme": {
     "ground": "black",
-    "backdrop": "orb"
+    "shape": "sphere"
    },
    "cameras": [
-    "rack",
     "push"
    ],
-   "best_for": "one product, people, one big idea",
-   "avoid_when": "the opening is a word on glass (hero)"
+   "best_for": "every video",
+   "avoid_when": "never"
   }
  ]
 }
