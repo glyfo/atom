@@ -310,7 +310,8 @@ def timed(cards: Mapping[str, Any], seconds: list[float]) -> tuple[dict[str, Any
         scene["at"] = 0 if index == 0 else round(clock - 0.15, 2)
         scene["voice"] = [round(clock, 2), round(length, 2)]
         scene.setdefault("cols", min(10, max(4, math.ceil(math.sqrt(scene.get("n") or 100)))))  # few units are drawn large
-        clock += length + float(scene.get("pause", 0.35))
+        # a breath between ideas, and a longer one before the last: the line that closes is heard on its own
+        clock += length + float(scene.get("pause", 0.8 if index == len(result["scenes"]) - 2 else 0.4))
     return result, round(clock + 1.0, 2)
 
 
@@ -427,7 +428,11 @@ def overlaps(project: Path, video: Mapping[str, Any], duration: float) -> list[s
 TRANSIENT = ("Cannot connect", "timed out", "Connection reset", "Connection refused", "Host is down")
 RETRY_PAUSES = (10.0, 30.0, 90.0)
 MUSIC_GAIN = 0.42
-VOICE_CHAIN = "highpass=f=75,acompressor=threshold=0.1:ratio=2.5:attack=12:release=180:makeup=1.6,equalizer=f=220:t=q:w=1:g=-2,equalizer=f=3400:t=q:w=1:g=2.5"
+# the narrator stays the same; this only finishes the recording: less mud, softer esses, a little warmth and air, two gentle
+# compressors so that no word drops, and a very small room so that the voice does not sound pasted on
+VOICE_CHAIN = ("highpass=f=70,equalizer=f=240:t=q:w=1.1:g=-2.5,equalizer=f=120:t=q:w=0.9:g=1.5,deesser=i=0.35:m=0.5:f=0.5,aexciter=amount=1.1:drive=4:freq=6500,"
+               "equalizer=f=3000:t=q:w=1.2:g=1.8,acompressor=threshold=0.125:ratio=2:attack=20:release=250:makeup=1.4,acompressor=threshold=0.25:ratio=3:attack=4:release=90,"
+               "aecho=1:0.94:19|31:0.06|0.035")
 
 
 def patient(work: Callable[[], Any], sleep: Callable[[float], None] = time.sleep) -> Any:
@@ -441,6 +446,15 @@ def patient(work: Callable[[], Any], sleep: Callable[[float], None] = time.sleep
             sleep(pause)
 
 
+def unhurried(path: Path, tempo: float = 0.95) -> None:
+    """The same voice, a little slower, without changing its pitch."""
+    slower = path.with_suffix(".slow.wav")
+    done = subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", str(path), "-af", f"atempo={tempo}", "-c:a", "pcm_s16le", str(slower)], capture_output=True, text=True, check=False, timeout=120)
+    if done.returncode != 0 or not slower.is_file():
+        raise MediaError(f"ffmpeg could not pace the voice: {done.stderr.strip()[-600:]}")
+    slower.replace(path)
+
+
 def render(cards: Mapping[str, Any], workspace: Path, speak: Callable[[str, Path], None], draw: Callable[[Path, Path], Mapping[str, Any]],
            music: Callable[[float, Path], None] | None = None) -> tuple[Path, dict[str, Any]]:
     """The video of the cards: each line spoken (`speak`), the frames drawn (`draw`), the sound mixed under them. Returns it with its report."""
@@ -450,6 +464,8 @@ def render(cards: Mapping[str, Any], workspace: Path, speak: Callable[[str, Path
     for number, scene in enumerate(cards["scenes"], 1):
         path = workspace / f"voice-{number}.wav"
         patient(lambda: speak(str(scene["say"]), path))
+        if number in (1, len(cards["scenes"])):
+            unhurried(path)  # the opening and the closing are said a little slower than the rest
         with wave.open(str(path)) as audio:
             seconds.append(audio.getnframes() / audio.getframerate())
         voices.append(path)
