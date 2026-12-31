@@ -9,7 +9,7 @@ import {TextGeometry} from './jsm/geometries/TextGeometry.js';
 import {Font} from './jsm/loaders/FontLoader.js';
 import FONT from './font.js';
 
-export const SET_VERBS = ['statement', 'lanes', 'status', 'versus', 'steps', 'stack', 'code', 'bars', 'chart', 'card', 'blocks', 'ring', 'logo'];
+export const SET_VERBS = ['bento', 'statement', 'lanes', 'status', 'versus', 'steps', 'stack', 'code', 'bars', 'chart', 'card', 'blocks', 'ring', 'logo'];
 
 export function createSets({scene3d, stage, colors, at}) {
   const cl = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x)), out = x => 1 - Math.pow(1 - x, 4), L = (a, b, x) => a + (b - a) * x;
@@ -223,6 +223,22 @@ export function createSets({scene3d, stage, colors, at}) {
           for (let px = 110; px > 56 && value.scrollWidth > value.clientWidth + 1; px -= 6) value.style.fontSize = (px - 6) + 'px';
           label.style.opacity = value.style.opacity = a * p; label.style.top = (y - 110) + 'px'; value.style.top = (y - 30) + 'px'; }
         const q = out(cl((t - 1.7) / .35)); sign.style.top = '1040px'; sign.style.opacity = a * q; sign.style.transform = `scale(${L(2.2, 1, q)})`; };
+    },
+  });
+  Object.assign(BUILD, {
+    bento(card, group) {
+      const n = card.items.length, boxes = n === 3 ? [[540, 900, 920, 380], [305, 1320, 450, 420], [775, 1320, 450, 420]] : [[305, 930, 450, 440], [775, 930, 450, 440], [305, 1390, 450, 440], [775, 1390, 450, 440]];
+      const tiles = card.items.map((item, k) => {
+        const [x, y, w, h] = boxes[k], body = new THREE.Mesh(new RoundedBoxGeometry(w, h, 20, 6, 44), solid('#1c1c1e')); group.add(body);
+        const value = node(`left:${x - w / 2 + 20}px;width:${w - 40}px;text-align:center;white-space:nowrap;font:600 130px ${FACE};letter-spacing:-.03em;color:#f5f5f7`); value.textContent = item.value;
+        const label = node(`left:${x - w / 2 + 36}px;width:${w - 72}px;text-align:center;text-wrap:balance;font:500 40px/1.2 ${FACE};color:#86868b`); label.textContent = item.label;
+        if (k === (card.highlight ?? 0)) value.style.color = colors.accent;
+        return {body, value, label, x, y, w, k};
+      });
+      return (t, a) => { for (const {body, value, label, x, y, w, k} of tiles) { const p = out(cl((t - .15 - k * .16) / .8));
+          for (let px = 130; px > 48 && value.scrollWidth > value.clientWidth + 1; px -= 6) value.style.fontSize = (px - 6) + 'px';
+          body.position.set(...at(x, y + (1 - p) * 60, 0)); body.scale.setScalar(L(.92, 1, p)); body.material.opacity = p;
+          value.style.opacity = label.style.opacity = a * p; value.style.top = (y - 100 + (1 - p) * 60) + 'px'; label.style.top = (y + 62 + (1 - p) * 60) + 'px'; } };
     },
   });
   const item_has = item => (item.by ? 1 : 0);

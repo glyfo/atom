@@ -10,7 +10,7 @@
      "from": "keynote",
      "shows": "Only the headline, large, alone in the black",
      "needs": "big",
-     "limits": "big ≤40",
+     "limits": "big ≤40; `accent` lights one phrase of it",
      "avoid_when": "a figure or a contrast would say it better",
      "composes": []
     },
@@ -121,7 +121,7 @@
      "shows": "Work waiting before numbered stations",
      "needs": "n, stations",
      "limits": "n ≤ units, stations 2-5; `gates` names the stations, one each, ≤12 (\"Sales\")",
-     "avoid_when": "the scene shows the solution",
+     "avoid_when": "the scene shows the solution, or there is one thing on its way (use steps)",
      "composes": [
       "chips"
      ]
@@ -131,7 +131,7 @@
      "kind": "action",
      "from": "engine",
      "shows": "A flow with checkpoints and no waiting",
-     "limits": "`gates`: 1 to 3 names ≤16, one for each checkpoint",
+     "limits": "`gates`: 1 to 3 names ≤16, one for each checkpoint; `stop` (from 0) closes that checkpoint and the work waits before it",
      "avoid_when": "the scene shows the problem",
      "composes": [
       "chips"
@@ -232,6 +232,16 @@
      "composes": [
       "chips"
      ]
+    },
+    {
+     "name": "bento",
+     "kind": "action",
+     "from": "keynote",
+     "shows": "A recap in 3 or 4 large tiles",
+     "needs": "items",
+     "limits": "items: 3 or 4, {value ≤10, label ≤30}; `highlight` is the lit tile",
+     "avoid_when": "there are fewer than 3 things to sum up",
+     "composes": []
     }
    ]
   },

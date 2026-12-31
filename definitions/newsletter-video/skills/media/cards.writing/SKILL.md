@@ -19,6 +19,9 @@ The video follows **one set of units** (items of work, people, cases) from a pro
 
 One idea on each frame, few words, much empty space. The screen is black, the words white and grey, with one blue for what is solved or looked at. You add nothing to decorate: no scene is better for having more on it. When in doubt, take away: a `statement` with four words beats a full frame.
 
+- `accent` is one phrase of `big` (the words that carry the point) lit in blue. Use it in the opening and the closing, and in one more scene at most.
+- Set a rhythm: after a full scene let one breathe. Before the closing, a `bento` may sum up what was said.
+- The drawing proves the headline. Ask of each scene: with the sound off, does the picture show what the words claim? "No approval, no send" needs a `line` with `stop` at the approval, not ticks all the way through.
 - Headlines have 6 words at most. Use `kicker` and `sub` only when the headline cannot stand alone.
 - `chips` in one scene at most, and `camera` (`push`) in one scene at most.
 
@@ -38,7 +41,7 @@ These are all the blocks there are. Read "Not when" before choosing.
 
 | Name | For | Shows | Data and limits | Takes on top | Not when |
 | --- | --- | --- | --- | --- | --- |
-| `statement` | Apertura | Only the headline, large, alone in the black | big ≤40 | - | a figure or a contrast would say it better |
+| `statement` | Apertura | Only the headline, large, alone in the black | big ≤40; `accent` lights one phrase of it | - | a figure or a contrast would say it better |
 | `versus` | Apertura | One request and two different answers, side by side | items: 2 × {label ≤24, value ≤16} | - | there is no contrast to show |
 | `logo` | Apertura | One name in large clean type | word ≤10 | camera | no brand or title to name |
 | `card` | Producto | One idea on a turning card | title ≤28, body ≤110 | camera | the card would repeat the narration |
@@ -47,8 +50,8 @@ These are all the blocks there are. Read "Not when" before choosing.
 | `steps` | Cómo funciona | Rows with a number, a name and who does each one, and a token that walks them | items: 2-6 × {label ≤26, by ≤8}; label ≤26 names the token; `fix` ≤30 marks the row `highlight` where a mistake is caught | - | fewer than 2 real steps |
 | `stack` | Cómo funciona | Layers that separate, each with its name | layers: 3-4 × ≤22 | - | fewer than 3 layers |
 | `code` | Cómo funciona | A few lines on a solid panel | lines: 1-6 × ≤34 | camera | the newsletter is not about code |
-| `queue` | Cómo funciona | Work waiting before numbered stations | n ≤ units, stations 2-5; `gates` names the stations, one each, ≤12 ("Sales") | chips | the scene shows the solution |
-| `line` | Cómo funciona | A flow with checkpoints and no waiting | `gates`: 1 to 3 names ≤16, one for each checkpoint | chips | the scene shows the problem |
+| `queue` | Cómo funciona | Work waiting before numbered stations | n ≤ units, stations 2-5; `gates` names the stations, one each, ≤12 ("Sales") | chips | the scene shows the solution, or there is one thing on its way (use steps) |
+| `line` | Cómo funciona | A flow with checkpoints and no waiting | `gates`: 1 to 3 names ≤16, one for each checkpoint; `stop` (from 0) closes that checkpoint and the work waits before it | chips | the scene shows the problem |
 | `lanes` | Cómo funciona | Before and after as two columns of steps, the same thing walking both | items: 2 × {label ≤16, steps: 2 to 4 names ≤18}; `label` names what walks | - | there is only one way of doing it (use steps) |
 | `status` | Cómo funciona | What is claimed, over what the record still says, with ≠ | items: the claim and the record, {label ≤26, value ≤16} | - | the two agree, or it is the opening (use versus) |
 | `bars` | Datos | Horizontal bars that grow | items: 2-5 × {label ≤24, value, text} | - | one figure only, or words instead of amounts (use versus or status) |
@@ -57,6 +60,7 @@ These are all the blocks there are. Read "Not when" before choosing.
 | `count` | Datos | How many there are | n, cols | chips, camera | the quantity means nothing |
 | `gap` | Datos | What is missing | n, have < n | chips | nothing is missing |
 | `fill` | Datos | What comes back | n, have < n | chips | nothing was missing before |
+| `bento` | Datos | A recap in 3 or 4 large tiles | items: 3 or 4, {value ≤10, label ≤30}; `highlight` is the lit tile | - | there are fewer than 3 things to sum up |
 | `flood` | Historia | The problem grows out of hand around the agent | n, tags 2-3 × ≤16, hub ≤16 | camera | the names of what piles up are unknown |
 | `one` | Historia | The one thing to keep | label ≤26, checks 1-3 × ≤28; `open`: true when it is still to be tested, so that nothing is ticked | - | there is nothing resolved to name |
 

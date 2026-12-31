@@ -32,7 +32,7 @@ MOST_UNITS = 160
 VERBS: dict[str, tuple[str, ...]] = {"statement": (), "count": ("n",), "gap": ("n", "have"), "flood": ("n",), "fill": ("n", "have"), "share": ("n", "lit"), "queue": ("n", "stations"), "line": (), "one": (),
                                      "logo": ("word",), "stack": ("layers",), "bars": ("items",), "card": ("title", "body"),
                                      "code": ("lines",), "chart": ("items",), "blocks": ("layers",), "ring": ("layers",),
-                                     "steps": ("items",), "versus": ("items",), "lanes": ("items",), "status": ("items",)}
+                                     "steps": ("items",), "versus": ("items",), "lanes": ("items",), "status": ("items",), "bento": ("items",)}
 CAMERAS = ("push",)
 WORD_VERBS = {"logo": 10}
 NUMBER = re.compile(r"\d+(?:[.,]\d+)?")
@@ -73,6 +73,16 @@ def _set_problems(scene: Mapping[str, Any]) -> list[str]:
         items = scene.get("items")
         if not isinstance(items, list) or len(items) != 2 or not all(isinstance(item, dict) and 0 < len(str(item.get("label", ""))) <= 26 and 0 < len(str(item.get("value", ""))) <= 16 for item in items):
             found.append("`items` of `status` is 2 objects (the claim, the record) with a `label` (26 characters) and a `value` (16 characters).")
+    if verb == "bento":
+        items = scene.get("items")
+        if not isinstance(items, list) or len(items) not in (3, 4) or not all(isinstance(item, dict) and 0 < len(str(item.get("value", ""))) <= 10 and 0 < len(str(item.get("label", ""))) <= 30 for item in items):
+            found.append("`items` of `bento` is 3 or 4 objects with a `value` (10 characters) and a `label` (30 characters).")
+    accent = str(scene.get("accent", ""))
+    if accent and (len(accent) > 24 or accent.lower() not in " ".join(str(scene.get("big", "")).split()).lower()):
+        found.append("`accent` is words of `big`, as they are written there (24 characters at most).")
+    stop = scene.get("stop")
+    if stop is not None and (verb != "line" or not isinstance(stop, int) or not 0 <= stop < len(scene.get("gates") or [])):
+        found.append("`stop` is only for `line`: the position in `gates` of the closed one, from 0.")
     if len(str(scene.get("hub", ""))) > 16:
         found.append("`hub` has at most 16 characters.")
     if verb == "steps":
@@ -127,6 +137,8 @@ def problems(cards: object, source: str) -> list[str]:
                 found.append(f"{name}: `{key}` is a whole number, and `n` is at most `units`.")
         if scene["verb"] in ("gap", "fill") and isinstance(scene.get("have"), int) and isinstance(scene.get("n"), int) and scene["have"] >= scene["n"]:
             found.append(f"{name}: `have` is less than `n`.")
+        if scene["verb"] == "queue" and isinstance(scene.get("n"), int) and isinstance(scene.get("stations"), int) and scene["n"] < 3 * scene["stations"]:
+            found.append(f"{name}: a `queue` needs at least 3 units a station to be seen; for one thing on its way use `steps`.")
         if scene["verb"] == "queue" and scene.get("stations") not in (2, 3, 4, 5):
             found.append(f"{name}: `stations` is 2 to 5.")
         words = str(scene.get("say", "")).split()
