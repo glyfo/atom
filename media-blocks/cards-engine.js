@@ -54,7 +54,7 @@ const VERBS={
 // marks: stations under the queues, checkpoints on the straight flow, empty outlines where units are missing
 const bars=Array.from({length:600},()=>{const m=new THREE.Mesh(new THREE.BoxGeometry(1,1,1),new THREE.MeshBasicMaterial({transparent:true,opacity:0}));m.visible=false;s.add(m);return m;});
 const frame=(x,y,w,h,c,o,th=4)=>[{x,y:y-h/2,w,h:th,c,o},{x,y:y+h/2,w,h:th,c,o},{x:x-w/2,y,w:th,h,c,o},{x:x+w/2,y,w:th,h,c,o}];
-const gates=c=>{const n=c.gates?.length??3;return n<3?[900,1300].slice(0,Math.max(1,n)):[840,1140,1440].slice(0,n);};
+const gates=c=>{const n=c.gates?.length??3;if(c.stop===0)return [1140,1300,1460].slice(0,Math.max(1,n));return n<3?[900+(c.stop?240:0),1300+(c.stop?140:0)].slice(0,Math.max(1,n)):[840,1140,1440].slice(0,n);};
 const marks=(c,t)=>{
   if(c.verb==='queue')return Array.from({length:c.stations},(_,k)=>{const col=W/c.stations,x=540+(k-(c.stations-1)/2)*col;return {x,y:QUEUE.base+66,w:col*.7,h:3,c:'base',o:.7};});
   if(c.verb==='line')return gates(c).flatMap(y=>c.gates?[{x:135,y,w:90,h:10,c:'base',o:.6},{x:345,y,w:110,h:10,c:'base',o:.6}]:[{x:540-135,y,w:150,h:8,c:'base',o:.6},{x:540+135,y,w:150,h:8,c:'base',o:.6}]);
