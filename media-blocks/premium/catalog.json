@@ -322,7 +322,7 @@
      {
       "verb": "statement",
       "say": "The numbers do not match.",
-      "kicker": "Your stock",
+      "kicker": "The problem",
       "big": "One question."
      },
      {
@@ -331,7 +331,8 @@
       "n": 120,
       "have": 87,
       "big": "Some are\nmissing.",
-      "tone": "bad"
+      "tone": "bad",
+      "kicker": "Why"
      },
      {
       "verb": "flood",
@@ -344,7 +345,8 @@
        "Raw data",
        "Old errors"
       ],
-      "hub": "One AI"
+      "hub": "One AI",
+      "kicker": "The gap"
      },
      {
       "verb": "fill",
@@ -352,7 +354,8 @@
       "n": 120,
       "have": 87,
       "big": "Ask first.",
-      "tone": "good"
+      "tone": "good",
+      "kicker": "The fix"
      },
      {
       "verb": "one",
@@ -365,7 +368,8 @@
        "A format check",
        "A rule",
        "A person"
-      ]
+      ],
+      "kicker": "Your move"
      }
     ]
    },
@@ -387,7 +391,7 @@
      {
       "verb": "statement",
       "say": "The model starts from nothing.",
-      "kicker": "It has none",
+      "kicker": "The problem",
       "big": "One question."
      },
      {
@@ -399,7 +403,8 @@
        "Draft",
        "Approve"
       ],
-      "big": "Four layers."
+      "big": "Four layers.",
+      "kicker": "Why"
      },
      {
       "verb": "queue",
@@ -407,7 +412,8 @@
       "n": 60,
       "stations": 5,
       "big": "Work waits.",
-      "tone": "bad"
+      "tone": "bad",
+      "kicker": "The gap"
      },
      {
       "verb": "line",
@@ -418,14 +424,16 @@
        "Checked",
        "Priced",
        "Approved"
-      ]
+      ],
+      "kicker": "The fix"
      },
      {
       "verb": "logo",
       "say": "Build the factory.",
       "word": "ATOM",
       "sub": "Build the factory.",
-      "cta": "Read the full newsletter"
+      "cta": "Read the full newsletter",
+      "kicker": "Your move"
      }
     ]
    },
@@ -447,14 +455,16 @@
      {
       "verb": "statement",
       "say": "Look at what the numbers say.",
-      "big": "One question."
+      "big": "One question.",
+      "kicker": "The problem"
      },
      {
       "verb": "share",
       "say": "Most people say they are faster.",
       "n": 100,
       "lit": 80,
-      "big": "Most are\nfaster."
+      "big": "Most are\nfaster.",
+      "kicker": "Why"
      },
      {
       "verb": "bars",
@@ -473,13 +483,15 @@
       ],
       "highlight": 1,
       "tone": "bad",
-      "big": "Few see\nprofit."
+      "big": "Few see\nprofit.",
+      "kicker": "The gap"
      },
      {
       "verb": "card",
       "say": "Start with one result.",
       "title": "Start small",
-      "body": "Pick one outcome and measure it before you expand."
+      "body": "Pick one outcome and measure it before you expand.",
+      "kicker": "The fix"
      },
      {
       "verb": "one",
@@ -492,7 +504,8 @@
        "A format check",
        "A rule",
        "A person"
-      ]
+      ],
+      "kicker": "Your move"
      }
     ]
    },

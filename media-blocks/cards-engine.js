@@ -9,7 +9,7 @@ import {OutputPass} from './jsm/postprocessing/OutputPass.js';
 import {createSets,SET_VERBS} from './cards-sets.js';
 const S=window.__cards, th=S.theme, scenes=S.scenes, N=S.units, stage=document.getElementById('root');
 stage.style.background=th.bg;
-const r=new THREE.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});r.setSize(1080,1920);r.toneMapping=THREE.NoToneMapping;stage.prepend(r.domElement);
+const r=new THREE.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});r.setSize(1080,1920);r.toneMapping=THREE.NoToneMapping;const world=document.createElement('div');world.style.cssText='position:absolute;inset:0;transform-origin:540px 620px;transform:scale(.9)';stage.prepend(world);world.appendChild(r.domElement);
 const s=new THREE.Scene();s.background=new THREE.Color(th.bg);
 // A long lens: the plane z=0 is still exact in screen pixels, and what has depth gets true perspective.
 const FOV=20, DIST=960/Math.tan(FOV*Math.PI/360);
@@ -54,13 +54,13 @@ const VERBS={
 // marks: stations under the queues, checkpoints on the straight flow, empty outlines where units are missing
 const bars=Array.from({length:600},()=>{const m=new THREE.Mesh(new THREE.BoxGeometry(1,1,1),new THREE.MeshBasicMaterial({transparent:true,opacity:0}));m.visible=false;s.add(m);return m;});
 const frame=(x,y,w,h,c,o,th=4)=>[{x,y:y-h/2,w,h:th,c,o},{x,y:y+h/2,w,h:th,c,o},{x:x-w/2,y,w:th,h,c,o},{x:x+w/2,y,w:th,h,c,o}];
-const gates=c=>{const n=c.gates?.length??3;return n<3?[900,1300].slice(0,Math.max(1,n)):[840,1140,1440].slice(0,n);};
+const gates=c=>{const n=c.gates?.length??3;if(c.stop===0)return [1140,1300,1460].slice(0,Math.max(1,n));return n<3?[900+(c.stop?240:0),1300+(c.stop?140:0)].slice(0,Math.max(1,n)):[840,1140,1440].slice(0,n);};
 const marks=(c,t)=>{
   if(c.verb==='queue')return Array.from({length:c.stations},(_,k)=>{const col=W/c.stations,x=540+(k-(c.stations-1)/2)*col;return {x,y:QUEUE.base+66,w:col*.7,h:3,c:'base',o:.7};});
   if(c.verb==='line')return gates(c).flatMap(y=>c.gates?[{x:135,y,w:90,h:10,c:'base',o:.6},{x:345,y,w:110,h:10,c:'base',o:.6}]:[{x:540-135,y,w:150,h:8,c:'base',o:.6},{x:540+135,y,w:150,h:8,c:'base',o:.6}]);
   if(c.verb==='gap'||c.verb==='fill'){const out=[];for(let i=c.have;i<c.n;i++){if(c.verb==='fill'&&t>.25+(i-c.have)*.06+.6)continue;const g=grid(i,c.n,c.cols);out.push(...frame(g.p[0]+540,960-g.p[1],g.s,g.s*.76,'bad',.95,3));}return out;}
   return [];};
-const labels=Array.from({length:8},()=>{const d=document.createElement('div');d.style.cssText='position:absolute;width:160px;text-align:center;font-weight:600;font-size:44px;opacity:0';stage.appendChild(d);return d;});
+const labels=Array.from({length:8},()=>{const d=document.createElement('div');d.style.cssText='position:absolute;width:160px;text-align:center;font-weight:600;font-size:44px;opacity:0';world.appendChild(d);return d;});
 const tags=c=>c.verb==='flood'&&c.tags?[...c.tags.map((text,k)=>({x:540+(k-(c.tags.length-1)/2)*330,y:712,text,color:'#f5f5f7',pill:1})),...(c.hub?[{x:540,y:1560,text:c.hub,color:C.accent,pill:1}]:[])]:
   c.verb==='queue'?Array.from({length:c.stations},(_,k)=>({x:540+(k-(c.stations-1)/2)*(W/c.stations),y:QUEUE.base+104,text:c.gates?.[k]??String(k+1),color:C.base,line:1,wide:c.gates?W/c.stations*.74:0})):
   c.verb==='line'?gates(c).map((y,k)=>c.gates?{x:710,y:y-48,text:c.gates[k],color:c.stop==null?C.good:k===c.stop?'#f5f5f7':k<c.stop?C.good:'#6e6e73',pill:1,wide:600,big:1}:{x:810,y:y-30,text:'✓',color:C.good}):
@@ -70,9 +70,9 @@ const texts=scenes.map(c=>{const d=document.createElement('div');d.className='t'
   d.innerHTML=(c.kicker?`<small>${c.kicker}</small>`:'')+`<h1 style="font-size:${c.count!=null?340:(c.size_px??(c.verb==='statement'?148:128))}px">${c.count!=null?0:(c.big??'')}</h1>`+(c.sub?`<p>${c.sub}</p>`:'');stage.appendChild(d);return d;});
 const ill=document.createElement('div');ill.className='ill';ill.textContent=S.note;stage.appendChild(ill);ill.style.whiteSpace='nowrap';for(let px=30;px>18&&(ill.style.fontSize=px+'px',ill.scrollWidth>ill.clientWidth+1);px--);
 const tmp=new THREE.Color();
-const chipRow=document.createElement('div');chipRow.style.cssText='position:absolute;left:40px;right:40px;top:1636px;display:flex;justify-content:center;gap:18px;flex-wrap:nowrap';stage.appendChild(chipRow);
+const chipRow=document.createElement('div');chipRow.style.cssText='position:absolute;left:40px;right:40px;top:1636px;display:flex;justify-content:center;gap:18px;flex-wrap:nowrap';world.appendChild(chipRow);
 const chips=Array.from({length:3},()=>{const d=document.createElement('div');d.style.cssText=`padding:14px 26px;border-radius:40px;color:#86868b;font-weight:500;font-size:36px;white-space:nowrap;opacity:0`;chipRow.appendChild(d);return d;});
-const sets=createSets({scene3d:s,stage,colors:C,at});sets.prepare(scenes);
+const sets=createSets({scene3d:s,stage:world,colors:C,at});sets.prepare(scenes);
 const TEXT_BOTTOM=660; // the stage begins below this line
 const bottomOf=k=>scenes[k].verb==='statement'?1500:TEXT_BOTTOM;
 const bare=w=>w.toLowerCase().replace(/[^a-z0-9%$]/g,'');
@@ -90,20 +90,33 @@ const composer=new EffectComposer(r);composer.setSize(1080,1920);composer.addPas
 composer.addPass(new OutputPass());
 const veil=document.createElement('div');veil.style.cssText='position:absolute;inset:0;background:#000;z-index:5;opacity:0';stage.appendChild(veil);
 const own=k=>k>=0&&k<scenes.length&&(SET_VERBS.includes(scenes[k].verb)||(scenes[k].verb==='one'&&!!scenes[k].label)||scenes[k].verb==='flood'); /* a pile with names is a picture of its own */const cut=k=>k>0&&k<scenes.length&&(own(k)||own(k-1));
-const cap=document.createElement('div');cap.style.cssText='position:absolute;left:80px;right:80px;top:1718px;text-align:center;font-size:40px;font-weight:500;line-height:1.3;color:#d2d2d7;z-index:6';stage.appendChild(cap);
+const cap=document.createElement('div');cap.style.cssText='position:absolute;left:60px;right:60px;top:1590px;text-align:center;font-size:64px;font-weight:600;line-height:1.22;letter-spacing:-.015em;text-wrap:balance;z-index:6';stage.appendChild(cap);
+// a bar of segments says how far the story is
+const rail=document.createElement('div');rail.style.cssText='position:absolute;left:80px;right:80px;top:92px;display:flex;gap:12px;z-index:6';stage.appendChild(rail);
+const segs=scenes.map(()=>{const d=document.createElement('div');d.style.cssText='flex:1;height:8px;border-radius:4px;background:#2c2c2e';rail.appendChild(d);return d;});
+let shown=null;
 const cta=document.createElement('div');cta.style.cssText=`position:absolute;left:0;right:0;top:1500px;text-align:center;opacity:0;z-index:6`;const last=scenes[scenes.length-1];
-cta.innerHTML=`<span style="display:inline-block;padding:26px 48px;border-radius:99px;background:${C.accent};color:#fff;font-size:38px;font-weight:600">${last.cta??''}</span>`;stage.appendChild(cta);
+cta.dataset.k='cta';cta.innerHTML=`<span style="display:inline-block;padding:26px 48px;border-radius:99px;background:${C.accent};color:#fff;font-size:38px;font-weight:600">${last.cta??''}</span>`;world.appendChild(cta);
 // a caption ends at punctuation, or else at a word a reader can stop on: never after an article or a preposition
 const WEAK=new Set('a an the of to in on for with and or but can is are its per each before after than so as at by from that this your you it'.split(' '));
 const split=say=>say.split(/(?<=[,.;:?!])\s+/).flatMap(clause=>{let w=clause.split(' ');const out=[];
-  while(w.length>7){let n=Math.ceil(w.length/Math.ceil(w.length/6));while(n>2&&WEAK.has(w[n-1].toLowerCase()))n--;out.push(w.slice(0,n));w=w.slice(n);}out.push(w);return out;});
-const pages=scenes.flatMap(q=>{const parts=split(q.say),total=parts.reduce((n,p)=>n+p.length,0),[from,len]=q.voice;let i=0;
-  return parts.map(p=>{const page={a:from+len*i/total,b:from+len*(i+p.length)/total,text:p.join(' ')};i+=p.length;return page;});});
+  while(w.length>6){let n=Math.ceil(w.length/Math.ceil(w.length/5));while(n>3&&WEAK.has(w[n-1].toLowerCase()))n--;out.push(w.slice(0,n));w=w.slice(n);}out.push(w);return out;});
+// where in time a share of a line is said: over its stretches of voice when the render measured them, else evenly
+const when=(q,share)=>{const spans=q.speech?.length?q.speech:[[q.voice[0],q.voice[0]+q.voice[1]]];const all=spans.reduce((n,[a,b])=>n+b-a,0);let left=share*all;
+  for(const [a,b] of spans){if(left<=b-a)return a+left;left-=b-a;}return spans[spans.length-1][1];};
+const pages=scenes.flatMap(q=>{const parts=split(q.say),total=parts.reduce((n,p)=>n+p.join(' ').length+1,0);let i=0;
+  return parts.map(p=>{const size=p.join(' ').length+1,page={a:when(q,i/total+1e-4),b:when(q,(i+size)/total),text:p.join(' '),scene:q,from:i/total,share:size/total};i+=size;return page;});});
 let cloud=false;
 window.seek=t=>{
-  const page=pages.find(p=>t>=p.a-.05&&t<p.b+.15);cap.textContent=page?page.text:'';for(let px=44,go=(cap.style.fontSize='44px',true);go&&px>32&&cap.offsetHeight>px*1.6;px-=2)cap.style.fontSize=(px-2)+'px';
+  const page=pages.find(p=>t>=p.a-.05&&t<p.b+.15);
+  if(page!==shown){shown=page;cap.innerHTML=page?page.text.split(' ').map(w=>`<span>${w}</span>`).join(' '):'';cap.style.fontSize='64px';for(let px=64;px>48&&cap.offsetHeight>px*2.6;px-=2)cap.style.fontSize=(px-2)+'px';}
+  if(page){const list=page.text.split(' '),size=list.reduce((m,w)=>m+w.length+1,0);let seen=0;
+    // the share of this page already said at this instant, measured in time of voice
+    let lo=0,hi=1;for(let k=0;k<12;k++){const mid=(lo+hi)/2;if(when(page.scene,page.from+mid*page.share)<t)lo=mid;else hi=mid;}const spoken=lo*size;
+    [...cap.children].forEach((el,i)=>{const from=seen;seen+=list[i].length+1;el.style.color=spoken>=seen?'#f5f5f7':spoken>=from?C.accent:'#6e6e73';});}
   cta.style.opacity=last.cta?out(cl((t-last.at-1.2)/.5)):0;
   let n=0;while(n<scenes.length-1&&t>=scenes[n+1].at)n++;const c=scenes[n],since=t-c.at;
+  segs.forEach((d,k)=>{d.style.background=k<n?'#86868b':k===n?C.accent:'#2c2c2e';});
   texts.forEach((d,k)=>{const q=scenes[k],end=k+1<scenes.length?scenes[k+1].at:1e9,i=k===n?out(cl((t-q.at+(k?0:.4))/.4)):0,o=cl((t-end+.22)/.22);d.style.opacity=i*(1-o);d.style.transform=`translateY(${(1-i)*24}px)`;d.querySelectorAll('.w').forEach((w,j)=>{const u=out(cl((t-q.at-(k?.12:0)-j*.09)/.45));w.style.opacity=u;w.style.transform=`translateY(${(1-u)*34}px)`;});});
   if(c.count!=null)texts[n].querySelector('h1').textContent=Math.round(c.count*out(cl((since+(n?0:2))/1.4)))+(c.suffix||'');
   U.forEach((m,i)=>{const b=state(n,i,t),a=n?state(n-1,i,c.at):hide,p=n&&!cut(n)?io(cl((since-J[i][3]*.25)/.65)):1;

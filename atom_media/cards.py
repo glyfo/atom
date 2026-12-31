@@ -20,6 +20,7 @@ import wave
 from pathlib import Path
 from typing import Any, Callable, Mapping
 
+from atom_media import score
 from atom_media.errors import MediaError
 from atom_media.hyperframes import HYPERFRAMES_DIR, REPOSITORY
 
@@ -205,6 +206,14 @@ def story_problems(cards_: Mapping[str, Any], story: Mapping[str, Any]) -> list[
         found.append("`theme.why` says in one line why this style fits this newsletter.")
     if sum(bool(scene.get("chips")) for scene in scenes) > 1:
         found.append("`chips` in one scene at most: a frame says one thing.")
+    for number, scene in enumerate(scenes, 1):
+        point, say = str(scene.get("kicker", "")).strip(), str(scene.get("say", "")).strip()
+        if not 0 < len(point.split()) <= 3 or len(point) > 24:
+            found.append(f"scene {number}: `kicker` names the point of the scene in 1 to 3 words (\"The problem\", \"The fix\").")
+        if not say.endswith((".", "?", "!")) or len(say.split()) > 15:
+            found.append(f"scene {number}: `say` is one whole sentence of at most 15 words, ending with a full stop or a question mark.")
+        if len(str(scene.get("big", "")).split()) > 6:
+            found.append(f"scene {number}: `big` has at most 6 words.")
     if scenes and scenes[0].get("verb") not in OPENINGS:
         found.append(f"The first scene opens with one of {', '.join(OPENINGS)}.")
     if scenes and (scenes[-1].get("verb") not in ("one", "logo") or not scenes[-1].get("cta")):
@@ -325,7 +334,8 @@ def sound(video: Mapping[str, Any], duration: float, output: Path) -> None:
 
     for scene in video["scenes"]:
         at, verb = scene["at"] + 0.05, scene["verb"]
-        hit(at)
+        if scene is video["scenes"][0] or scene is video["scenes"][-1]:
+            hit(at)
         if verb in ("count", "share"):
             for i in range(30):
                 tick(at + i * 0.03, 1400 + i * 25)
@@ -416,7 +426,8 @@ def overlaps(project: Path, video: Mapping[str, Any], duration: float) -> list[s
 # a node that drops for a moment is tried again; any other failure is not
 TRANSIENT = ("Cannot connect", "timed out", "Connection reset", "Connection refused", "Host is down")
 RETRY_PAUSES = (10.0, 30.0, 90.0)
-MUSIC_GAIN = 0.3
+MUSIC_GAIN = 0.42
+VOICE_CHAIN = "highpass=f=75,acompressor=threshold=0.1:ratio=2.5:attack=12:release=180:makeup=1.6,equalizer=f=220:t=q:w=1:g=-2,equalizer=f=3400:t=q:w=1:g=2.5"
 
 
 def patient(work: Callable[[], Any], sleep: Callable[[float], None] = time.sleep) -> Any:
@@ -443,6 +454,8 @@ def render(cards: Mapping[str, Any], workspace: Path, speak: Callable[[str, Path
             seconds.append(audio.getnframes() / audio.getframerate())
         voices.append(path)
     video, duration = timed(cards, seconds)
+    for scene, voice in zip(video["scenes"], voices):
+        scene["speech"] = [[round(scene["voice"][0] + a, 3), round(scene["voice"][0] + b, 3)] for a, b in score.speech(voice)]
     project = build_project(video, duration, workspace / "cards-project")
     found = overlaps(project, video, duration)
     if found:
@@ -456,11 +469,14 @@ def render(cards: Mapping[str, Any], workspace: Path, speak: Callable[[str, Path
     bed = workspace / "music.wav"
     if music is not None:
         patient(lambda: music(duration + 0.5, bed))
-        inputs += ["-i", str(bed)]
+    else:
+        score.compose(video, duration, bed)
+    inputs += ["-i", str(bed)]
     chain = ";".join(f"[{i + 2}:a]adelay={int(scene['voice'][0] * 1000)}[v{i}]" for i, scene in enumerate(video["scenes"]))
-    mix = f"{chain};[1:a]volume=0.55[fx];[fx]" + "".join(f"[v{i}]" for i in range(len(voices))) + (f"[m]" if music is not None else "") + f"amix=inputs={len(voices) + (2 if music is not None else 1)}:normalize=0:duration=first,loudnorm=I=-16:TP=-1.5[a]"
-    if music is not None:
-        mix = f"[{len(voices) + 2}:a]volume={MUSIC_GAIN}[m];" + mix
+    # the voice is cleaned and evened out; the music makes room for it while it speaks and comes back in the pauses
+    spoken = "".join(f"[v{i}]" for i in range(len(voices))) + f"amix=inputs={len(voices)}:normalize=0,{VOICE_CHAIN},apad,atrim=duration={duration},asplit=2[say][key]"
+    mix = (f"{chain};{spoken};[{len(voices) + 2}:a]aresample=48000,volume={MUSIC_GAIN}[bed];[bed][key]sidechaincompress=threshold=0.03:ratio=5:attack=40:release=450[m];"
+           "[1:a]volume=0.3[fx];[fx][say][m]amix=inputs=3:normalize=0:duration=first,loudnorm=I=-16:TP=-1.5[a]")
     done = subprocess.run([*inputs, "-filter_complex", mix, "-map", "0:v", "-map", "[a]", "-c:v", "copy", "-ar", "48000", "-c:a", "aac", "-movflags", "+faststart", str(output)], capture_output=True, text=True, check=False, timeout=600)
     if done.returncode != 0:
         raise MediaError(f"ffmpeg could not mix the sound: {done.stderr.strip()[-600:]}")

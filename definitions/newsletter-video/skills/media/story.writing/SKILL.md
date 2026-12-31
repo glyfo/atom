@@ -14,5 +14,6 @@ Write the Artifact `story`, one JSON object. Read only `content-brief`. You deci
 
 - 5 to 7 beats. The first is the `hook`: it states a concrete problem a viewer recognises, understood with the sound off. The last is the `action`.
 - One `protagonist`: a concrete thing that the viewer follows. Every message is about what happens to it.
-- A `message` is one idea in at most 12 words. No two beats say the same thing.
+- A `message` is one idea in at most 12 words, as a whole sentence that stands alone. No two beats say the same thing.
+- The beats read in order as an argument a stranger can follow: what is wrong, why, what to do, what to do first. Each one follows from the one before; no jumps, and no term that was not introduced.
 - `evidence` is copied word for word from the newsletter for every beat that states a fact.

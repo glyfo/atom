@@ -1,4 +1,8 @@
 import unittest
+from atom_media import score
+from pathlib import Path
+import wave
+import tempfile
 
 from atom_media import cards
 
@@ -78,6 +82,23 @@ class CardRulesTests(unittest.TestCase):
         self.assertEqual(0, video["scenes"][0]["at"])
         self.assertLess(video["scenes"][1]["at"], video["scenes"][2]["at"])
         self.assertGreater(duration, 5.0)
+
+
+class ScoreTests(unittest.TestCase):
+    def test_the_music_is_written_for_the_scenes_and_resolves_on_the_last(self) -> None:
+        video = {"scenes": [{"at": 0.0}, {"at": 3.0}, {"at": 6.0}, {"at": 9.0}]}
+        sections = score.plan(video, 12.0)
+        self.assertEqual([0.0, 3.0, 6.0, 9.0], [item["start"] for item in sections])
+        self.assertEqual([0, 1, 2, 0], [item["level"] for item in sections])
+        self.assertEqual(score.HOME, sections[-1]["chord"])
+        self.assertAlmostEqual(9.0 - score.HOLD, sections[-2]["end"])
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "music.wav"
+            score.compose(video, 12.0, path)
+            with wave.open(str(path)) as audio:
+                self.assertEqual((2, 12 * score.RATE), (audio.getnchannels(), audio.getnframes()))
+            stretches = score.speech(path)
+            self.assertTrue(stretches and stretches[0][0] < 0.5)
 
 
 if __name__ == "__main__":

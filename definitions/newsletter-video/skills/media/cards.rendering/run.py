@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 from typing import Mapping
 
-from atom_capabilities.atom_server import AtomClientError, remote_hyperframes_render, remote_music_generate, remote_voice_synthesis
+from atom_capabilities.atom_server import AtomClientError, remote_hyperframes_render, remote_voice_synthesis
 from atom_media import cards
 from atom_media.errors import MediaError
 from atom_skill import AtomSkillError
@@ -24,11 +24,8 @@ def handle(request: Mapping[str, object], workspace: Path) -> dict[str, object]:
     def draw(project: Path, target: Path) -> Mapping[str, object]:
         return remote_hyperframes_render(project, target, "remote.gpu", fps=30, quality="high", max_render_ms=900000)
 
-    def music(seconds: float, target: Path) -> None:
-        remote_music_generate(seconds, target)
-
     try:
-        video, report = cards.render(approved, workspace / "work", speak, draw, music)
+        video, report = cards.render(approved, workspace / "work", speak, draw)
     except (AtomClientError, MediaError) as error:
         raise AtomSkillError(str(error)) from error
     video.replace(workspace / "cards-video.mp4")
