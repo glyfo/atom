@@ -216,6 +216,9 @@ def story_problems(cards_: Mapping[str, Any], story: Mapping[str, Any]) -> list[
             found.append(f"scene {number}: `one` shows what was resolved: give `label` (the thing followed) and `checks` (1 to 3 places where it is checked).")
         if verb == "line" and not scene.get("gates"):
             found.append(f"scene {number}: `line` names its checkpoints: give `gates`, 1 to 3 names.")
+        values = [item.get("value") for item in scene.get("items") or [] if isinstance(item, dict)]
+        if verb in ("bars", "chart") and len(values) > 1 and len(set(map(str, values))) == 1:
+            found.append(f"scene {number}: `{verb}` compares amounts and these are all the same: use `versus`, `status` or `steps`.")
         if verb == "ring" and not scene.get("hub"):
             found.append(f"scene {number}: `ring` says what the names go round: give `hub`.")
         if verb == "flood" and not (scene.get("tags") and scene.get("hub")):

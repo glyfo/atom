@@ -25,7 +25,7 @@ Generated from `media-blocks/premium/catalog.json` with `python -m atom_media.li
 | `line` | Cómo funciona | A flow with checkpoints and no waiting | `gates`: 1 to 3 names ≤16, one for each checkpoint | chips | the scene shows the problem |
 | `lanes` | Cómo funciona | Before and after as two columns of steps, the same thing walking both | items: 2 × {label ≤16, steps: 2 to 4 names ≤18}; `label` names what walks | - | there is only one way of doing it (use steps) |
 | `status` | Cómo funciona | What is claimed, over what the record still says, with ≠ | items: the claim and the record, {label ≤26, value ≤16} | - | the two agree, or it is the opening (use versus) |
-| `bars` | Datos | Horizontal bars that grow | items: 2-5 × {label ≤24, value, text} | - | one figure only |
+| `bars` | Datos | Horizontal bars that grow | items: 2-5 × {label ≤24, value, text} | - | one figure only, or words instead of amounts (use versus or status) |
 | `chart` | Datos | Vertical bars with a trend line | items: 2-5 × {label ≤24, value, text} | - | one figure only |
 | `share` | Datos | A proportion of 100 units | n, lit, was; with n ≤5, `mark` ≤8 names the lit ones ("AI") | chips, camera | the figure is not a proportion, or the items are named stages (use steps) |
 | `count` | Datos | How many there are | n, cols | chips, camera | the quantity means nothing |

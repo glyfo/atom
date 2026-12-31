@@ -22,7 +22,7 @@ def handle(request: Mapping[str, object], workspace: Path) -> dict[str, object]:
     drawn = json.loads((out / "cards.json").read_text(encoding="utf-8"))
     scored = drawn.get("premium") or library.score(drawn)
     grade = max(0, scored["score"] - 5 * len(defects))
-    notes = [f"Grade {grade}/100 = premium use {scored['score']} - 5 x {len(defects)} findings", library.report(drawn), *[f"Missing: {item}" for item in scored["missing"]], *[f"Not in the library: {item}" for item in drawn.get("wanted") or []]]
+    notes = [f"Grade {grade}/100 = keynote {scored['score']} - 5 x {len(defects)} findings", library.report(drawn), *[f"Missing: {item}" for item in scored["missing"]], *[f"Not in the library: {item}" for item in drawn.get("wanted") or []]]
     cards.annotate(out / "sheet.png", [*notes, *[f"Scene {item.get('scene')}: {item.get('problem')}" for item in defects if isinstance(item, dict)]])
     if len(defects) > 1 or grade < 90:  # the factory makes the design again with these before a person is asked
         reason = " ".join(f"Scene {item.get('scene')}: {item.get('problem')} Fix: {item.get('fix', '')}" for item in defects if isinstance(item, dict))

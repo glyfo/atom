@@ -170,7 +170,7 @@
      "shows": "Horizontal bars that grow",
      "needs": "items",
      "limits": "items: 2-5 × {label ≤24, value, text}",
-     "avoid_when": "one figure only",
+     "avoid_when": "one figure only, or words instead of amounts (use versus or status)",
      "composes": []
     },
     {

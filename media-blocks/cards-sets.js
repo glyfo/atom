@@ -39,7 +39,7 @@ export function createSets({scene3d, stage, colors, at}) {
     bars(card, group) {
       const n = card.items.length, top = Math.max(...card.items.map(i => i.value)) || 1, step = Math.min(330, 930 / n), thick = Math.min(130, step * .46), y0 = 1150 - (n - 1) * step / 2;
       const rows = card.items.map((item, k) => {
-        const lit = k === (card.highlight ?? 0), colour = lit ? colors[card.tone || 'good'] : '#636366';
+        const lit = k === (card.highlight ?? 0), colour = lit ? colors[card.tone || 'good'] : '#a1a1a6';
         const bar = new THREE.Mesh(new RoundedBoxGeometry(1, thick, 80, 4, 14), solid(colour, lit ? .25 : 0)); bar.castShadow = true; group.add(bar);
         const label = node(`left:80px;width:920px;font:500 54px ${FACE};color:#86868b`); label.textContent = item.label;
         const value = node(`white-space:nowrap;font:600 ${Math.min(96, thick * .78)}px ${FACE};color:${colour}`);
@@ -92,7 +92,7 @@ export function createSets({scene3d, stage, colors, at}) {
     chart(card, group) {
       const n = card.items.length, top = Math.max(...card.items.map(i => i.value)) || 1, col = 920 / n, base = 1500;
       const bars = card.items.map((item, k) => {
-        const lit = k === (card.highlight ?? n - 1), colour = lit ? colors[card.tone || 'good'] : '#636366', x = 80 + col * (k + .5);
+        const lit = k === (card.highlight ?? n - 1), colour = lit ? colors[card.tone || 'good'] : '#a1a1a6', x = 80 + col * (k + .5);
         const bar = new THREE.Mesh(new RoundedBoxGeometry(col * .52, 1, 80, 4, 12), solid(colour, lit ? .25 : 0)); bar.castShadow = true; group.add(bar);
         const value = node(`width:${col}px;text-align:center;white-space:nowrap;font:600 ${Math.min(76, col * .3)}px ${FACE};color:${colour}`), label = node(`width:${col}px;text-align:center;font:500 ${Math.min(46, col * .18)}px/1.2 ${FACE};color:#86868b`);
         label.textContent = item.label; return {bar, value, label, item, k, x};
@@ -123,7 +123,7 @@ export function createSets({scene3d, stage, colors, at}) {
       const name = node(`left:390px;width:300px;text-align:center;font:600 44px/1.1 ${FACE};color:${colors.accent}`); name.textContent = card.hub || '';
       const chips = words.map((text, k) => {
         const lit = k === (card.highlight ?? -1), face = painted(400, 150, g => { g.fillStyle = lit ? colors[card.tone || 'good'] : '#1c1c1e'; g.beginPath(); g.roundRect(3, 3, 394, 144, 72); g.fill();
-          g.fillStyle = lit ? '#0b0b0f' : '#ffffff'; g.font = `600 62px ${FACE}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, 200, 78); });
+          g.fillStyle = lit ? '#0b0b0f' : '#ffffff'; let px = 62; do { g.font = `600 ${px}px ${FACE}`; px -= 2; } while (g.measureText(text).width > 340 && px > 28); g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, 200, 78); });
         const chip = new THREE.Mesh(new THREE.PlaneGeometry(400, 150), new THREE.MeshBasicMaterial({map: face, transparent: true, toneMapped: false})); group.add(chip); return chip;
       });
       return (t, a) => { hub.position.set(...at(540, centre, -40)); heart.position.set(...at(540, centre - (card.hub ? 40 : 0), 0)); heart.rotation.set(t * .7, t, 0); name.style.top = (centre + 40) + 'px'; name.style.opacity = a;
@@ -141,7 +141,7 @@ export function createSets({scene3d, stage, colors, at}) {
         const slab = new THREE.Mesh(new RoundedBoxGeometry(930, height, 40, 5, 26), solid('#1c1c1e')); slab.castShadow = slab.receiveShadow = true; group.add(slab);
         const edge = new THREE.Mesh(new RoundedBoxGeometry(14, height - 36, 44, 3, 6), solid(colour, .5)); group.add(edge);
         const label = node(`left:236px;width:560px;font:500 ${Math.min(52, height * .36)}px/1.1 ${FACE};color:#f5f5f7`); label.textContent = item.label;
-        const number = node(`left:128px;width:80px;font:600 ${Math.min(50, height * .34)}px ${FACE};color:#636366`); number.textContent = String(k + 1);
+        const number = node(`left:128px;width:80px;font:600 ${Math.min(50, height * .34)}px ${FACE};color:#a1a1a6`); number.textContent = String(k + 1);
         const who = node(`right:104px;font:500 34px ${FACE};color:${colour}`); who.textContent = item.by || '';
         return {slab, edge, label, number, who, y, k};
       });
@@ -166,8 +166,8 @@ export function createSets({scene3d, stage, colors, at}) {
       const rows = checks.map((text, k) => { const bar = new THREE.Mesh(new RoundedBoxGeometry(860, 130, 30, 5, 24), solid('#1c1c1e')); bar.castShadow = true; group.add(bar);
         const e = node(`left:200px;width:700px;font:500 46px ${FACE};color:#f5f5f7`); e.textContent = text; const tick = node(`left:132px;font:600 52px ${FACE};color:${tone}`); tick.textContent = card.open ? '\u2192' : '\u2713'; return {bar, e, tick, k}; });
       return (t, a) => { const p = out(cl(t / .8)); panel.position.set(...at(540, 860 - (1 - p) * 120, 0)); name.style.opacity = a * p; name.style.top = (860 - name.offsetHeight / 2) + 'px';
-        const stamp = out(cl((t - .8) / .35)); seal.position.set(...at(892, 860 - 120, 80)); seal.scale.setScalar(Math.max(.001, stamp * (1 + Math.sin(Math.PI * cl((t - .8) / .5)) * .35)));
-        mark.style.opacity = a * stamp; mark.style.left = '812px'; mark.style.top = (740 - 54) + 'px';
+        const stamp = out(cl((t - .8) / .35)); seal.position.set(...at(892, 860 - 120, 80)); seal.scale.setScalar(Math.max(.001, stamp * (1 + Math.sin(Math.PI * cl((t - .8) / .5)) * .35))); seal.visible = !card.open;
+        mark.style.opacity = card.open ? 0 : a * stamp; mark.style.left = '812px'; mark.style.top = (740 - 54) + 'px';
         for (const {bar, e, tick, k} of rows) { const q = out(cl((t - 1.1 - k * .3) / .5)), y = 1070 + k * 152; bar.position.set(...at(540, y, L(-260, 0, q))); bar.visible = q > .02;
           e.style.opacity = tick.style.opacity = a * q; e.style.top = (y - e.offsetHeight / 2) + 'px'; tick.style.top = (y - tick.offsetHeight / 2) + 'px'; } };
     },
@@ -176,7 +176,7 @@ export function createSets({scene3d, stage, colors, at}) {
     versus(card, group) {
       const sides = card.items.map((item, k) => {
         const colour = k ? colors.bad : colors.base;
-        const face = painted(440, 620, g => { g.fillStyle = '#1c1c1e'; g.beginPath(); g.roundRect(0, 0, 440, 620, 40); g.fill(); g.fillStyle = colour; g.fillRect(48, 64, 90, 10);
+        const face = painted(440, 620, g => { g.fillStyle = '#1c1c1e'; g.beginPath(); g.roundRect(0, 0, 440, 620, 40); g.fill();
           g.textAlign = 'left'; g.fillStyle = '#86868b'; g.font = `600 40px ${FACE}`; wrap(g, item.label, 350).forEach((s, i) => g.fillText(s, 48, 150 + i * 50));
           let px = 118; g.fillStyle = k ? colour : '#f5f5f7'; do { g.font = `600 ${px}px ${FACE}`; px -= 6; } while (wrap(g, String(item.value), 350).some(s => g.measureText(s).width > 350) && px > 44);
           wrap(g, String(item.value), 350).forEach((s, i) => g.fillText(s, 48, 380 + i * (px + 14))); });
@@ -193,7 +193,7 @@ export function createSets({scene3d, stage, colors, at}) {
     // two ways of doing the same work, side by side: the same thing walks down both, and nothing is ticked
     lanes(card, group) {
       const lanes = card.items.map((item, k) => {
-        const colour = k ? colors[card.tone || 'good'] : '#636366', x = 540 + (k ? 1 : -1) * 232, n = item.steps.length, height = Math.min(170, 720 / n);
+        const colour = k ? colors[card.tone || 'good'] : '#a1a1a6', x = 540 + (k ? 1 : -1) * 232, n = item.steps.length, height = Math.min(170, 720 / n);
         const head = node(`left:${x - 210}px;width:420px;text-align:center;font:600 46px ${FACE};color:${colour}`); head.textContent = item.label;
         const rows = item.steps.map((text, i) => {
           const y = 860 + i * (height + 26) + height / 2, slab = new THREE.Mesh(new RoundedBoxGeometry(420, height, 40, 5, 26), solid('#1c1c1e')); slab.castShadow = true; group.add(slab);

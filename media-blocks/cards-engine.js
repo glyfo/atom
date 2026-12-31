@@ -60,9 +60,9 @@ const marks=(c,t)=>{
   if(c.verb==='gap'||c.verb==='fill'){const out=[];for(let i=c.have;i<c.n;i++){if(c.verb==='fill'&&t>.25+(i-c.have)*.06+.6)continue;const g=grid(i,c.n,c.cols);out.push(...frame(g.p[0]+540,960-g.p[1],g.s,g.s*.76,'bad',.95,3));}return out;}
   return [];};
 const labels=Array.from({length:8},()=>{const d=document.createElement('div');d.style.cssText='position:absolute;width:160px;text-align:center;font-weight:600;font-size:44px;opacity:0';stage.appendChild(d);return d;});
-const tags=c=>c.verb==='flood'&&c.tags?[...c.tags.map((text,k)=>({x:540+(k-(c.tags.length-1)/2)*330,y:712,text,color:C.base,pill:1})),...(c.hub?[{x:540,y:1560,text:c.hub,color:C.accent,pill:1}]:[])]:
+const tags=c=>c.verb==='flood'&&c.tags?[...c.tags.map((text,k)=>({x:540+(k-(c.tags.length-1)/2)*330,y:712,text,color:'#f5f5f7',pill:1})),...(c.hub?[{x:540,y:1560,text:c.hub,color:C.accent,pill:1}]:[])]:
   c.verb==='queue'?Array.from({length:c.stations},(_,k)=>({x:540+(k-(c.stations-1)/2)*(W/c.stations),y:QUEUE.base+104,text:c.gates?.[k]??String(k+1),color:C.base,line:1,wide:c.gates?W/c.stations*.74:0})):
-  c.verb==='line'?gates(c).map((y,k)=>c.gates?{x:710,y:y-48,text:`✓ ${c.gates[k]}`,color:C.good,pill:1,wide:600,big:1}:{x:810,y:y-30,text:'✓',color:C.good}):
+  c.verb==='line'?gates(c).map((y,k)=>c.gates?{x:710,y:y-48,text:c.gates[k],color:C.good,pill:1,wide:600,big:1}:{x:810,y:y-30,text:'✓',color:C.good}):
   c.verb==='share'&&c.mark&&c.n<=5?Array.from({length:c.lit},(_,k)=>{const g=grid(k,c.n,shareCols(c));return{x:g.p[0]+540,y:960-g.p[1]+g.s*.55,text:c.mark,color:C.good};}):[];
 const cl=(x,a=0,b=1)=>Math.min(b,Math.max(a,x)),out=x=>1-Math.pow(1-x,4),io=x=>x<.5?8*x*x*x*x:1-Math.pow(-2*x+2,4)/2,L=(a,b,x)=>a+(b-a)*x;
 const texts=scenes.map(c=>{const d=document.createElement('div');d.className='t';
