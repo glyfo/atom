@@ -7,11 +7,11 @@ The video follows **one set of units** (items of work, people, cases) from a pro
 ```json
 {"note": "Source: <the source the newsletter cites>", "units": 100, "theme": {"style": "keynote", "why": "one quiet look", "ground": "black", "shape": "sphere"},
  "scenes": [
-  {"verb": "share", "n": 100, "lit": 80, "kicker": "Got faster", "count": 80, "suffix": "%", "say": "80 percent say people got faster."},
-  {"verb": "share", "n": 100, "lit": 37, "was": 80, "kicker": "Reached profit", "count": 37, "suffix": "%", "tone": "bad", "say": "Only 37 percent see it in profit.", "pause": 0.7},
-  {"verb": "queue", "n": 60, "stations": 5, "big": "The work\nstill waits.", "say": "Because the work still waits in the handoffs."},
-  {"verb": "line", "gates": ["Checked", "Approved"], "big": "Redesign\nthe flow.", "say": "Redesign the flow around the customer."},
-  {"verb": "one", "big": "One\noutcome.", "say": "Start with one outcome.", "cta": "Read the full newsletter"}
+  {"verb": "share", "n": 100, "lit": 80, "kicker": "The gain", "count": 80, "suffix": "%", "say": "80 percent say people got faster."},
+  {"verb": "share", "n": 100, "lit": 37, "was": 80, "kicker": "The catch", "count": 37, "suffix": "%", "tone": "bad", "say": "Only 37 percent see it in profit.", "pause": 0.7},
+  {"verb": "queue", "kicker": "Why", "n": 60, "stations": 5, "big": "The work\nstill waits.", "say": "Because the work still waits in the handoffs."},
+  {"verb": "line", "kicker": "The fix", "gates": ["Checked", "Approved"], "big": "Redesign\nthe flow.", "say": "Redesign the flow around the customer."},
+  {"verb": "one", "kicker": "Your move", "big": "One\noutcome.", "say": "Start with one outcome.", "cta": "Read the full newsletter"}
  ]}
 ```
 
@@ -22,6 +22,10 @@ One idea on each frame, few words, much empty space. The screen is black, the wo
 - `accent` is one phrase of `big` (the words that carry the point) lit in blue. Use it in the opening and the closing, and in one more scene at most.
 - Set a rhythm: after a full scene let one breathe. Before the closing, a `bento` may sum up what was said.
 - The drawing proves the headline. Ask of each scene: with the sound off, does the picture show what the words claim? "No approval, no send" needs a `line` with `stop` at the approval, not ticks all the way through.
+- Clarity comes first. Each scene is one point, and a viewer who reads only the blue label, the headline and the caption follows the story:
+  - `kicker` in every scene names the point in 1 to 3 words: "The problem", "Why it happens", "The fix", "Your move". Read in order, the labels are the outline of the story.
+  - `say` is one whole sentence of at most 15 words, ending with a full stop or a question mark. Never a sentence cut across two scenes. It is shown large as captions.
+  - `big` is the conclusion of that sentence, not the same words.
 - Headlines have 6 words at most. Use `kicker` and `sub` only when the headline cannot stand alone.
 - `chips` in one scene at most, and `camera` (`push`) in one scene at most.
 

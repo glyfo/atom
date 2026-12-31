@@ -205,6 +205,14 @@ def story_problems(cards_: Mapping[str, Any], story: Mapping[str, Any]) -> list[
         found.append("`theme.why` says in one line why this style fits this newsletter.")
     if sum(bool(scene.get("chips")) for scene in scenes) > 1:
         found.append("`chips` in one scene at most: a frame says one thing.")
+    for number, scene in enumerate(scenes, 1):
+        point, say = str(scene.get("kicker", "")).strip(), str(scene.get("say", "")).strip()
+        if not 0 < len(point.split()) <= 3 or len(point) > 24:
+            found.append(f"scene {number}: `kicker` names the point of the scene in 1 to 3 words (\"The problem\", \"The fix\").")
+        if not say.endswith((".", "?", "!")) or len(say.split()) > 15:
+            found.append(f"scene {number}: `say` is one whole sentence of at most 15 words, ending with a full stop or a question mark.")
+        if len(str(scene.get("big", "")).split()) > 6:
+            found.append(f"scene {number}: `big` has at most 6 words.")
     if scenes and scenes[0].get("verb") not in OPENINGS:
         found.append(f"The first scene opens with one of {', '.join(OPENINGS)}.")
     if scenes and (scenes[-1].get("verb") not in ("one", "logo") or not scenes[-1].get("cta")):
