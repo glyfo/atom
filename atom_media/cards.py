@@ -23,19 +23,18 @@ from typing import Any, Callable, Mapping
 from atom_media.errors import MediaError
 from atom_media.hyperframes import HYPERFRAMES_DIR, REPOSITORY
 
-COLOURS = {"base": "#e8e8ed", "good": "#2ed47a", "bad": "#ff5a4e", "accent": "#ffb020"}
-GROUNDS = {"black": ("#050506", "#8a93b0"), "navy": ("#070b1a", "#5b8cff")}
+COLOURS = {"base": "#636366", "good": "#2997ff", "bad": "#f5f5f7", "accent": "#2997ff"}  # white and grey, and one blue for what is solved or looked at
+GROUNDS = {"black": ("#000000", "#000000"), "navy": ("#000000", "#000000")}  # cards of before keep working; both are drawn black
 SHAPES = ("box", "sphere")
 TONES = ("base", "good", "bad", "accent")
 MOST_UNITS = 160
 # what a verb needs besides the words
-VERBS: dict[str, tuple[str, ...]] = {"count": ("n",), "gap": ("n", "have"), "flood": ("n",), "fill": ("n", "have"), "share": ("n", "lit"), "queue": ("n", "stations"), "line": (), "one": (),
-                                     "hero": ("word",), "shards": ("word",), "logo": ("word",), "stack": ("layers",), "bars": ("items",), "card": ("title", "body"),
-                                     "portal": ("word",), "code": ("lines",), "chart": ("items",), "blocks": ("layers",), "ring": ("layers",),
-                                     "steps": ("items",), "versus": ("items",)}
-CAMERAS = ("push", "dolly", "rack")
-BACKDROPS = ("orb", "galaxy", "halftone", "liquid")
-WORD_VERBS = {"hero": 12, "shards": 12, "logo": 10, "portal": 12}
+VERBS: dict[str, tuple[str, ...]] = {"statement": (), "count": ("n",), "gap": ("n", "have"), "flood": ("n",), "fill": ("n", "have"), "share": ("n", "lit"), "queue": ("n", "stations"), "line": (), "one": (),
+                                     "logo": ("word",), "stack": ("layers",), "bars": ("items",), "card": ("title", "body"),
+                                     "code": ("lines",), "chart": ("items",), "blocks": ("layers",), "ring": ("layers",),
+                                     "steps": ("items",), "versus": ("items",), "lanes": ("items",), "status": ("items",)}
+CAMERAS = ("push",)
+WORD_VERBS = {"logo": 10}
 NUMBER = re.compile(r"\d+(?:[.,]\d+)?")
 PERCENT = re.compile(r"(\d+(?:[.,]\d+)?)\s*(?:%|percent\b)", re.I)
 MOST_WORDS = 75  # about 35 s of speech with its pauses
@@ -65,6 +64,15 @@ def _set_problems(scene: Mapping[str, Any]) -> list[str]:
         items = scene.get("items")
         if not isinstance(items, list) or len(items) != 2 or not all(isinstance(item, dict) and 0 < len(str(item.get("label", ""))) <= 24 and 0 < len(str(item.get("value", ""))) <= 16 for item in items):
             found.append("`items` of `versus` is 2 objects with a `label` (24 characters) and a `value` (16 characters).")
+    if verb == "lanes":
+        items = scene.get("items")
+        if (not isinstance(items, list) or len(items) != 2 or not all(isinstance(item, dict) and 0 < len(str(item.get("label", ""))) <= 16 and isinstance(item.get("steps"), list)
+                and 2 <= len(item["steps"]) <= 4 and all(isinstance(step, str) and 0 < len(step) <= 18 for step in item["steps"]) for item in items)):
+            found.append("`items` of `lanes` is 2 objects (before, after) with a `label` (16 characters) and `steps` (2 to 4 names of 18 characters).")
+    if verb == "status":
+        items = scene.get("items")
+        if not isinstance(items, list) or len(items) != 2 or not all(isinstance(item, dict) and 0 < len(str(item.get("label", ""))) <= 26 and 0 < len(str(item.get("value", ""))) <= 16 for item in items):
+            found.append("`items` of `status` is 2 objects (the claim, the record) with a `label` (26 characters) and a `value` (16 characters).")
     if len(str(scene.get("hub", ""))) > 16:
         found.append("`hub` has at most 16 characters.")
     if verb == "steps":
@@ -95,8 +103,6 @@ def problems(cards: object, source: str) -> list[str]:
     theme = cards.get("theme") if isinstance(cards.get("theme"), dict) else {}
     if theme.get("ground") not in GROUNDS or theme.get("shape") not in SHAPES:  # type: ignore[union-attr]
         found.append(f"`theme.ground` is one of {', '.join(GROUNDS)} and `theme.shape` one of {', '.join(SHAPES)}.")
-    if theme.get("backdrop") not in (None, *BACKDROPS):  # type: ignore[union-attr]
-        found.append(f"`theme.backdrop` is one of {', '.join(BACKDROPS)}, or none.")
     if len(str(cards.get("note", ""))) > 80:
         found.append("`note` is one short line: at most 80 characters.")
     units = cards.get("units")
@@ -144,7 +150,7 @@ def problems(cards: object, source: str) -> list[str]:
         shown += " " + " ".join(str(item) for key in ("layers", "lines") for item in scene.get(key) or [] if isinstance(item, str))
         for item in scene.get("items") or []:
             if isinstance(item, dict):
-                shown += f" {item.get('label', '')} {item.get('text', item.get('value', ''))}"
+                shown += f" {item.get('label', '')} {item.get('text', item.get('value', ''))} {' '.join(map(str, item.get('steps') or []))}"
         figures = PERCENT.findall(shown) if illustration else NUMBER.findall(shown)
         unknown = sorted({item.replace(",", ".") for item in figures} - stated)
         if unknown:
@@ -157,7 +163,7 @@ def problems(cards: object, source: str) -> list[str]:
     return found
 
 
-OPENINGS = ("versus", "hero", "shards", "portal")
+OPENINGS = ("statement", "versus", "count")
 UNIT_VERBS = ("count", "gap", "flood", "fill", "share", "queue", "line", "one")
 COUNTED = re.compile(r"(\d+)\s+(?:stages|steps|layers)", re.I)
 
@@ -185,8 +191,8 @@ def story_problems(cards_: Mapping[str, Any], story: Mapping[str, Any]) -> list[
         found.append(f"the style `{style['name']}` has " + " and ".join(f"`theme.{key}` {value}" for key, value in style["theme"].items()) + ".")
     elif not str(theme.get("why", "")).strip():
         found.append("`theme.why` says in one line why this style fits this newsletter.")
-    if theme.get("backdrop") not in BACKDROPS:
-        found.append(f"`theme.backdrop` is missing: choose the one of {', '.join(BACKDROPS)} that fits the story.")
+    if sum(bool(scene.get("chips")) for scene in scenes) > 1:
+        found.append("`chips` in one scene at most: a frame says one thing.")
     if scenes and scenes[0].get("verb") not in OPENINGS:
         found.append(f"The first scene opens with one of {', '.join(OPENINGS)}.")
     if scenes and (scenes[-1].get("verb") not in ("one", "logo") or not scenes[-1].get("cta")):
@@ -210,11 +216,14 @@ def story_problems(cards_: Mapping[str, Any], story: Mapping[str, Any]) -> list[
             found.append(f"scene {number}: `one` shows what was resolved: give `label` (the thing followed) and `checks` (1 to 3 places where it is checked).")
         if verb == "line" and not scene.get("gates"):
             found.append(f"scene {number}: `line` names its checkpoints: give `gates`, 1 to 3 names.")
+        values = [item.get("value") for item in scene.get("items") or [] if isinstance(item, dict)]
+        if verb in ("bars", "chart") and len(values) > 1 and len(set(map(str, values))) == 1:
+            found.append(f"scene {number}: `{verb}` compares amounts and these are all the same: use `versus`, `status` or `steps`.")
         if verb == "ring" and not scene.get("hub"):
             found.append(f"scene {number}: `ring` says what the names go round: give `hub`.")
         if verb == "flood" and not (scene.get("tags") and scene.get("hub")):
             found.append(f"scene {number}: `flood` says what piles up: give `tags`, 2 or 3 names, and `hub`, the name of what they pile into.")
-        if verb not in ("hero", "shards", "portal", "logo") and scene.get("count") is None and not str(scene.get("big", "")).strip():
+        if verb not in ("logo",) and scene.get("count") is None and not str(scene.get("big", "")).strip():
             found.append(f"scene {number}: write `big`; a frame with only a small label over its objects says little.")
     return found
 
@@ -274,7 +283,7 @@ def timed(cards: Mapping[str, Any], seconds: list[float]) -> tuple[dict[str, Any
     """The cards with the time of each scene, from the length of its spoken line, and the colours of the ground; with the length of the video."""
     result = json.loads(json.dumps(cards))
     ground, rim = GROUNDS[result["theme"]["ground"]]
-    result["theme"] = {"bg": ground, "rim": rim, "shape": result["theme"]["shape"], "backdrop": result["theme"].get("backdrop"), "colors": COLOURS}
+    result["theme"] = {"bg": ground, "rim": rim, "shape": result["theme"]["shape"], "colors": COLOURS}
     clock = 0.3
     for index, (scene, length) in enumerate(zip(result["scenes"], seconds)):
         scene["at"] = 0 if index == 0 else round(clock - 0.15, 2)
@@ -317,7 +326,7 @@ def sound(video: Mapping[str, Any], duration: float, output: Path) -> None:
         if verb in ("stack", "bars", "chart", "blocks", "code", "steps", "versus"):
             for i in range(len(scene.get("layers") or scene.get("items") or scene.get("lines") or [])):
                 tick(at + 0.8 + i * 0.3, 700 + i * 120, 0.14)
-        if verb in ("one", "line", "logo", "hero", "shards", "card", "portal", "ring"):
+        if verb in ("one", "line", "logo", "card", "ring"):
             add(at, 2.4, lambda x: sum(0.06 * math.sin(2 * math.pi * f * x) for f in (261.6, 329.6, 392.0, 523.3)) * min(1.0, x * 20) * math.exp(-x * 1.3))
     with wave.open(str(output), "wb") as audio:
         audio.setnchannels(1)
@@ -326,7 +335,7 @@ def sound(video: Mapping[str, Any], duration: float, output: Path) -> None:
         audio.writeframes(b"".join(struct.pack("<h", int(max(-1.0, min(1.0, v)) * 32000)) for v in buffer))
 
 
-ADDONS = ("geometries/TextGeometry.js", "geometries/RoundedBoxGeometry.js", "loaders/FontLoader.js", "postprocessing/EffectComposer.js", "postprocessing/RenderPass.js", "postprocessing/UnrealBloomPass.js", "postprocessing/BokehPass.js", "postprocessing/OutputPass.js")
+ADDONS = ("geometries/TextGeometry.js", "geometries/RoundedBoxGeometry.js", "loaders/FontLoader.js", "postprocessing/EffectComposer.js", "postprocessing/RenderPass.js", "postprocessing/OutputPass.js")
 IMPORT = re.compile(r"""(from\s+)(['"])([^'"]+)\2""")
 
 
@@ -358,7 +367,7 @@ def build_project(video: Mapping[str, Any], duration: float, project: Path) -> P
     three = HYPERFRAMES_DIR / "node_modules" / "three"
     copies = {"gsap.min.js": HYPERFRAMES_DIR / "node_modules/gsap/dist/gsap.min.js", "three.module.min.js": three / "build/three.module.min.js",
               "three.core.min.js": three / "build/three.core.min.js", "THREE-LICENSE.txt": three / "LICENSE", "cards-engine.js": REPOSITORY / "media-blocks/cards-engine.js",
-              "cards-sets.js": REPOSITORY / "media-blocks/cards-sets.js", "cards-backdrops.js": REPOSITORY / "media-blocks/cards-backdrops.js"}
+              "cards-sets.js": REPOSITORY / "media-blocks/cards-sets.js"}
     for name, source in copies.items():
         if not source.is_file():
             raise MediaError(f"The cards engine needs {source}")

@@ -10,12 +10,12 @@ STORY = {"protagonist": "A quote", "beats": [{"id": "b1"}, {"id": "b2"}, {"id": 
 
 
 def told(**change: object) -> dict:
-    scenes = [{"beat": "b1", "verb": "hero", "word": "QUOTE", "say": "The quote is still waiting today."},
+    scenes = [{"beat": "b1", "verb": "statement", "big": "Still waiting.", "say": "The quote is still waiting today."},
               {"beat": "b2", "verb": "queue", "big": "It waits.", "say": "Work waits before every station in the company."},
               {"beat": "b3", "verb": "one", "label": "A quote", "checks": ["A person"], "big": "One.", "say": "Start with one outcome only.", "cta": "Read it"}]
     for index, value in change.items():
         scenes[int(index[1:])].update(value)  # type: ignore[arg-type]
-    return {"theme": {"style": "flow", "why": "a process", "ground": "navy", "backdrop": "liquid"}, "scenes": scenes}
+    return {"theme": {"style": "keynote", "why": "quiet", "ground": "black", "shape": "sphere"}, "scenes": scenes}
 
 
 class StoryRuleTests(unittest.TestCase):
@@ -23,7 +23,7 @@ class StoryRuleTests(unittest.TestCase):
         self.assertEqual([], cards.story_problems(told(), STORY))
 
     def test_the_opening_the_order_and_the_repetition_are_checked(self) -> None:
-        found = " ".join(cards.story_problems(told(s0={"verb": "count"}, s1={"beat": "b9", "big": "work waits before every station"}), STORY))
+        found = " ".join(cards.story_problems(told(s0={"verb": "share"}, s1={"beat": "b9", "big": "work waits before every station"}), STORY))
         self.assertIn("opens with", found)
         self.assertIn("for each beat", found)
         self.assertIn("repeats what is spoken", found)

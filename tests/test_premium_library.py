@@ -10,7 +10,7 @@ LIBRARY = json.loads((Path(__file__).resolve().parents[1] / "media-blocks/premiu
 
 class PremiumLibraryTests(unittest.TestCase):
     def test_every_entry_of_the_catalog_can_be_drawn(self) -> None:
-        known = {"action": set(cards.VERBS), "camera": set(cards.CAMERAS), "backdrop": set(cards.BACKDROPS)}
+        known = {"action": set(cards.VERBS), "camera": set(cards.CAMERAS)}
         listed: dict[str, set[str]] = {kind: set() for kind in known}
         for category in LIBRARY["categories"]:
             for entry in category["entries"]:
@@ -21,7 +21,7 @@ class PremiumLibraryTests(unittest.TestCase):
         for category in LIBRARY["categories"]:
             for entry in category["entries"]:
                 if entry["kind"] == "action":
-                    self.assertTrue(entry["limits"] and entry["avoid_when"] and entry["composes"], entry["name"])
+                    self.assertTrue(entry["limits"] and entry["avoid_when"], entry["name"])
 
     def test_every_template_holds(self) -> None:
         for template in LIBRARY["templates"]:
@@ -38,14 +38,14 @@ class PremiumLibraryTests(unittest.TestCase):
         flat = {"theme": {}, "scenes": [{"verb": "line"}] * 4}
         self.assertLess(library.score(flat, "80% of teams")["score"], library.LEAST_SCORE)
         heavy = {**library.load()["templates"][0]["cards"]}
-        heavy["scenes"] = [{**scene, "chips": ["a"], "camera": "rack"} for scene in heavy["scenes"]]
+        heavy["scenes"] = [{**scene, "chips": ["a"], "camera": "push"} for scene in heavy["scenes"]]
         self.assertLess(library.score(heavy)["score"], library.score(library.load()["templates"][0]["cards"])["score"])
 
     def test_a_video_says_which_blocks_it_used(self) -> None:
         for template in library.load()["templates"]:
             used = library.used(template["cards"])
-            self.assertTrue(used["action"] and used["backdrop"], template["name"])
-            self.assertIn(used["backdrop"][0], library.report(template["cards"]))
+            self.assertTrue(used["action"], template["name"])
+            self.assertIn("keynote", library.report(template["cards"]))
 
 
 if __name__ == "__main__":
