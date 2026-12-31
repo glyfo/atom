@@ -47,7 +47,7 @@ const VERBS={
   queue:(c,i,t)=>{if(i>=c.n)return hide;const st=i%c.stations,k=Math.floor(i/c.stations),per=c.n/c.stations,wide=per>24?3:per>12?2:1,col=W/c.stations,cell=Math.min(110,col*.8/wide,720/Math.ceil(per/wide));
     const x=540+(st-(c.stations-1)/2)*col+(k%wide-(wide-1)/2)*cell,y=QUEUE.base-Math.floor(k/wide)*cell;return t>.1+k*.05+st*.04?unit(at(x,y),cell*.72,'bad',{e:.25}):unit(at(x,500),cell*.72,'bad',{o:0});},
   // the redesigned flow: one straight file through three gates, evenly spaced, never waiting
-  line:(c,i,t)=>{if(c.stop!=null){if(i>=4)return hide;const y=gates(c)[c.stop]-70-i*104,u=out(cl((t-.3-i*.18)/.8));return unit(at(c.gates?230:540,L(y-260,y,u)),92,'bad',{o:u});}
+  line:(c,i,t)=>{if(c.stop!=null){if(i>=4)return hide;const y=gates(c)[c.stop]-70-i*104,u=out(cl((t-.3-i*.18)/.8));return unit(at(c.gates?230:540,L(y-60,y,u)),92,'bad',{o:u});}
     const n=10,step=92;if(i>=n)return hide;const y=((i*step+t*200)%(n*step))+660,edge=Math.min(1,Math.max(0,Math.min(y-660,660+n*step-step-y)/step));return unit(at(c.gates?230:540,y),c.gates?92:68,'good',{e:.3,o:edge});},
   one:(c,i,t)=>c.label?hide:i===0?unit(at(540,MID-60),c.size??300,'good',{e:.3,r:BOX?[.3,t*.45+.5,0]:[0,0,0]}):unit(at(540,MID-60),1,'good',{o:0}),
 };
@@ -89,7 +89,7 @@ const heart=new THREE.Mesh(new THREE.SphereGeometry(.8,48,32),new THREE.MeshBasi
 const composer=new EffectComposer(r);composer.setSize(1080,1920);composer.addPass(new RenderPass(s,cam));
 composer.addPass(new OutputPass());
 const veil=document.createElement('div');veil.style.cssText='position:absolute;inset:0;background:#000;z-index:5;opacity:0';stage.appendChild(veil);
-const own=k=>k>=0&&k<scenes.length&&SET_VERBS.includes(scenes[k].verb);const cut=k=>k>0&&k<scenes.length&&(own(k)||own(k-1));
+const own=k=>k>=0&&k<scenes.length&&(SET_VERBS.includes(scenes[k].verb)||(scenes[k].verb==='one'&&!!scenes[k].label));const cut=k=>k>0&&k<scenes.length&&(own(k)||own(k-1));
 const cap=document.createElement('div');cap.style.cssText='position:absolute;left:80px;right:80px;top:1718px;text-align:center;font-size:40px;font-weight:500;line-height:1.3;color:#d2d2d7;z-index:6';stage.appendChild(cap);
 const cta=document.createElement('div');cta.style.cssText=`position:absolute;left:0;right:0;top:1500px;text-align:center;opacity:0;z-index:6`;const last=scenes[scenes.length-1];
 cta.innerHTML=`<span style="display:inline-block;padding:26px 48px;border-radius:99px;background:${C.accent};color:#fff;font-size:38px;font-weight:600">${last.cta??''}</span>`;stage.appendChild(cta);
