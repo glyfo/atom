@@ -9,7 +9,9 @@
     "name": {"type": "string", "minLength": 1, "maxLength": 80},
     "description": {"type": "string", "minLength": 1},
     "format": {"type": "string", "minLength": 1},
-    "contract": {"type": "object"}
+    "contract": {"type": "object"},
+    "kind": {"enum": ["state", "fact"]},
+    "subject": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$"}
   },
   "additionalProperties": false
 }

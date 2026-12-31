@@ -145,6 +145,17 @@ def _artifact_schema(path: Path, problems: list[str]) -> dict[str, object] | Non
 DECISION_VALUES = ("decision", "role", "reason")
 
 
+def _kind_problems(raw: dict[str, object]) -> list[str]:
+    """`kind` and `subject` go together, and the subject is a required field of the content (DEF-053)."""
+    if "kind" not in raw and "subject" not in raw:
+        return []
+    contract = raw.get("contract")
+    required = _strings(contract.get("required_fields")) if isinstance(contract, dict) else ()
+    if "kind" not in raw or "subject" not in raw or raw["subject"] not in required:
+        return [f"Artifact '{raw.get('id')}': kind and subject go together, and the subject is in contract.required_fields"]
+    return []
+
+
 def _from_decision_problems(raw: dict[str, object]) -> list[str]:
     """`contract.from_decision` names the fields of a JSON content that the decision of a person fills."""
     contract = raw.get("contract")
@@ -288,6 +299,7 @@ def _load_artifacts(root: Path, line: LineDefinition, stages: dict[str, StageDef
                 problems.append(f"unknown Artifact '{artifact_id}'")
             continue
         problems.extend(_from_decision_problems(raw))
+        problems.extend(_kind_problems(raw))
         found[artifact_id] = _artifact(raw, _artifact_schema(root / "artifacts" / artifact_id / "schema.json", problems))
     return found
 
