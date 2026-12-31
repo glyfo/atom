@@ -179,6 +179,30 @@
       "backdrop"
      ],
      "needs": "gates"
+    },
+    {
+     "name": "lanes",
+     "kind": "action",
+     "from": "composition",
+     "shows": "Before and after as two columns of steps, the same thing walking both",
+     "needs": "items",
+     "limits": "items: 2 × {label ≤16, steps: 2 to 4 names ≤18}; `label` names what walks",
+     "avoid_when": "there is only one way of doing it (use steps)",
+     "composes": [
+      "backdrop"
+     ]
+    },
+    {
+     "name": "status",
+     "kind": "action",
+     "from": "composition",
+     "shows": "What is claimed, over what the record still says, with ≠",
+     "needs": "items",
+     "limits": "items: the claim and the record, {label ≤26, value ≤16}",
+     "avoid_when": "the two agree, or it is the opening (use versus)",
+     "composes": [
+      "backdrop"
+     ]
     }
    ]
   },

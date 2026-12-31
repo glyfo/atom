@@ -9,7 +9,7 @@ import {TextGeometry} from './jsm/geometries/TextGeometry.js';
 import {Font} from './jsm/loaders/FontLoader.js';
 import FONT from './font.js';
 
-export const SET_VERBS = ['versus', 'steps', 'hero', 'shards', 'portal', 'stack', 'code', 'bars', 'chart', 'card', 'blocks', 'ring', 'logo'];
+export const SET_VERBS = ['lanes', 'status', 'versus', 'steps', 'hero', 'shards', 'portal', 'stack', 'code', 'bars', 'chart', 'card', 'blocks', 'ring', 'logo'];
 
 export function createSets({scene3d, stage, colors, at}) {
   const cl = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x)), out = x => 1 - Math.pow(1 - x, 4), L = (a, b, x) => a + (b - a) * x;
@@ -234,6 +234,42 @@ export function createSets({scene3d, stage, colors, at}) {
       const sign = node(`left:470px;width:140px;height:140px;border-radius:70px;background:${colors.bad};color:#0b0b0f;text-align:center;font:800 96px/132px ${FACE};z-index:2`); sign.textContent = '\u2260';
       return (t, a) => { for (const {panel, k} of sides) { const p = out(cl((t - k * .45) / .8)), x = 540 + (k ? 1 : -1) * 244; panel.position.set(...at(x + (1 - p) * (k ? 700 : -700), 1130, 0)); panel.rotation.set(0, (k ? -.1 : .1) * p, 0); }
         const q = out(cl((t - 1.05) / .35)); sign.style.top = '752px'; sign.style.opacity = a * q; sign.style.transform = `scale(${L(2.2, 1, q)})`; };
+    },
+  });
+  Object.assign(BUILD, {
+    // two ways of doing the same work, side by side: the same thing walks down both, and nothing is ticked
+    lanes(card, group) {
+      const lanes = card.items.map((item, k) => {
+        const colour = k ? colors[card.tone || 'good'] : '#8b90a4', x = 540 + (k ? 1 : -1) * 232, n = item.steps.length, height = Math.min(170, 720 / n);
+        const head = node(`left:${x - 210}px;width:420px;text-align:center;font:800 46px ${FACE};color:${colour}`); head.textContent = item.label;
+        const rows = item.steps.map((text, i) => {
+          const y = 860 + i * (height + 26) + height / 2, slab = new THREE.Mesh(new RoundedBoxGeometry(420, height, 40, 5, 26), solid('#171b2b')); slab.castShadow = true; group.add(slab);
+          const label = node(`left:${x - 190}px;width:380px;text-align:center;font:700 44px/1.15 ${FACE};color:#f5f5f7;text-wrap:balance`); label.textContent = text; return {slab, label, y};
+        });
+        const token = node(`width:420px;left:${x - 210}px;text-align:center;font:800 32px ${FACE};z-index:2`), chip = document.createElement('span');
+        chip.style.cssText = `display:inline-block;padding:8px 22px;border-radius:30px;background:${colour};color:#0b0b0f`; chip.textContent = card.label || ''; token.appendChild(chip);
+        return {x, head, rows, token, height};
+      });
+      return (t, a) => { for (const [k, {x, head, rows, token, height}] of lanes.entries()) { const p = out(cl((t - k * .3) / .7)), walk = cl((t - 1) / 2) * (rows.length - 1);
+          head.style.opacity = a * p; head.style.top = '770px';
+          rows.forEach(({slab, label, y}, i) => { const q = out(cl((t - k * .3 - i * .12) / .7)), lit = walk >= i - .05 && t > 1; slab.position.set(...at(x, y + (1 - q) * 500, lit ? 24 : -10)); slab.material.emissive.set(lit ? '#1c2440' : '#000000'); slab.material.emissiveIntensity = lit ? .7 : 0;
+            label.style.opacity = a * q; label.style.top = (y - label.offsetHeight / 2) + 'px'; });
+          token.style.top = (rows[0].y + walk * (height + 26) - height / 2 - 24) + 'px'; token.style.opacity = card.label && t > 1 ? a : 0; } };
+    },
+    // what is claimed, over what the record still says
+    status(card, group) {
+      const panels = card.items.map((item, k) => {
+        const colour = k ? colors.bad : colors.good, y = k ? 1340 : 880;
+        const body = new THREE.Mesh(new RoundedBoxGeometry(900, 300, 46, 5, 34), solid('#171b2b')); body.castShadow = true; group.add(body);
+        const label = node(`left:130px;width:820px;font:700 46px ${FACE};color:#a1a1a6`); label.textContent = item.label;
+        const value = node(`left:130px;width:820px;white-space:nowrap;font:800 110px ${FACE};color:${colour}`); value.textContent = item.value;
+        return {body, label, value, y, k};
+      });
+      const sign = node(`left:470px;width:140px;height:140px;border-radius:70px;background:${colors.bad};color:#0b0b0f;text-align:center;font:800 96px/132px ${FACE};z-index:2`); sign.textContent = '\u2260';
+      return (t, a) => { for (const {body, label, value, y, k} of panels) { const p = out(cl((t - k * .9) / .7)); body.position.set(...at(540, y + (1 - p) * 300, 0));
+          for (let px = 110; px > 56 && value.scrollWidth > value.clientWidth + 1; px -= 6) value.style.fontSize = (px - 6) + 'px';
+          label.style.opacity = value.style.opacity = a * p; label.style.top = (y - 110) + 'px'; value.style.top = (y - 30) + 'px'; }
+        const q = out(cl((t - 1.7) / .35)); sign.style.top = '1040px'; sign.style.opacity = a * q; sign.style.transform = `scale(${L(2.2, 1, q)})`; };
     },
   });
   const item_has = item => (item.by ? 1 : 0);

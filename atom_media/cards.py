@@ -32,7 +32,7 @@ MOST_UNITS = 160
 VERBS: dict[str, tuple[str, ...]] = {"count": ("n",), "gap": ("n", "have"), "flood": ("n",), "fill": ("n", "have"), "share": ("n", "lit"), "queue": ("n", "stations"), "line": (), "one": (),
                                      "hero": ("word",), "shards": ("word",), "logo": ("word",), "stack": ("layers",), "bars": ("items",), "card": ("title", "body"),
                                      "portal": ("word",), "code": ("lines",), "chart": ("items",), "blocks": ("layers",), "ring": ("layers",),
-                                     "steps": ("items",), "versus": ("items",)}
+                                     "steps": ("items",), "versus": ("items",), "lanes": ("items",), "status": ("items",)}
 CAMERAS = ("push", "dolly", "rack")
 BACKDROPS = ("orb", "galaxy", "halftone", "liquid")
 WORD_VERBS = {"hero": 12, "shards": 12, "logo": 10, "portal": 12}
@@ -65,6 +65,15 @@ def _set_problems(scene: Mapping[str, Any]) -> list[str]:
         items = scene.get("items")
         if not isinstance(items, list) or len(items) != 2 or not all(isinstance(item, dict) and 0 < len(str(item.get("label", ""))) <= 24 and 0 < len(str(item.get("value", ""))) <= 16 for item in items):
             found.append("`items` of `versus` is 2 objects with a `label` (24 characters) and a `value` (16 characters).")
+    if verb == "lanes":
+        items = scene.get("items")
+        if (not isinstance(items, list) or len(items) != 2 or not all(isinstance(item, dict) and 0 < len(str(item.get("label", ""))) <= 16 and isinstance(item.get("steps"), list)
+                and 2 <= len(item["steps"]) <= 4 and all(isinstance(step, str) and 0 < len(step) <= 18 for step in item["steps"]) for item in items)):
+            found.append("`items` of `lanes` is 2 objects (before, after) with a `label` (16 characters) and `steps` (2 to 4 names of 18 characters).")
+    if verb == "status":
+        items = scene.get("items")
+        if not isinstance(items, list) or len(items) != 2 or not all(isinstance(item, dict) and 0 < len(str(item.get("label", ""))) <= 26 and 0 < len(str(item.get("value", ""))) <= 16 for item in items):
+            found.append("`items` of `status` is 2 objects (the claim, the record) with a `label` (26 characters) and a `value` (16 characters).")
     if len(str(scene.get("hub", ""))) > 16:
         found.append("`hub` has at most 16 characters.")
     if verb == "steps":
@@ -144,7 +153,7 @@ def problems(cards: object, source: str) -> list[str]:
         shown += " " + " ".join(str(item) for key in ("layers", "lines") for item in scene.get(key) or [] if isinstance(item, str))
         for item in scene.get("items") or []:
             if isinstance(item, dict):
-                shown += f" {item.get('label', '')} {item.get('text', item.get('value', ''))}"
+                shown += f" {item.get('label', '')} {item.get('text', item.get('value', ''))} {' '.join(map(str, item.get('steps') or []))}"
         figures = PERCENT.findall(shown) if illustration else NUMBER.findall(shown)
         unknown = sorted({item.replace(",", ".") for item in figures} - stated)
         if unknown:

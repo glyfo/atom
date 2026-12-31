@@ -140,7 +140,7 @@ window.seek=t=>{
   // one camera move a scene at most: a push in, a dolly zoom, or the focus that arrives
   let fov=FOV,far=DIST;
   // the words of these verbs are laid on the screen over the 3D objects: the camera stays, or they would come apart
-  const move=['queue','line','stack','bars','chart','gap','fill','steps','one','versus'].includes(c.verb)?null:c.camera;const length=(n+1<scenes.length?scenes[n+1].at:since+c.at+3)-c.at;
+  const move=['queue','line','stack','bars','chart','gap','fill','steps','one','versus','lanes','status'].includes(c.verb)?null:c.camera;const length=(n+1<scenes.length?scenes[n+1].at:since+c.at+3)-c.at;
   if(move==='push')far=DIST*L(1.06,.95,io(cl(since/length)));
   if(move==='dolly'){fov=L(34,13,io(cl(since/length)));far=960/Math.tan(fov*Math.PI/360);}
   cam.fov=fov;cam.position.z=far;cam.updateProjectionMatrix();
