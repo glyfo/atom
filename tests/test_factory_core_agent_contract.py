@@ -96,6 +96,16 @@ class AgentContractTests(unittest.TestCase):
         self.assertIn("notes", answer_schema(("plan",), {})["properties"])
         self.assertIn("put any remark in notes", self.prompt(self.request(self.load())))
 
+    def test_an_artifact_may_say_what_it_is_and_about_what(self) -> None:
+        path = self.root / "artifacts/plan/artifact.yaml"
+        plain = path.read_text(encoding="utf-8")
+        path.write_text("kind: state\nsubject: beds\n" + plain, encoding="utf-8")
+        self.load()
+        for wrong in ("kind: state\n", "subject: beds\n", "kind: state\nsubject: other\n", "kind: event\nsubject: beds\n"):
+            path.write_text(wrong + plain, encoding="utf-8")
+            with self.assertRaises(DefinitionError, msg=wrong):
+                self.load()
+
     def test_the_examples_are_copied_into_the_workspace(self) -> None:
         write(self.root, "skills/garden/plan.method/references/soil/clay.md", "Clay holds water.\n")
         request = self.request(self.load())
