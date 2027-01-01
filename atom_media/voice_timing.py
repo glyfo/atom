@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence
 
 from atom_media.captions import align, heard_words
-from atom_media.errors import MediaError
+from atom_skill.errors import AtomSkillError
 from atom_media.speech import narration_text
 
 LEAD_SECONDS = 0.2
@@ -114,7 +114,7 @@ def spoken_seconds(narrations: Sequence[str], workspace: Path, *, language: str 
         if not timed or report["matched"] < 0.5 * report["total"]:
             return None
         starts = first_words(narrative, timed)
-    except (MediaError, VoiceTimingError, OSError, KeyError):
+    except (AtomSkillError, VoiceTimingError, OSError, KeyError):
         return None
     ends = [*starts[1:], float(timed[-1]["end"])]
     return [round(end - start, 2) for start, end in zip(starts, ends)]
@@ -147,6 +147,6 @@ def retime(timeline: dict[str, Any], narrative: Mapping[str, Any], workspace: Pa
     try:
         seconds, note = voice_durations(narrative, workspace, target=target, pace=pace, speak=speak, transcribe=transcribe, length=length)
         apply(scenes, seconds)
-    except (MediaError, VoiceTimingError, OSError, KeyError) as error:
+    except (AtomSkillError, VoiceTimingError, OSError, KeyError) as error:
         return {"source": "estimate", "reason": str(error)}
     return note

@@ -11,13 +11,9 @@ from pathlib import Path
 import sys
 from typing import Callable, Mapping
 
-from atom_media.errors import MediaError
+from atom_skill.errors import AtomSkillError
 
 Handler = Callable[[Mapping[str, object], Path], Mapping[str, object]]
-
-
-# A Skill fails with the error of the media libraries, so that one `except` covers both.
-AtomSkillError = MediaError
 
 
 def input_path(request: Mapping[str, object], artifact_type: str) -> Path:

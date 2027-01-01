@@ -1,7 +1,8 @@
-"""The layers of the `atom` repository, from the bottom: factory_core, atom_capabilities, atom_media, atom_skill, factory_adapters, atom_cli.
+"""The layers of the `atom` repository, from the bottom: factory_core, atom_capabilities, atom_skill, atom_media, factory_adapters, atom_cli.
 
 Each layer imports itself and the layers below it, and nothing above. The Skills of the definitions are programs of their own and import
-the layers up to atom_skill. The server files import none of them but `media_motion`, which both sides share until the server leaves.
+the layers up to atom_media, the media Factories their own code. atom_skill sits below the media code: a Factory
+that has nothing to do with media must not carry it. (`atom_skill.media` forwards to `atom_media.skill` by name until the media Factory brings it.) The server files import none of them but `media_motion`, which both sides share until the server leaves.
 """
 
 from __future__ import annotations
@@ -11,7 +12,7 @@ from pathlib import Path
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-LAYERS = ["factory_core", "atom_capabilities", "atom_media", "atom_skill", "factory_adapters", "atom_cli"]
+LAYERS = ["factory_core", "atom_capabilities", "atom_skill", "atom_media", "factory_adapters", "atom_cli"]
 ROOT_MODULES = {path.stem for path in ROOT.glob("*.py")}
 
 
