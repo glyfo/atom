@@ -31,6 +31,7 @@ from factory_core.artifacts import FileArtifactStore, contract_problems
 from factory_core.coordinator import Executors
 from factory_core.definitions import Snapshot, load_definitions, validate_identifier
 from factory_adapters import runtime_snapshot
+from factory_adapters.kits import KitError, required_kits
 from factory_adapters.evidence import EvidenceError, EvidenceStore, now
 from factory_adapters.gates import AtomHumanGate
 from factory_adapters.observing import EventKeepingExecutor, write_transcript
@@ -39,7 +40,7 @@ from factory_adapters.tracing import build_production_trace
 from factory_core.executors.command import CommandSkillExecutor, commands_from_definitions
 from factory_core.gates import FileHumanGate
 from factory_core.production import Production
-from factory_core.recipe import load_recipe
+from factory_core.recipe import Recipe, load_recipe
 from factory_core.records import RecordStore
 
 from . import agents as agent_routing
@@ -159,6 +160,33 @@ def polish_allowance(definitions: Path) -> dict[str, int]:
     return {str(line): int(times) for line, times in declared.items() if isinstance(times, int) and times > 0}
 
 
+def screened_stages(definitions: Path) -> list[str]:
+    """The approvals that a passed check may give in place of a person (`approve` in `self-repair.json`)."""
+    try:
+        declared = json.loads((definitions / "self-repair.json").read_text(encoding="utf-8")).get("approve") or []
+    except (OSError, ValueError, AttributeError):
+        return []
+    return [str(item) for item in declared] if isinstance(declared, list) else []
+
+
+def recipe_snapshots(definitions: Path, factory: str, recipe: Recipe) -> dict[str, Snapshot]:
+    """The Lines of the Factory that load. A Line the recipe names must load; another may wait for a document a different Factory owns."""
+    named = {*recipe.always, *(line for options in recipe.slots.values() for lines in options.values() for line in lines)}
+    snapshots: dict[str, Snapshot] = {}
+    for path in sorted((definitions / "factories" / factory / "lines").glob("*.yaml")):
+        try:
+            snapshots[path.stem] = load_definitions(definitions, factory, path.stem)
+        except ValueError:
+            if path.stem in named:
+                raise
+    return snapshots
+
+
+def skill_code_environment(definitions: Path) -> dict[str, str]:
+    """Where the Skills of a set find their code, the kits of the set first, and where they find the set."""
+    return {"PYTHONPATH": os.pathsep.join([*map(str, required_kits(definitions)), str(REPOSITORY)]), "ATOM_DEFINITIONS": str(definitions.resolve())}
+
+
 def real_executors(snapshot: Snapshot, artifacts: FileArtifactStore, gate: FileHumanGate, agents: agent_routing.AgentsConfig | None = None, journal: Callable[..., None] | None = None, transcript: Callable[..., None] | None = None, records_root: Path | None = None, environment: Mapping[str, str] | None = None, notes_for: Callable[..., str] | None = None, timeouts: Mapping[str, int] | None = None) -> Executors:
     # A Skill is a program of its own folder. It finds the code of the set of definitions through the one path that is set here.
     logic = CommandSkillExecutor(commands_from_definitions(snapshot), artifacts, timeout_seconds=1800, environment={"PYTHONPATH": str(REPOSITORY), **login_identity(), **(environment or {})})
@@ -206,6 +234,8 @@ class Workbench:
     correction_kinds: dict[str, str] | None = None  # which Line corrects each kind of defect (read from the set of definitions when it is not given)
 
     self_repair: dict[str, int] | None = None  # Lines that are made again by themselves, and how many times (read from the set of definitions when it is not given)
+
+    self_approve: list[str] | None = None  # approvals that a passed check gives, so that a person only sees what failed
 
     self_polish: dict[str, int] | None = None  # Lines that are made again when what they show for approval has findings, and how many times
 
@@ -344,10 +374,10 @@ class Workbench:
     def _repair(self, production) -> None:  # type: ignore[no-untyped-def]
         """A Line that a rule failed is made again with the reason, as many times as its set of definitions allows. A person's rejection is not repaired: it waits for the person."""
         _production, _gate, _artifacts, records = self._open()
-        for _ in range(sum((self.self_repair or {}).values()) + sum((self.self_polish or {}).values())):
+        for _ in range(sum((self.self_repair or {}).values()) + sum((self.self_polish or {}).values()) + 2 * len(self.self_approve or [])):
             failed = [state for state in production.advance_free(self.id) if state.status == "failed"]
             if not failed:
-                if self._polish(production):
+                if self._polish(production) or self._approve(production):
                     continue
                 return
             state = failed[0]
@@ -391,20 +421,50 @@ class Workbench:
             return True
         return False
 
+    def _approve(self, production) -> bool:  # type: ignore[no-untyped-def]
+        """Take a decision whose check passed. The check is the `screen.json` of an Artifact that the same Run made; the record names it,
+        so that nobody reads it as a person's approval. A failed or missing check leaves the decision to the person."""
+        if not self.self_approve:
+            return False
+        _production, gate, artifacts, records = self._open()
+        for run_id, stage_id, ref in production.decisions_wanted(self.id):
+            if stage_id not in self.self_approve:
+                continue
+            line = next(state.line for state in production.advance_free(self.id) if state.run == run_id)
+            checked = None
+            for stage in production.snapshots[line].line.stages:
+                for attempt in records.attempts(run_id, stage):
+                    for produced in attempt.get("outputs", []):
+                        found = self.directory / "store" / "instances" / str(produced) / "data"
+                        for path in found.glob("*/screen.json"):
+                            checked = json.loads(path.read_text(encoding="utf-8"))
+            if not checked or not checked.get("passed"):
+                continue
+            reason = "Passed the check: " + str(checked.get("reason", ""))
+            stage = production.snapshots[line].stages[stage_id]
+            if len(stage.inputs) != 1 or len(stage.outputs) != 1:
+                continue
+            gate.record(run_id, stage_id, ref, True, "atom-screen", reason, [])
+            self._record_feedback(run_id, stage_id, ref.artifact_id, True, "atom-screen", reason, [])
+            production.advance(self.id)
+            return True
+        return False
+
     def _record_transcript(self, request, prompt: str, stdout: str, stderr: str, returncode: int, timing: dict | None = None) -> None:  # type: ignore[no-untyped-def]
         """What each agent was asked and what it answered, kept beside the production (agents/<run>--<stage>--<attempt>.*), to compare one prompt with another."""
         write_transcript(self.directory / "agents", request, prompt, stdout, stderr, returncode, timing)
 
     def _executors(self, snapshot: Snapshot, artifacts: FileArtifactStore, gate: FileHumanGate, config: agent_routing.AgentsConfig) -> Executors:
         accepted = inspect.signature(self.executors_for).parameters
-        environment = {**self._skill_environment, **self._correction_environment(snapshot.line.id)}
+        environment = {**skill_code_environment(self._definitions_root), **self._skill_environment, **self._correction_environment(snapshot.line.id)}
         extra = {name: value for name, value in (("agents", config), ("journal", self._record_routing), ("transcript", self._record_transcript), ("records_root", self.directory / "records"), ("environment", environment), ("timeouts", self._skill_timeouts), ("notes_for", self._revision_notes)) if name in accepted}
         return self.executors_for(snapshot, artifacts, gate, **extra)
 
     def _production(self, definitions: Path, factory: str, recipe: str, config: agent_routing.AgentsConfig | None = None) -> tuple[Production, AtomHumanGate, FileArtifactStore, RecordStore]:
         config = config or agent_routing.AgentsConfig()
         folder = definitions / "factories" / factory
-        snapshots = {path.stem: load_definitions(definitions, factory, path.stem) for path in sorted((folder / "lines").glob("*.yaml"))}
+        chosen = load_recipe(folder / "recipes" / f"{recipe}.yaml")
+        snapshots = recipe_snapshots(definitions, factory, chosen)
         try:
             agent_routing.validate_against(config, snapshots)
         except agent_routing.AgentsConfigError as error:
@@ -412,14 +472,17 @@ class Workbench:
         require_explicit_executors(snapshots)
         records, artifacts, gate = RecordStore(self.directory / "records"), FileArtifactStore(self.directory / "store"), AtomHumanGate(self.directory / "gates")
         self._skill_environment = skill_environment(definitions)
+        self._definitions_root = definitions
         self._skill_timeouts = skill_timeouts(definitions)
         if self.self_repair is None:
             self.self_repair = self_repair_allowance(definitions)
         if self.self_polish is None:
             self.self_polish = polish_allowance(definitions)
-        production = RevisingProduction(load_recipe(folder / "recipes" / f"{recipe}.yaml"), snapshots, records, artifacts, lambda snapshot: self._executors(snapshot, artifacts, gate, config), Clock(), self.directory / "workspaces", keep_workspaces=False)
+        if self.self_approve is None:
+            self.self_approve = screened_stages(definitions)
+        production = RevisingProduction(chosen, snapshots, records, artifacts, lambda snapshot: self._executors(snapshot, artifacts, gate, config), Clock(), self.directory / "workspaces", keep_workspaces=False)
         self._evidence_kinds = evidence_kinds(definitions)
-        code = runtime_snapshot.code_digest(REPOSITORY, definitions)
+        code = runtime_snapshot.code_digest(REPOSITORY, definitions, required_kits(definitions))
 
         def guard(line: str, run_id: str, status: str) -> None:
             self._check_runtime(snapshots[line], run_id, status, config, code)

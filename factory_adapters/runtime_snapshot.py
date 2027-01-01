@@ -45,16 +45,17 @@ def without_secrets(values: Mapping[str, str]) -> dict[str, str]:
     return clean
 
 
-def code_digest(repository: Path, definitions: Path) -> str:
+def code_digest(repository: Path, definitions: Path, kits: tuple[Path, ...] = ()) -> str:
     """One digest of the programs of the runtime (its Python packages) and of every file of the set of definitions, which the definition digest does not cover: the code of the Skills."""
     found: list[tuple[str, Path]] = [(f"runtime/{path.name}", path) for path in repository.glob("*.py")]
     for package in repository.iterdir():
         if package.name not in NOT_CODE and (package / "__init__.py").is_file():
             found += [(f"runtime/{path.relative_to(repository).as_posix()}", path) for path in package.rglob("*.py")]
-    for path in definitions.rglob("*"):
-        relative = path.relative_to(definitions)
-        if path.is_file() and path.suffix != ".pyc" and not any(part == "__pycache__" or part.startswith(".") for part in relative.parts):
-            found.append((f"definitions/{relative.as_posix()}", path))
+    for label, root in [("definitions", definitions), *((f"kit/{kit.name}", kit) for kit in kits)]:
+        for path in root.rglob("*"):
+            relative = path.relative_to(root)
+            if path.is_file() and path.suffix != ".pyc" and not any(part in ("__pycache__", "node_modules") or part.startswith(".") for part in relative.parts):
+                found.append((f"{label}/{relative.as_posix()}", path))
     total = hashlib.sha256()
     for name, path in sorted(found):
         total.update(f"{name}\0{hashlib.sha256(path.read_bytes()).hexdigest()}\n".encode("utf-8"))
