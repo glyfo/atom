@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import sys
+
+import subprocess
+
 import ast
 from pathlib import Path
 import re
@@ -38,6 +42,15 @@ class FormulaTests(unittest.TestCase):
             self.assertIn(name, shipped)
         for old in ("factory_runtime", "factory_bindings"):
             self.assertNotIn(old, shipped)
+
+
+class StartsAloneTests(unittest.TestCase):
+    def test_the_client_starts_without_any_installed_package(self) -> None:
+        """A machine that has only Python, as a first installation does: `-S` leaves every installed package out."""
+        root = Path(__file__).resolve().parents[1]
+        for arguments in (["--version"], ["voice", "status"]):
+            done = subprocess.run([sys.executable, "-S", str(root / "atom_client.py"), *arguments], capture_output=True, text=True, timeout=60)
+            self.assertNotIn("ModuleNotFoundError", done.stderr, arguments)
 
 
 if __name__ == "__main__":
