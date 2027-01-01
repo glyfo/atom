@@ -11,7 +11,6 @@ from typing import Mapping
 
 from atom_media import caption_burn, finishing
 from atom_media.captions import align, heard_words
-from atom_media.errors import MediaError
 from atom_media.frames import blank_runs
 from atom_media.speech import narration_text, transcribe
 from atom_media.tools import json_object
@@ -25,7 +24,7 @@ from atom_skill import verdict
 def _accent(request: Mapping[str, object]) -> str:
     try:
         palette = json_object(input_path(request, "resolved-media-profile")).get("palette") or {}
-    except (MediaError, AtomSkillError):
+    except AtomSkillError:
         palette = {}
     value = palette.get("accent") if isinstance(palette, dict) else None
     return value if isinstance(value, str) and len(value) == 7 and value.startswith("#") else caption_burn.DEFAULT_ACCENT
@@ -42,7 +41,7 @@ def timed_words(video: Path, narrative: Path, workspace: Path) -> list[dict[str,
         raise AtomSkillError(f"the audio of the video could not be extracted: {completed.stderr.strip()[:500]}")
     try:
         spoken = transcribe(audio, workspace / "heard.srt")
-    except MediaError as error:
+    except AtomSkillError as error:
         raise AtomSkillError(str(error)) from error
     timed, _ = align(narration_text(json_object(narrative)), heard_words(spoken["segments"]))  # type: ignore[arg-type]
     if not timed:
@@ -60,7 +59,7 @@ def handle(request: Mapping[str, object], workspace: Path) -> dict[str, object]:
         timeline = json_object(folder / "scene.json" if (folder / "scene.json").is_file() else folder / "project" / "scene.json")
         scenes = [scene for scene in timeline.get("scenes", []) if isinstance(scene, dict)]
         spans, runs = caption_burn.headline_spans(scenes), caption_burn.headline_runs(scenes)
-    except (MediaError, AtomSkillError, OSError, KeyError):
+    except (AtomSkillError, OSError, KeyError):
         spans = []
     finished = _finished(request, video, words, workspace)
     if finished is not None:
@@ -122,7 +121,7 @@ def _finished(request: Mapping[str, object], video: Path, words: list[dict[str, 
         folder = input_path(request, "approved-timeline")
         source = folder if (folder / "scene.json").is_file() else folder / "project"
         config = finishing.settings((json_object(source / "scene.json").get("style_profile") or {}).get("layout"))
-    except (MediaError, AtomSkillError, OSError, KeyError):
+    except (AtomSkillError, OSError, KeyError):
         return None
     if config is None:
         return None
@@ -130,14 +129,14 @@ def _finished(request: Mapping[str, object], video: Path, words: list[dict[str, 
     try:
         try:
             plan = json_object(input_path(request, "finishing-plan"))
-        except (MediaError, AtomSkillError, OSError, KeyError):
+        except (AtomSkillError, OSError, KeyError):
             plan = {}
         planned, look, chosen, not_applied = apply_plan(source, plan, config, workspace)
         project, data = finishing.build(planned, words, workspace, chosen, DESIGN, _caption_rules(request) or None, config=look)
         layout = (json_object(source / "scene.json").get("style_profile") or {}).get("layout") or {}
         report = finishing.measure(project, data, int((layout.get("zones") or {}).get("content_bottom_px", 1320)), int((config.get("limits") or {}).get("minimum_text_px", finishing.DEFAULT_MINIMUM_TEXT_PX)))
         finishing.render(project, video, output)
-    except MediaError as error:
+    except AtomSkillError as error:
         raise AtomSkillError(str(error)) from error
     pages, quiet = data["pages"], data["variant"].get("captions") == "none"
     looked, seen = finishing.captions_seen(output, pages)
@@ -181,7 +180,7 @@ def _caption_rules(request: Mapping[str, object]) -> dict[str, object]:
     """How a caption is broken, from the composition profile that the production was given (`captions`): the words that never end a page and the fewest words that a page holds."""
     try:
         rules = (json_object(input_path(request, "resolved-media-profile")).get("composition_rules") or {}).get("captions") or {}
-    except (MediaError, AtomSkillError):
+    except AtomSkillError:
         rules = {}
     return rules if isinstance(rules, dict) else {}
 
@@ -197,7 +196,7 @@ def burn_words(video: Path, words: list[dict[str, object]], workspace: Path, acc
     try:
         report = caption_burn.burn(video, pages, output, accent=accent, bottoms=bottoms)
         checks = caption_burn.verify(video, output, report)
-    except MediaError as error:
+    except AtomSkillError as error:
         raise AtomSkillError(str(error)) from error
     (workspace / "captions-burned.json").write_text(json.dumps({"pages": [{"text": box["text"], "start": box["start"], "end": box["end"], "bottom": box["bottom"], "box": box["box"]} for box in report["boxes"]], "checks": checks}), encoding="utf-8")
     duration, audio, pixels, frame = checks["duration"], checks["audio"], checks["pixels"], checks["frame"]

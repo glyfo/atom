@@ -6,7 +6,6 @@ import json
 from pathlib import Path
 from typing import Mapping
 
-from atom_media.errors import MediaError
 from atom_media.speech import transcribe
 from atom_media.tools import duration_of
 from atom_media.tools import ffmpeg
@@ -23,7 +22,7 @@ def handle(request: Mapping[str, object], workspace: Path) -> dict[str, object]:
     ffmpeg("-i", str(recording), "-vn", "-ac", "1", "-ar", "16000", str(audio))
     try:
         evidence = transcribe(audio, workspace / "speech.srt")
-    except MediaError as error:
+    except AtomSkillError as error:
         raise AtomSkillError(str(error)) from error
     segments = [{"start": round(float(item["start"]), 3), "end": round(float(item["end"]), 3), "text": str(item["text"]).strip()} for item in evidence["segments"]]  # type: ignore[union-attr]
     (workspace / "transcript.json").write_text(json.dumps({"language": evidence.get("language"), "duration_seconds": round(seconds, 3), "segments": segments}, ensure_ascii=False, indent=2), encoding="utf-8")

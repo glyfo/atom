@@ -8,7 +8,6 @@ from typing import Mapping
 
 from atom_capabilities.atom_server import AtomClientError, remote_hyperframes_render, remote_voice_synthesis
 from atom_media import cards
-from atom_media.errors import MediaError
 from atom_skill import AtomSkillError
 from atom_skill import input_path
 from atom_skill import local, serve
@@ -26,7 +25,7 @@ def handle(request: Mapping[str, object], workspace: Path) -> dict[str, object]:
 
     try:
         video, report = cards.render(approved, workspace / "work", speak, draw)
-    except (AtomClientError, MediaError) as error:
+    except (AtomClientError, AtomSkillError) as error:
         raise AtomSkillError(str(error)) from error
     video.replace(workspace / "cards-video.mp4")
     (workspace / "cards-report.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")

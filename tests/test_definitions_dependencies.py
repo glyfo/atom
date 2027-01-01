@@ -7,6 +7,8 @@ empty, a set can live in its own repository. It reads imports only: a module loa
 from __future__ import annotations
 
 import ast
+import subprocess
+import sys
 import unittest
 from pathlib import Path
 
@@ -20,8 +22,8 @@ KNOWN: dict[str, list[str]] = {
     "definitions/newsletter-video/skills/media/brief.verification/run.py": ["atom_media.tools"],
     "definitions/newsletter-video/skills/media/captions.verification/run.py": ["atom_media.checks"],
     "definitions/newsletter-video/skills/media/cards.boarding/run.py": ["atom_media.cards", "atom_media.library"],
-    "definitions/newsletter-video/skills/media/cards.previewing/run.py": ["atom_media.cards", "atom_media.errors"],
-    "definitions/newsletter-video/skills/media/cards.rendering/run.py": ["atom_capabilities.atom_server", "atom_media.cards", "atom_media.errors"],
+    "definitions/newsletter-video/skills/media/cards.previewing/run.py": ["atom_media.cards"],
+    "definitions/newsletter-video/skills/media/cards.rendering/run.py": ["atom_capabilities.atom_server", "atom_media.cards"],
     "definitions/newsletter-video/skills/media/cards.verification/run.py": ["atom_media.cards", "atom_media.library"],
     "definitions/newsletter-video/skills/media/composition.evaluation/run.py": ["atom_media.motion", "atom_media.project", "atom_media.quality", "atom_media.render", "atom_media.render_events", "atom_media.tools"],
     "definitions/newsletter-video/skills/media/content.verification/run.py": ["atom_media.deliverables", "atom_media.project"],
@@ -42,13 +44,13 @@ KNOWN: dict[str, list[str]] = {
     "definitions/newsletter-video/skills/media/thumbnail.capture/run.py": ["atom_media.packaging"],
     "definitions/newsletter-video/skills/media/timeline.composition/run.py": ["atom_media.effects", "atom_media.project", "atom_media.tools"],
     "definitions/newsletter-video/skills/media/video.evaluation/run.py": ["atom_media.frames", "atom_media.review", "atom_media.tools", "atom_media.video_critique"],
-    "definitions/newsletter-video/skills/media/video.finishing/run.py": ["atom_media.caption_burn", "atom_media.captions", "atom_media.errors", "atom_media.finishing", "atom_media.frames", "atom_media.speech", "atom_media.tools"],
+    "definitions/newsletter-video/skills/media/video.finishing/run.py": ["atom_media.caption_burn", "atom_media.captions", "atom_media.finishing", "atom_media.frames", "atom_media.speech", "atom_media.tools"],
     "definitions/newsletter-video/skills/media/video.rendering/run.py": ["atom_media.checks", "atom_media.project", "atom_media.render", "atom_media.render_events"],
     "definitions/newsletter-video/skills/media/video.validation/run.py": ["atom_media.checks"],
     "definitions/newsletter-video/skills/media/voice.synthesis/run.py": ["atom_media.tools", "atom_capabilities.atom_server"],
     "definitions/short-video/skills/media/overlay.rendering/run.py": ["atom_media.shortvideo", "atom_media.tools"],
-    "definitions/short-video/skills/media/recording.transcription/run.py": ["atom_media.errors", "atom_media.speech", "atom_media.tools"],
-    "definitions/short-video/skills/media/script.narration/run.py": ["atom_media.errors", "atom_media.shortvideo", "atom_media.speech", "atom_media.tools"],
+    "definitions/short-video/skills/media/recording.transcription/run.py": ["atom_media.speech", "atom_media.tools"],
+    "definitions/short-video/skills/media/script.narration/run.py": ["atom_media.shortvideo", "atom_media.speech", "atom_media.tools"],
     "definitions/short-video/skills/media/storyboard.rendering/run.py": ["atom_media.shortvideo", "atom_media.tools"],
     "definitions/short-video/skills/media/track.assembly/run.py": ["atom_media.shortvideo", "atom_media.tools"],
 }
@@ -80,6 +82,17 @@ class DefinitionDependencyTests(unittest.TestCase):
         found = current()
         stale = {name: sorted(set(modules) - found.get(name, set())) for name, modules in KNOWN.items() if set(modules) - found.get(name, set())}
         self.assertEqual({}, stale, "These imports are gone: remove them from KNOWN so that they cannot come back")
+
+    def test_the_package_of_a_skill_loads_without_the_media_code(self) -> None:
+        # a Factory that has nothing to do with media must not carry it: importing what every Skill imports loads none of it
+        probe = "import sys, atom_skill, atom_skill.instructions, atom_skill.media; print(sorted(name for name in sys.modules if name.split('.')[0] in ('atom_media', 'media_motion')))"
+        found = subprocess.run([sys.executable, "-c", probe], cwd=ROOT, capture_output=True, text=True, timeout=60)
+        self.assertEqual("[]", found.stdout.strip(), found.stderr)
+
+    def test_the_package_of_a_skill_names_no_media_code_but_the_one_forwarder(self) -> None:
+        named = {path.name: internal_imports(path) for path in (ROOT / "atom_skill").glob("*.py")}
+        self.assertEqual({}, {name: modules for name, modules in named.items() if modules})
+        self.assertEqual(["media.py"], sorted(path.name for path in (ROOT / "atom_skill").glob("*.py") if "atom_media.skill" in path.read_text(encoding="utf-8")))
 
 
 if __name__ == "__main__":

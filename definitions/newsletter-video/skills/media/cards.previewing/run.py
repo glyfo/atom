@@ -7,7 +7,6 @@ from pathlib import Path
 from typing import Mapping
 
 from atom_media import cards
-from atom_media.errors import MediaError
 from atom_skill import AtomSkillError
 from atom_skill import input_path
 from atom_skill import local, serve
@@ -19,7 +18,7 @@ def handle(request: Mapping[str, object], workspace: Path) -> dict[str, object]:
     out = workspace / "cards-preview"
     try:
         frames = cards.preview(checked, out, workspace / "work")
-    except MediaError as error:
+    except AtomSkillError as error:
         raise AtomSkillError(str(error)) from error
     return {"outputs": {"cards-preview": "cards-preview"}, "verdicts": {"every-scene-has-a-frame": verdict(frames == len(checked["scenes"]), f"{frames} frames")}}
 

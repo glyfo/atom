@@ -6,7 +6,6 @@ import shutil
 from pathlib import Path
 from typing import Mapping
 
-from atom_media.errors import MediaError
 from atom_media.shortvideo import GAP_SECONDS
 from atom_media.shortvideo import hex_color
 from atom_media.shortvideo import lines_timed
@@ -43,7 +42,7 @@ def handle(request: Mapping[str, object], workspace: Path) -> dict[str, object]:
         spoken = parts / f"line-{index}.wav"
         try:
             speak(text, spoken, language=language)
-        except MediaError as error:
+        except AtomSkillError as error:
             raise AtomSkillError(str(error)) from error
         length = duration_of(spoken)
         lines.append({"text": text, "start": round(elapsed, 3), "end": round(elapsed + length, 3)})
