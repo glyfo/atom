@@ -15,9 +15,12 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from PIL import Image, ImageDraw
+from atom_media.later import Later
 
 from atom_media import claude_cli
+
+Image = Later("PIL.Image")
+ImageDraw = Later("PIL.ImageDraw")
 
 FRAME_EVERY_SECONDS = 2.5
 PER_SHEET = 6

@@ -19,9 +19,14 @@ import tempfile
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
-from PIL import Image, ImageDraw, ImageFilter, ImageFont
+from atom_media.later import Later
 
 from atom_media.errors import MediaError
+
+Image = Later("PIL.Image")
+ImageDraw = Later("PIL.ImageDraw")
+ImageFilter = Later("PIL.ImageFilter")
+ImageFont = Later("PIL.ImageFont")
 
 WIDTH, HEIGHT = 1080, 1920
 PLATFORM_BOTTOM = 340  # the platform's own interface covers this much of the bottom of the frame

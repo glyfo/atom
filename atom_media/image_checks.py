@@ -12,7 +12,12 @@ from pathlib import Path
 
 import tempfile
 
-from PIL import ImageFilter, Image, ImageChops, ImageStat, UnidentifiedImageError
+from atom_media.later import Later
+
+ImageFilter = Later("PIL.ImageFilter")
+Image = Later("PIL.Image")
+ImageChops = Later("PIL.ImageChops")
+ImageStat = Later("PIL.ImageStat")
 
 MINIMUM_WORD_CONFIDENCE = 60
 MINIMUM_WORD_LETTERS = 4  # the invented words of real pictures had 4 to 7 letters (BUTE, DAITM, JEHILX, ICAECTA); the noise of a texture read as "ome", "Gag" and "lll"
@@ -128,7 +133,7 @@ def fingerprint(path: Path) -> tuple[int, list[int]] | None:
     """What is kept of a picture to compare it with the others: the hash of its structure and a thumbnail of its colours. None when the file does not decode."""
     try:
         return difference_hash(path), thumbnail(path)
-    except (OSError, UnidentifiedImageError):
+    except OSError:
         return None
 
 
